@@ -231,6 +231,34 @@ function cityExtras(group, path, mask, side, mk, extras) {
     const geo = new THREE.CylinderGeometry(0.06, 0.09, 0.75, 8).translate(0, 0.375, 0), pm = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.6 }), pts.length);
     pts.forEach((i, k) => { M.makeTranslation(path.x[i], path.y[i] + 0.12, path.z[i]); pm.setMatrixAt(k, M); }); group.add(pm);
   }
+  // 표지판: [거리 m(음수면 끝에서), 'L'|'R'|'W'(보행로 쪽), 글, 'brown'(관광·시설 이름)|'green'(방향)|'map'(코스 안내도), 작은 글]. {left} = 정상까지 남은 거리
+  const total = (path.fwd || n * path.step);
+  for (const [d0, key, text, kind, sub] of extras.signs || []) {
+    const d = d0 < 0 ? total + d0 : d0, i = Math.min(n - 1, Math.max(1, Math.round(d / path.step))), sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[i] === 3 ? 1 : -1, [sx, sz] = side(i);
+    const st = mask[sg > 0 ? 'L' : 'R'][i], off = S.roadHalf + 0.2 + (st ? STYLES[st].w + 0.5 : 1.6), isMap = kind === 'map', BW = isMap ? 3.6 : 4.2, BH = isMap ? 2.5 : sub ? 1.85 : 1.3; /* 달리면서 읽히는 크기 */
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.round(512 * BH / BW); const c = cv.getContext('2d'), CH = cv.height;
+    const leftKm = Math.max(0, total - d), leftTxt = leftKm >= 1000 ? (leftKm / 1000).toFixed(1) + ' km' : Math.round(leftKm / 10) * 10 + ' m';
+    c.fillStyle = isMap ? '#f4f1e6' : kind === 'green' ? '#0b6b3f' : '#6b4423'; c.fillRect(0, 0, 512, CH); c.strokeStyle = isMap ? '#5a4632' : '#fff'; c.lineWidth = 8; c.strokeRect(8, 8, 496, CH - 16);
+    c.fillStyle = isMap ? '#2b2118' : '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (isMap) { // 코스 선을 위에서 본 그림 + 출발·정상·현재 위치
+      c.font = 'bold 34px sans-serif'; c.fillText(text, 256, 44, 470);
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let k = 0; k <= n; k += 4) { x0 = Math.min(x0, path.x[k]); x1 = Math.max(x1, path.x[k]); z0 = Math.min(z0, path.z[k]); z1 = Math.max(z1, path.z[k]); }
+      const sc = Math.min(430 / (x1 - x0), (CH - 130) / (z1 - z0)), px = (x) => 256 + (x - (x0 + x1) / 2) * sc, pz = (z) => 80 + (CH - 110) / 2 + (z - (z0 + z1) / 2) * sc;
+      c.strokeStyle = '#c0392b'; c.lineWidth = 7; c.lineJoin = 'round'; c.beginPath(); const nEnd = Math.round(total / path.step);
+      for (let k = 0; k <= nEnd; k += 4) (k ? c.lineTo : c.moveTo).call(c, px(path.x[k]), pz(path.z[k])); c.stroke();
+      const dot = (k, col, lab) => { c.fillStyle = col; c.beginPath(); c.arc(px(path.x[k]), pz(path.z[k]), 11, 0, 6.283); c.fill(); c.fillStyle = '#2b2118'; c.font = 'bold 24px sans-serif'; c.fillText(lab, px(path.x[k]), pz(path.z[k]) - 24); };
+      dot(0, '#1f6fd0', '출발 국립극장'); dot(nEnd, '#1e8e3e', '정상'); c.font = '22px sans-serif'; c.fillStyle = '#2b2118'; c.fillText('거리 ' + (total / 1000).toFixed(1) + ' km · 지도 © OpenStreetMap 기여자', 256, CH - 26, 470);
+    } else if (sub) { c.font = 'bold 74px sans-serif'; c.fillText(text.replace('{left}', leftTxt), 256, CH * 0.36, 470); c.font = 'bold 46px sans-serif'; c.fillText(sub, 256, CH * 0.76, 470); }
+    else { c.font = 'bold 96px sans-serif'; c.fillText(text.replace('{left}', leftTxt), 256, CH / 2 + 4, 470); }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const g = new THREE.Group(), steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.5, roughness: 0.5 }), bm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 });
+    const top = isMap ? 2.9 : 4.2;
+    for (const r of [0, Math.PI]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(BW, BH), bm); b.position.set(0, top - BH / 2, r ? -0.03 : 0.03); b.rotation.y = r; g.add(b); } // 앞뒤 두 장 (돌아올 때도 글이 뒤집히지 않게)
+    for (const px of [-BW / 2 + 0.15, BW / 2 - 0.15]) { const po = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, top, 8), steel); po.position.set(px, top / 2, 0); po.castShadow = true; g.add(po); }
+    const fx = path.x[i + 1] - path.x[i - 1], fz = path.z[i + 1] - path.z[i - 1];
+    g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.12 + (st ? STYLES[st].curb : 0), path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(-fx, -fz); // 판 앞면이 다가오는 라이더 쪽
+    group.add(g);
+  }
   // 성곽 돌담 (높이 2.6 m, 두께 1 m, 위가 살짝 들쭉날쭉한 대신 반듯하게)
   for (const [d0, d1, off, key] of extras.wall || []) {
     const W = [], wi = [], uv = [];

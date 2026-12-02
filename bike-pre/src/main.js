@@ -38,7 +38,7 @@ const localData = () => ({ prof, cfg, history: store.get('bike2.history', []) })
 const saveCfg = () => { store.set('bike2.cfg', cfg); cloud?.push(localData()); };
 const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profile', {}));
 // 코스 자료가 바뀐 코스는 예전 최고 기록을 비교할 수 없으므로 지움 (길이·높이가 달라짐)
-const COURSE_VER = { namsan: 2, stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
+const COURSE_VER = { namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
 for (const [id, v] of Object.entries(COURSE_VER)) if ((prof.ver[id] || 1) < v) { delete prof.best[id]; prof.ver[id] = v; }
 const saveProf = () => { store.set('bike2.profile', prof); cloud?.push(localData()); };
 // 가진 물건(prof.items = { 물건 id: 낸 값 }). 상점이 생기기 전에 예전 레벨 보상으로 이미 풀어 둔 자전거 색은 값 0으로 가진 것으로 둠(한 번만 옮김)

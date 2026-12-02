@@ -13,6 +13,19 @@ const fromTable = (tab) => (t) => {
   return p1 + 0.5 * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * (3 * (p1 - p2) + p3 - p0)));
 };
 const R = (id) => ({ pts: REALDATA[id].pts, len: REALDATA[id].len, elev: fromTable(REALDATA[id].elev), ...(REALDATA[id].turns ? { turns: REALDATA[id].turns } : {}) });
+/** 코스 앞부분 skip m 를 잘라 냄 (남산: 지도에서 뽑은 선이 주차장 진입로에서 시작해 100 m 뒤 직각으로 꺾였음 — 무무 님 지적 2026-12-02, 결정 「국립극장 삼거리에서 출발」) */
+const trimStart = (c, skip) => {
+  const m = (a, b) => Math.hypot((b[0] - a[0]) * 88200 * Math.cos(a[1] * Math.PI / 180) / Math.cos(37.5 * Math.PI / 180), (b[1] - a[1]) * 111000);
+  let acc = 0; const pts = [];
+  for (let i = 0; i < c.pts.length - 1; i++) {
+    const d = m(c.pts[i], c.pts[i + 1]);
+    if (!pts.length && acc + d >= skip) { const u = (skip - acc) / d; pts.push([c.pts[i][0] + (c.pts[i + 1][0] - c.pts[i][0]) * u, c.pts[i][1] + (c.pts[i + 1][1] - c.pts[i][1]) * u]); }
+    if (pts.length) pts.push(c.pts[i + 1]);
+    acc += d;
+  }
+  const len = c.len - skip;
+  return { ...c, pts, len, elev: (t) => c.elev((skip + t * len) / c.len) };
+};
 export const REAL = [
   // ---------- 해외 ----------
   { ...R('alpe'), id: 'alpe', country: 'FR', name: '알프 뒤에즈', region: '해외', flag: '🇫🇷', sub: '투르 드 프랑스의 21개 헤어핀', kind: 'outback', theme: 'alps', summit: '알프 뒤에즈 정상', note: '실측 지도·고도' },
@@ -23,7 +36,7 @@ export const REAL = [
   { ...R('cpark'), id: 'cpark', country: 'US', name: '뉴욕 센트럴파크 루프', region: '해외', flag: '🇺🇸', sub: '도심 속 공원 한 바퀴, 할렘 힐', kind: 'loop', theme: 'nyc', parkInside: true, note: '실측 지도·고도' },
   // ---------- 국내 오르막 ----------
   { ...R('bukak'), id: 'bukak', country: 'KR', name: '북악스카이웨이', region: '국내', flag: '🇰🇷', sub: '부암동 → 팔각정, 서울 대표 업힐', kind: 'outback', theme: 'seoulHill', summit: '북악 팔각정', note: '실측 지도·고도' },
-  { ...R('namsan'), id: 'namsan', country: 'KR', street: [[430, 'city'], [600, 'plaza'], [1e9, 'park']], road: { dash: 16 }, streetExtras: { bus: [[300, 'R']], wall: [[2470, 2640, 8.4, 'W']] }, /* 로드뷰: 장충단로 버스정류장, 정상 앞 성곽 */ /* 길가 구간: 장충단로(회색 보도·은행나무) → 국립극장 앞 벽돌 광장 → 남산공원길(골짜기 쪽 적갈색 보행로·나무 울타리, 산 쪽 옹벽·숲) — 2026-12-02 카카오 로드뷰로 살펴 정함 */ name: '남산 업힐', region: '국내', flag: '🇰🇷', sub: '국립극장 → 남산타워, 짧고 굵게', kind: 'outback', theme: 'seoulHill', summit: '남산 정상', note: '실측 지도·고도', landmark: { ll: [126.9882, 37.5512], type: 'tower' } },
+  { ...trimStart(R('namsan'), 358), id: 'namsan', country: 'KR', street: [[255, 'plaza'], [1e9, 'park']], road: { dash: 16 }, streetExtras: { wall: [[2125, 2300, 8.4, 'W']], signs: [[14, 'L', '남산공원', 'brown'], [55, 'R', '국립극장', 'brown'], [270, 'R', 'N서울타워 ↑ {left}', 'green', '남산공원길'], [1200, 'R', 'N서울타워 ↑ {left}', 'green', '남산공원길'], [-28, 'W', '남산 업힐 코스 안내', 'map']] }, /* 로드뷰: 정상 앞 성곽. 표지: 이름·위치는 사실 정보, 판은 우리가 그림(로고·문양은 쓰지 않음) — 무무 님 2026-12-02 */ /* 길가 구간: 국립극장 앞 벽돌 광장 → 남산공원길(골짜기 쪽 적갈색 보행로·나무 울타리, 산 쪽 옹벽·숲) — 2026-12-02 카카오 로드뷰로 살펴 정함 */ name: '남산 업힐', region: '국내', flag: '🇰🇷', sub: '국립극장 삼거리 → 남산타워, 짧고 굵게', kind: 'outback', theme: 'seoulHill', summit: '남산 정상', note: '실측 지도·고도', landmark: { ll: [126.9882, 37.5512], type: 'tower' } },
   { ...R('hangye'), id: 'hangye', country: 'KR', name: '한계령 (오색)', region: '국내', flag: '🇰🇷', sub: '오색 → 한계령 정상, 설악산 암봉 사이 고갯길', kind: 'outback', theme: 'seorak', summit: '한계령', note: '실측 지도·고도(SRTM 30 m)' },
   { ...R('jeju1'), id: 'jeju1', country: 'KR', name: '제주 애월~협재 해안도로', region: '국내', flag: '🇰🇷', sub: '에메랄드 바다를 따라 달리는 해안길', kind: 'outback', theme: 'jeju', sea: { dir: [-0.7, -0.7], level: 0 }, summit: '협재 해변', note: '실측 지도·고도' },
   // ---------- 순환 ----------

@@ -29,7 +29,7 @@ export const SEASONS = {
     broad: { col: [[0.66, 0.34, 0.08], [1.1, 0.85, 0.05], [1.05, 0.33, 0.04], [1.25, 0.05, 0.03]], amt: [0.9, 1.15, 1.0, 1.2], keep: [0.9, 0.92, 0.85, 0.96], vary: 0.3 /* 단풍 빨강을 강하게(무무 님 2026-12-02): 단풍나무는 덜 물든 나무 없이 전부 새빨갛게 */ },
     shrub: { col: [[0.7, 0.55, 0.15], [0.7, 0.2, 0.1], [0.14, 0.32, 0.12]], amt: [0.8, 0.8, 0.3, 0], keep: [0.8, 0.8, 1, 1], vary: 0.4 } },
   winter: { // 활엽수는 잔가지만(참나무는 마른 잎 조금), 소나무는 푸름
-    broad: { col: [[0.3, 0.2, 0.09], [0.3, 0.22, 0.1], [0.3, 0.22, 0.1], [0.32, 0.14, 0.07]], amt: [1, 1, 1, 1], keep: [0.07, 0, 0, 0.02], twig: 1 },
+    broad: { col: [[0.3, 0.2, 0.09], [0.3, 0.22, 0.1], [0.3, 0.22, 0.1], [0.32, 0.14, 0.07]], amt: [1, 1, 1, 1], keep: [1, 1, 1, 1] }, /* 겨울 활엽수는 잎 진 나무 사진판으로 바뀌므로 지울 잎이 없음 */
     shrub: { col: [[0.4, 0.3, 0.15], [0.4, 0.3, 0.15], [0.12, 0.27, 0.1]], amt: [1, 1, 0.5, 0], keep: [0, 0.03, 1, 1], twig: 1 },
     conif: { col: [[0.1, 0.24, 0.12]], amt: [0.35, 0.35, 0.35, 0.35] } },
 };
@@ -135,8 +135,8 @@ const COVER = `{ vec2 ts = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv * ts
   float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
   diffuseColor.a = clamp(diffuseColor.a * (1.0 + lod * 0.35), 0.0, 1.0); }
 `;
-function patchVertex(sh, imp, time) {
-  Object.assign(sh.uniforms, { uW: { value: imp.w }, uH: { value: imp.h }, uTime: time, uWind: WIND });
+function patchVertex(sh, imp, time, dims) {
+  Object.assign(sh.uniforms, { uW: dims?.w || { value: imp.w }, uH: dims?.h || { value: imp.h }, uTime: time, uWind: WIND });
   sh.vertexShader = VERT_HEAD + sh.vertexShader
     .replace('#include <project_vertex>', VERT_BODY)
     .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(wp, 1.0);');
@@ -149,9 +149,12 @@ export function impostorTrees(name, count, time) {
   geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(new Float32Array(count), 1)); // 나무 종류 (계절마다 다르게 변함)
   const mat = new THREE.MeshStandardMaterial({ map: imp.map, alphaTest: 0.45, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   mat.alphaToCoverage = true; // 화면 계단 줄이기(MSAA)가 켜진 「높음」에서 잎 가장자리가 부드러워짐
+  // 겨울 활엽수: 잎을 지우는 대신 「잎 진 나무」 사진판(bare_a·b, 진짜 가지 구조)으로 통째 바꿈 — 잎 자리에 가지 무늬를 그리던 방식은 지저분했음(무무 님 2026-12-02)
+  const bare = name.startsWith('broad') ? IMP['bare_' + (name.endsWith('a') || name.endsWith('c') ? 'a' : 'b')] : null;
+  const dims = { w: { value: imp.w }, h: { value: imp.h } }, normU = { value: imp.nmap };
   mat.onBeforeCompile = (sh) => {
-    patchVertex(sh, imp, time);
-    sh.uniforms.tNorm = { value: imp.nmap }; Object.assign(sh.uniforms, seasonUniforms(name));
+    patchVertex(sh, imp, time, dims);
+    sh.uniforms.tNorm = normU; Object.assign(sh.uniforms, seasonUniforms(name));
     sh.fragmentShader = SEASON_HEAD + 'uniform sampler2D tNorm; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       { vec3 nt = mix(texture2D(tNorm, vMapUv).xyz, texture2D(tNorm, vMapUv2).xyz, vMix) * 2.0 - 1.0;
         vec3 nw = normalize(vRight * nt.x + vec3(0.0, 1.0, 0.0) * nt.y + vToCam * nt.z);
@@ -160,8 +163,13 @@ export function impostorTrees(name, count, time) {
   };
   mat.customProgramCacheKey = () => 'imp-' + name;
   const depth = new THREE.MeshDepthMaterial({ map: imp.map, alphaTest: 0.45, side: THREE.DoubleSide });
-  depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + 'varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
+  depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time, dims); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + 'varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
   depth.customProgramCacheKey = () => 'impd-' + name;
+  if (bare) {
+    const k = imp.H / bare.H; // 키를 잎 달린 나무와 맞춤
+    const swap = (se) => { const B = se === 'winter' ? bare : imp, f = B === bare ? k : 1; mat.map = depth.map = B.map; normU.value = B.nmap; dims.w.value = B.w * f; dims.h.value = B.h * f; };
+    swap(SEASON); SEASON_HOOKS.add(swap); geo.addEventListener('dispose', () => SEASON_HOOKS.delete(swap));
+  }
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.customDepthMaterial = depth;
   mesh.castShadow = true; mesh.receiveShadow = false; // 판이 자기 그림자를 받으면 얼룩져 보여서 받지 않음
