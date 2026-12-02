@@ -804,14 +804,25 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   scene.add(group);
   /** 날씨 반영: 해 세기, 하늘빛, 안개 거리, 젖은 길 */
   const fogBase = { near: scene.fog.near, far: scene.fog.far };
-  const setWeather = (kind) => {
+  /* 날씨 + 밤낮을 함께 반영. 밤낮(daylight.js): f 0(밤)~1(낮), warm 노을 기운. 밤은 「길은 잘 보이는 밤」(무무 님 2026-12-02) — 달빛 같은 푸른 빛을 남김 */
+  const fogCol0 = scene.fog.color.clone(), sunCol0 = sun.color.clone(), hemiSky0 = hemi.color.clone(), hemiGnd0 = hemi.groundColor.clone(), day = { f: 1, warm: 0 }; let wxNow = 'clear';
+  const moon = new THREE.Color(0x8fa6e6), dusk = new THREE.Color(0xff9a5c), nightSky = new THREE.Color(0x5c6ea8), nightGnd = new THREE.Color(0x1c2236), lerp = (a, b, t) => a + (b - a) * t;
+  const applyLight = () => {
+    const kind = wxNow, f = day.f, w = day.warm * (kind === 'clear' || kind === 'cloudy' ? 1 : 0.3);
     const L = { clear: [2.8, 0.5, 0.9], cloudy: [2.0, 0.6, 1.0], overcast: [0.55, 0.9, 1.25], fog: [0.45, 0.9, 1.2], rain: [0.4, 0.85, 1.15], snow: [0.6, 1.0, 1.3] }[kind] || [2.8, 0.5, 0.9];
-    sun.intensity = L[0]; hemi.intensity = L[1]; scene.environmentIntensity = L[2]; sun.castShadow = kind === 'clear' || kind === 'cloudy';
+    sun.intensity = lerp(0.42, L[0] * lerp(1, 0.7, w), f); sun.color.copy(moon).lerp(sunCol0, f).lerp(dusk, w * 0.85);
+    hemi.intensity = lerp(0.55, L[1], f); hemi.color.copy(nightSky).lerp(hemiSky0, f).lerp(dusk, w * 0.25); hemi.groundColor.copy(nightGnd).lerp(hemiGnd0, f);
+    scene.environmentIntensity = L[2] * lerp(0.2, 1, f); scene.backgroundIntensity = lerp(0.06, 1, f) * lerp(1, 0.8, w);
+    sun.castShadow = (kind === 'clear' || kind === 'cloudy') && f > 0.5;
+    scene.fog.color.copy(fogCol0).multiplyScalar(lerp(0.09, 1, f)).lerp(dusk, w * 0.22 * f);
     const F = { fog: [15, 260], rain: [60, 900], snow: [40, 600], overcast: [300, fogBase.far * 0.8] }[kind] || [fogBase.near, fogBase.far];
     scene.fog.near = F[0]; scene.fog.far = F[1];
     const wet = kind === 'rain'; roadMat.roughness = wet ? 0.22 : 0.85; roadMat.color.setScalar(wet ? 0.5 : 1); roadMat.envMapIntensity = wet ? 1.6 : 1; // 젖은 길: 어둡고 하늘이 비침
+    street?.setNight?.(f);
   };
-  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+  const setWeather = (kind) => { wxNow = kind; applyLight(); };
+  const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; applyLight(); };
+  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
 }
 
 function roadTexture() {

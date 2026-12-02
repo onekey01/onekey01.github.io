@@ -10,6 +10,7 @@ import { makePet } from './pets.js';
 import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
 import { loadSky } from './sky.js';
+import { daylight } from './daylight.js';
 import { makePost } from './post.js';
 import { loadImpostors, TIME, setSeason, seasonOf } from './impostor.js';
 import { loadRocks } from './rocks.js';
@@ -115,10 +116,13 @@ async function getWeather(c) {
   const [lon, lat] = c.pts ? c.pts[0] : [126.978, 37.5665];
   return fetchWeather(lat, lon);
 }
+/* 밤낮: 실제 시각(그 코스 위치의 해 높이) 또는 설정에서 고른 것. window.__day 는 시험용 { f, warm } */
+let dayGeo = { lat: 37.55, lon: 127 }, dayAt = 0;
+function applyDaylight() { dayAt = performance.now(); if (!world?.setDaylight || course.indoor) return; world.setDaylight(window.__day || daylight(cfg.daytime || 'auto', new Date(), dayGeo.lat, dayGeo.lon)); }
 function applyWeather() {
   if (course.indoor) { wxKind = 'clear'; windV = new THREE.Vector2(); WIND.value = 0; if (precip) { scene.remove(precip.obj); precip.dispose(); precip = null; } return; } // 실내: 날씨·바람 끔
   wxKind = classify(WX); windV = cfg.realWeather ? windVec(WX) : new THREE.Vector2(); WIND.value = Math.min(1, windV.length() / 12);
-  world.setWeather(wxKind);
+  world.setWeather(wxKind); applyDaylight();
   if (precip) { scene.remove(precip.obj); precip.dispose(); precip = null; }
   if (wxKind === 'rain' || wxKind === 'snow') { precip = makePrecip(wxKind, (WX?.precip || 0.5) / 4); scene.add(precip.obj); }
 }
@@ -137,6 +141,7 @@ async function loadCourse(i) {
   if (world) world.dispose();
   course = c; cfg.course = i; cfg.courseId = course.id; saveCfg();
   const hires = terr ? await loadHiresIndex(c) : null; if (hires) hires.size = cfg.quality !== 'low' ? 2048 : 1024;
+  dayGeo = terr?.box ? { lat: (terr.box.n + terr.box.s) / 2, lon: (terr.box.w + terr.box.e) / 2 } : { lat: 37.55, lon: -new Date().getTimezoneOffset() / 4 }; /* 가상 코스는 이 기기 시간대의 한가운데 경도 */
   setSeason(window.__season || seasonOf(new Date(), terr?.box ? terr.box.n : 37)); // 계절은 실제 날짜(남반구 코스는 반대). window.__season 은 시험용
   const osmB = terr && c.real && c.country === 'KR' ? await loadOsmBuildings(c.id) : null; // 인터넷 없이도 나오는 실제 건물 (앱에 들어 있음)
   world = course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, hires, osmB);
@@ -737,10 +742,11 @@ function maybeOnboard() {
 }
 
 /* ---------------- 설정 ---------------- */
-function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')'; $('sRatio').value = cfg.ratio;
+function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')'; $('sRatio').value = cfg.ratio;
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  if ($('sDay').value !== (cfg.daytime || 'auto')) { cfg.daytime = $('sDay').value; saveCfg(); applyDaylight(); }
   if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = true; applyQuality(); }
   cfg.ratio = num('sRatio', DEF.ratio, 1, 10); // 몸무게는 아래 readBody 가 읽음 (비우면 그대로)
   Object.assign(cfg, readBody('s'));
@@ -909,7 +915,7 @@ function loop() {
   world.followSun(rider.root.position);
   autoQuality(dt);
   if (mode === 'ride') { hud(); const a = world.path.at(ride.d), b = world.path.at(ride.d + 4); minimap.draw(rider.root.position, { x: b.x - a.x, z: b.z - a.z }, ride.d, windV, cfg.realWeather !== false); }
-  TIME.value = now / 1000;
+  TIME.value = now / 1000; if (now - dayAt > 30000) applyDaylight(); /* 30초마다 해 높이를 다시 봄 */
   if (precip) precip.update(camera.position, dt, windV);
   if (post) post.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
@@ -948,4 +954,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { setSeason, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용

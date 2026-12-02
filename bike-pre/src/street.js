@@ -161,7 +161,7 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
   if (plan) cityExtras(group, path, mask, side, mk, extras);
 
   // 가로등: 인도 바깥쪽 가장자리에서 0.5 m 안, 팔은 길 쪽으로
-  const lamps = [];
+  const lamps = []; let lampHead = null, pools = null;
   for (const [key, sg, half] of [['L', 1, 0], ['R', -1, 0.5]]) { // 양쪽을 반 칸 엇갈림, 간격은 모양마다
     let next = 0;
     for (let i = 0; i <= n; i++) { const st = mask[key][i]; if (!st) continue; const gap = SL(st); if (next === 0) next = i * path.step + gap * half; if (i * path.step >= next) { lamps.push([i, sg]); next = i * path.step + gap; } }
@@ -169,7 +169,7 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
   if (lamps.length) {
     const { body, head } = lampGeometry();
     const bm = new THREE.InstancedMesh(body, new THREE.MeshStandardMaterial({ color: 0x4a5058, roughness: 0.5, metalness: 0.6 }), lamps.length);
-    const hm = new THREE.InstancedMesh(head, new THREE.MeshStandardMaterial({ color: 0xdedbd2, emissive: 0xfff2cc, emissiveIntensity: 0.25, roughness: 0.4 }), lamps.length);
+    const hm = new THREE.InstancedMesh(head, (lampHead = new THREE.MeshStandardMaterial({ color: 0xdedbd2, emissive: 0xfff2cc, emissiveIntensity: 0.25, roughness: 0.4 })), lamps.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     lamps.forEach(([i, sg], k) => {
       const [sx, sz] = side(i), d = S.roadHalf + 0.2 + (mask[sg > 0 ? 'L' : 'R'][i] >= 3 ? Math.max(0.5, SW(mask[sg > 0 ? 'L' : 'R'][i]) - 0.35) : 0.45), x = path.x[i] + sx * sg * d, z = path.z[i] + sz * sg * d;
@@ -178,8 +178,19 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
     });
     bm.castShadow = true; group.add(bm, hm);
   }
+  if (lamps.length) { /* 밤에 켜지는 가로등 불빛: 등마다 진짜 조명을 달면 태블릿이 못 버텨, 길바닥에 번지는 둥근 빛(더하기 섞기)을 그려 넣음 */
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d'), gr = c.createRadialGradient(64, 64, 2, 64, 64, 64); gr.addColorStop(0, 'rgba(255,236,190,1)'); gr.addColorStop(0.35, 'rgba(255,214,150,0.5)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); c.fillStyle = gr; c.fillRect(0, 0, 128, 128);
+    const tx = new THREE.CanvasTexture(cv), pm = new THREE.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, fog: false });
+    const PP = [], PU = [], PI = [], K = Math.max(2, Math.round(7 / path.step)); /* 등 앞뒤 7 m: 길 면을 따라가는 띠(오르막에서도 길에 붙음) */
+    for (const [i, sg] of lamps) { const st = mask[sg > 0 ? 'L' : 'R'][i], c = Math.min(S.roadHalf - 1.7, S.roadHalf + 0.2 + (st >= 3 ? Math.max(0.5, SW(st) - 0.35) : 0.45) - 1.6), a = Math.max(0, i - K), b = Math.min(n, i + K), base = PP.length / 3;
+      for (let j = a; j <= b; j++) { const [sx, sz] = side(j), v = (j - (i - K)) / (2 * K); for (const [o, u] of [[c - 2.6, 0], [c + 2.6, 1]]) { const oo = Math.max(-S.roadHalf, Math.min(S.roadHalf, o)); PP.push(path.x[j] + sx * sg * oo, path.y[j] + 0.15, path.z[j] + sz * sg * oo); PU.push(u, v); } if (j < b) { const q = base + (j - a) * 2; PI.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } } }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(PP, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(PU, 2)); pg.setIndex(PI);
+    pm.side = THREE.DoubleSide; pools = new THREE.Mesh(pg, pm); pools.visible = false; pools.frustumCulled = false; pools.renderOrder = 5; group.add(pools);
+  }
+  /** 밤낮에 맞춰 가로등을 켬: f 0(밤)~1(낮) */
+  const setNight = (f) => { const on = 1 - Math.min(1, Math.max(0, (f - 0.15) / 0.4)); if (lampHead) lampHead.emissiveIntensity = 0.25 + on * 5; if (pools) { pools.visible = on > 0.02; pools.material.opacity = on * 0.6; } };
   const lampAt = { L: lamps.filter((l) => l[1] > 0).map((l) => l[0]), R: lamps.filter((l) => l[1] < 0).map((l) => l[0]) };
-  return { mask, lamps: lamps.length, lampAt };
+  return { mask, lamps: lamps.length, lampAt, setNight };
 }
 
 /** 공원길 덧붙이: 보행로 바깥 나무 울타리(기둥 2 m 간격, 가로대 2줄)와 산 쪽 자연석 옹벽(산이 0.6 m 넘게 높은 곳) */
