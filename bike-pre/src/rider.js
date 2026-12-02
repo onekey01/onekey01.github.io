@@ -86,7 +86,7 @@ export class Rider {
   constructor() {
     this.root = new THREE.Group();
     this.body = new THREE.Group(); this.root.add(this.body);
-    this.crank = 0;
+    this.crank = 0; this.crankCorr = 0;
     // 재질: 프레임은 투명 코팅 도장, 옷은 천 광택, 피부는 부드럽게
     this.bikeMat = new THREE.MeshPhysicalMaterial({ color: 0xf2f2f2, roughness: 0.35, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 });
     this.jerseyMat = new THREE.MeshPhysicalMaterial({ color: 0xff8a1f, roughness: 0.62, sheen: 0.6, sheenRoughness: 0.5, sheenColor: 0xffffff });
@@ -271,9 +271,17 @@ export class Rider {
     for (const p of this.pedals) p.rotation.x = this.crank; // 페달은 수평 유지
     if (this.avatar) { if (this.standing) this.avatar.poseStand(); else this.avatar.pose(this.crank); }
   }
+  /** 센서가 알려 준 「한 바퀴 끝난 시각」 at(ms)에 오른쪽 크랭크가 offset 각도였다고 보고 지금 각도를 맞춤 */
+  syncCrank(at, now, rpm, offset) {
+    if (rpm < 20) return;
+    const target = offset + ((now - at) / 1000) * (rpm / 60) * Math.PI * 2;
+    let e = (target - this.crank) % (Math.PI * 2); if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2;
+    this.crankCorr = e;
+  }
   /** dt 초, cadence rpm, speed m/s */
   animate(dt, cadence, speed) {
     this.crank += (cadence / 60) * Math.PI * 2 * dt;
+    if (this.crankCorr) { const k = Math.min(1, dt * 3); this.crank += this.crankCorr * k; this.crankCorr -= this.crankCorr * k; } // 센서 페달 위치로 부드럽게 맞춤
     this.updateLegs(); if (this.avatar) this.avatar.tick(dt);
     for (const s of this.spins) s.rotation.z -= (speed / WR) * dt;
     this.body.rotation.z = Math.sin(this.crank) * Math.min(cadence / 500, 0.03); // 페달 밟을 때 살짝 흔들림

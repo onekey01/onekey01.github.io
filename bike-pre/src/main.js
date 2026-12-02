@@ -154,7 +154,7 @@ function resetRide() {
     cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test });
 }
 resetRide();
-let cadence = 0, power = 0, grade = 0, tPrev = performance.now(), simT = 0;
+let crankSeen = 0, cadence = 0, power = 0, grade = 0, tPrev = performance.now(), simT = 0;
 
 // 노브(저항 단계)는 없앰 (2026-11-28 무무 님 결정: 「노브 강도 조절은 추상적이어서 빼기로」) → 화면 속 힘은 회전수에만 비례, 속도는 그 힘 + 코스 경사로 정해짐
 //  1.8 W/rpm = 예전 가운데 단계(5단계)와 같은 값(Claude 판단). 85 rpm이면 153 W — 평지 약 30 km/h, 10% 오르막 약 7 km/h (체중 70 kg 기준 계산)
@@ -354,7 +354,6 @@ function hud() {
   $('vTime').textContent = fmtTime(ride.moving);
   $('vSpeed').textContent = kmh.toFixed(1);
   $('vCad').textContent = Math.round(cadence);
-  $('vPow').textContent = Math.round(power);
   $('vCal').textContent = Math.round(ride.kj); $('vCalU').textContent = ride.kcalEst ? 'kcal (추정)' : 'kcal';
   $('vHr').textContent = hrLive() ? HR.value : '--';
   const g = $('vGrade'); g.textContent = (grade >= 0 ? '+' : '') + grade.toFixed(1) + '%';
@@ -816,6 +815,7 @@ function openDiag() { if (mode === 'ride') return; $('mSensor').classList.add('s
   el.querySelector('[data-act="forget"]').onclick = () => bt.forget(k);
 });
 document.querySelectorAll('#status .chip').forEach((c) => (c.onclick = openDiag));
+$('dgFlip').onclick = () => { cfg.crankOffset = ((cfg.crankOffset || 0) + Math.PI) % (Math.PI * 2); saveCfg(); toast('페달 좌우를 바꿨어요. 달리면서 화면 발과 실제 발이 같은지 봐 주세요'); }; // 센서마다 신호 보내는 각도가 달라 한 번 맞춤
 $('dgCopy').onclick = async () => {
   const text = diagText(); $('dgLog').closest('details').open = true; $('dgLog').textContent = text;
   try { await navigator.clipboard.writeText(text); toast('기록을 복사했어요. 대화창에 붙여 넣어 주세요'); }
@@ -895,6 +895,7 @@ function loop() {
     if (inMenu) { if (scene.environmentIntensity !== 0.35) { plaza.envKeep = scene.environmentIntensity; scene.environmentIntensity = 0.35; } }
     else if (plaza.envKeep != null) { scene.environmentIntensity = plaza.envKeep; plaza.envKeep = null; }
     if (inMenu) { rider.root.position.copy(plaza.spot); rider.root.rotation.set(0, -Math.PI / 2, 0); rider.body.rotation.x = 0; } } // 자전거는 옆모습(앞이 왼쪽), 캐릭터는 그 앞에서 화면 쪽을 봄
+  if (mode === 'ride' && CSC.hasCrank && CSC.crankEvt && CSC.crankEvt.n !== crankSeen) { crankSeen = CSC.crankEvt.n; rider.syncCrank(CSC.crankEvt.at, performance.now(), cadence, cfg.crankOffset || 0); } // 화면 페달을 실제 페달 위치에 맞춤
   rider.animate(dt, mode === 'ride' ? cadence : 0, mode === 'ride' ? ride.v : 0);
   placePet(dt);
   if (rider.avatar && rider.standing !== (mode !== 'ride')) rider.setStand(mode !== 'ride'); // 메뉴에서는 자전거 옆에 서 있고, 달릴 때만 탐

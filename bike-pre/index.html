@@ -94,7 +94,7 @@ button.on{background:var(--accent);color:#1b1300;border-color:transparent;font-w
 #navR{position:absolute;left:16px;top:134px;width:200px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 #cmp{width:88px;height:88px}#mmap{width:200px;height:200px;border-radius:50%;box-shadow:0 4px 18px rgba(0,0,0,.45)}
 #bottom{position:absolute;left:0;right:0;bottom:0;padding:0 16px 10px}
-#tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+#tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px} /* 파워 칸 뺌(2026-12-02 무무 님 결정): 회전수로 짐작한 값이라 보여 줄 이유가 약함, 속도·칼로리 계산에만 안에서 씀 */
 .tile{padding:4px 8px 5px;text-align:center;border-radius:14px}
 .tile .l{font-size:12px;color:var(--sub)}.tile .v{font-size:32px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1}.tile .u{font-size:11px;color:var(--sub)}
 .tile.key .v{color:var(--accent)}
@@ -225,7 +225,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
       <div class="tile panel"><div class="l">운동 시간</div><div class="v" id="vTime">0:00</div><div class="u">분:초</div></div>
       <div class="tile panel key"><div class="l">속도</div><div class="v" id="vSpeed">0.0</div><div class="u">km/h (가상)</div></div>
       <div class="tile panel key"><div class="l">회전수</div><div class="v" id="vCad">0</div><div class="u">rpm</div></div>
-      <div class="tile panel"><div class="l">파워</div><div class="v" id="vPow">0</div><div class="u">W (추정)</div></div>
       <div class="tile panel"><div class="l">칼로리</div><div class="v" id="vCal">0</div><div class="u" id="vCalU">kcal (추정)</div></div>
       <div class="tile panel"><div class="l">심박</div><div class="v" id="vHr">--</div><div class="u">bpm</div></div>
     </div>
@@ -301,7 +300,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   </div>
   <p id="dgTip" style="color:var(--sub);font-size:14px;line-height:1.6;margin:10px 0 0"></p>
   <details style="margin-top:10px;color:var(--sub);font-size:13px"><summary>🧾 문제 기록 (안 될 때 「기록 복사」를 눌러 보내 주세요)</summary><pre id="dgLog" style="white-space:pre-wrap;max-height:22vh;overflow:auto;background:rgba(0,0,0,.35);padding:8px;border-radius:8px;user-select:text"></pre></details>
-  <div class="actions"><button id="dgCopy">기록 복사</button><button data-close>닫기</button></div>
+  <div class="actions"><button id="dgFlip">페달 좌우 바꾸기</button><button id="dgCopy">기록 복사</button><button data-close>닫기</button></div>
 </div></div>
 
 <div class="modal fit" id="mCalib"><div class="sheet">

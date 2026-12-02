@@ -32,6 +32,10 @@ export function parseCsc(dv, now) {
       if (dr > 0 && dt > 0 && dr < 50) {
         const rpm = (dr / dt) * 60;
         if (rpm < 250) { CSC.crankRpm = smooth(CSC.crankRpm, rpm); CSC.lastCrankMove = now; }
+        // 페달 위치 맞추기(2026-12-02): 마지막 한 바퀴가 끝난 실제 시각 = 센서 시계 + (센서 시계와 내 시계의 차이 중 가장 작은 값)
+        CSC.sensMs = (CSC.sensMs ?? 0) + dt * 1000; const gap = now - CSC.sensMs;
+        CSC.clockGap = CSC.clockGap === undefined ? gap : Math.min(CSC.clockGap + 0.02, gap); // 조금씩 늘려 시계가 어긋나도 따라감
+        CSC.crankEvt = { at: CSC.sensMs + CSC.clockGap, n: (CSC.crankEvt?.n || 0) + 1 };
       }
     }
     CSC.prevCrank = { revs: out.cRevs, time: out.cTime };
