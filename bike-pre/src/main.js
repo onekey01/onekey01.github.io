@@ -152,7 +152,7 @@ function setPage(p) { page = p; document.body.dataset.page = p; menuBoxAt = -1e9
 const ride = {};
 function resetRide() {
   Object.assign(ride, { paused: false, d: 0, v: 0, moving: 0, summitDone: 0, climbStart: 0, kj: 0, climb: 0, lastY: null, xp: 0, laps: 0, lapStart: 0, startAt: Date.now(),
-    cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test });
+    cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test && !window.__recTest }); /* __recTest: 자동 시험(tools/bike)이 경험치·기록 규칙을 볼 때만 켬 */
 }
 resetRide();
 let crankSeen = 0, cadence = 0, power = 0, grade = 0, tPrev = performance.now(), simT = 0;
@@ -180,9 +180,10 @@ function testCadence(dt) {
 }
 
 /** 이번 라이딩에서 얻은 경험치 = 칼로리 ÷ 10 + 덤(첫 완주). ride.xp 에는 덤만 들어 있음 */
-const rideXp = () => xpFromKcal(ride.kj) + ride.xp;
+const rideXp = () => (ride.test ? 0 : xpFromKcal(ride.kj) + ride.xp); /* 시험 모드 주행은 화면에도 경험치 0 */
 function step(dt) {
   const now = performance.now();
+  if (cfg.test && ride && !window.__recTest) ride.test = true; /* 달리는 중 한 번이라도 시험 모드였으면 그 주행은 시험 주행 — 기록·경험치·최고 기록에 남기지 않음 (2026-12-02 무무 님) */
   cadence = cfg.test ? testCadence(dt) : sensorCadence(now, cfg.ratio);
   power = powerFrom(cadence);
   grade = world.path.grade(ride.d);
@@ -206,8 +207,8 @@ function step(dt) {
     if (u >= P0.fwd && ride.summitDone <= lapNo) {
       ride.summitDone = lapNo + 1; const t = ride.moving - ride.climbStart;
       const hill = courseStats(course).climb > 100; let msg = `${hill ? '⛰' : '🏁'} ${course.summit} 도착! ${hill ? '오르막' : '편도'} 기록 ${fmtTime(t)}`; const best = prof.best[course.id];
-      if (!best || t < best) { prof.best[course.id] = Math.round(t); if (best) msg += ' · 최고 기록 갱신!'; }
-      toast(msg + (hill ? ' · 이제 내려가요' : ' · 이제 돌아가요'), 6000); saveProf();
+      if (!ride.test && (!best || t < best)) { prof.best[course.id] = Math.round(t); if (best) msg += ' · 최고 기록 갱신!'; }
+      toast(msg + (hill ? ' · 이제 내려가요' : ' · 이제 돌아가요'), 6000); if (!ride.test) saveProf();
     }
   }
   // 한 바퀴 완주
@@ -218,9 +219,9 @@ function step(dt) {
     // 경험치는 칼로리로만 쌓임(2026-11-28 무무 님 결정) → 바퀴·정상 도착 보너스는 없앰. 덤은 「그 코스 첫 완주 +30」 하나뿐
     let bonus = 0, msg = P0.outback ? `왕복 ${lap}회 완주! ${fmtTime(lapTime)}` : `${lap}바퀴 완주! 기록 ${fmtTime(lapTime)}`;
     const rk = course.recId || course.id; // 순환 코스는 방향마다 기록 따로
-    if (!prof.done[rk]) { bonus += FIRST_FINISH_XP; prof.done[rk] = true; msg += ' · 첫 완주 보너스'; }
-    if (!P0.outback) { const best = prof.best[rk]; if (!best || lapTime < best) { prof.best[rk] = Math.round(lapTime); if (best) msg += ' · 최고 기록 갱신!'; } }
-    ride.xp += bonus; toast(msg + (bonus ? ` · +${bonus} 경험치` : ''), 5000); saveProf();
+    if (!ride.test && !prof.done[rk]) { bonus += FIRST_FINISH_XP; prof.done[rk] = true; msg += ' · 첫 완주 보너스'; }
+    if (!P0.outback && !ride.test) { const best = prof.best[rk]; if (!best || lapTime < best) { prof.best[rk] = Math.round(lapTime); if (best) msg += ' · 최고 기록 갱신!'; } }
+    ride.xp += bonus; toast(msg + (bonus ? ` · +${bonus} 경험치` : ''), 5000); if (!ride.test) saveProf();
   }
   // 레벨업 확인
   const before = levelOf(prof.xp + (ride.xpShown || 0)).level;
@@ -651,12 +652,12 @@ function startRide() {
   toast(cfg.test ? '시험 모드로 출발! (센서 없이 흉내 내는 중)' : BT.sensor.state === 'on' ? '페달을 밟으면 출발해요' : '센서가 연결되지 않았어요. 왼쪽 위 「센서」 표시를 확인해 주세요', cfg.test || BT.sensor.state === 'on' ? 3500 : 6000);
 }
 function endRide() {
-  const gained = rideXp();
+  const gained = ride.test ? 0 : rideXp(); /* 시험 모드 주행은 경험치 없음 */
   const lvBefore = ride.startLevel;
-  prof.xp += gained; saveProf();
+  if (!ride.test) { prof.xp += gained; saveProf(); }
   const lvAfter = levelOf(prof.xp).level;
   let saved = false;
-  if (ride.moving >= 10) {
+  if (ride.moving >= 10 && !ride.test) {
     const h = store.get('bike2.history', []);
     h.unshift({ id: Date.now(), start: ride.startAt, course: course.name, sec: Math.round(ride.moving), km: +(ride.d / 1000).toFixed(2),
       climb: Math.round(ride.climb), avgKmh: +((ride.d / 1000) / (ride.moving / 3600)).toFixed(1), maxKmh: +(ride.spdMax * 3.6).toFixed(1),
@@ -670,7 +671,7 @@ function endRide() {
     ['평균 심박', ride.hrN ? Math.round(ride.hrSum / ride.hrN) + ' bpm' : '-'], ['얻은 경험치', '+' + gained + (lvAfter > lvBefore ? `  (Lv ${lvBefore} → ${lvAfter})` : '')],
   ];
   $('sumRows').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
-  $('sumNote').textContent = ride.moving < 10 ? '10초 미만이라 기록은 저장하지 않았어요.' : saved ? (ride.test ? '기록에 저장했어요 (시험 모드 표시).' : '기록에 저장했어요.') : '기록 저장에 실패했어요 (저장 공간 문제).';
+  $('sumNote').textContent = ride.test ? '시험 모드로 달려서 기록·경험치는 남기지 않았어요.' : ride.moving < 10 ? '10초 미만이라 기록은 저장하지 않았어요.' : saved ? (ride.test ? '기록에 저장했어요 (시험 모드 표시).' : '기록에 저장했어요.') : '기록 저장에 실패했어요 (저장 공간 문제).';
   $('mSummary').classList.add('show');
   mode = 'menu'; document.body.dataset.screen = 'menu'; page = 'home'; document.body.dataset.page = 'home'; menuBoxAt = -1e9; keepAwake(false);
   ride.d = 0; ride.v = 0; cadence = 0; renderMenu();

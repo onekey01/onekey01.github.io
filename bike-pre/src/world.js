@@ -393,6 +393,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   rg.setAttribute('position', new THREE.BufferAttribute(rp, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   rg.setIndex(idx); rg.computeVertexNormals();
   const roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); const road = new THREE.Mesh(rg, roadMat); road.receiveShadow = true; group.add(road);
+  for (const [d0, d1, key] of course.road?.pedLane || []) { /* 갈색 보행 차로: 가운데 노란 줄 바깥부터 길 가장자리까지 덮는 띠 (남산공원길, 로드뷰) */
+    const sg = key === 'R' ? -1 : 1, i0 = Math.max(0, Math.round(d0 / path.step)), i1 = Math.min(n, Math.round(d1 / path.step)), pp = [], pi = [];
+    for (let i = i0; i <= i1; i++) { const a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1); let sx = path.z[a1] - path.z[a0], sz = -(path.x[a1] - path.x[a0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      for (const o of [0.2, half]) pp.push(path.x[i] + sx * sg * o, path.y[i] + 0.128, path.z[i] + sz * sg * o); if (i < i1) { const a = (i - i0) * 2; pi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); pg.setIndex(pi); pg.computeVertexNormals();
+    const pm = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ color: 0x7d5240, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); pm.receiveShadow = true; group.add(pm);
+  }
 
   const rand = rng(course.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7));
   const up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), s = new THREE.Vector3(), quat = new THREE.Quaternion(), tint = new THREE.Color();
@@ -404,14 +411,36 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
-  const osmFeats = kr && osmB ? osmFeatures(osmB) : null;
+  let osmFeats = kr && osmB ? osmFeatures(osmB) : null;
+  /* 눈에 띄는 건물(코스에서 정함): 그 자리의 상자 건물을 빼고 모양을 따로 지음. landmarks: [{ at: [경도, 위도], kind: 'colonnade', h }]
+     colonnade = 기둥이 둘러선 넓은 지붕 건물(국립극장 해오름극장 — 출발점 정면, 로드뷰). 건물 자리·크기는 OSM 바닥 모양에서 가져옴 */
+  const marks = [], cen = (f) => { let x = 0, z = 0; for (const [lo, la] of f.rings[0]) { const q = path.ll(lo, la); x += q[0]; z += q[1]; } return [x / f.rings[0].length, z / f.rings[0].length]; };
+  const inMark = (f) => { const [x, z] = cen(f); if (marks.some((m) => Math.hypot(x - m.x, z - m.z) < m.r)) return true; const nr = path.nearest(x, z), d = nr.i * path.step; return (course.bldgClear || []).some(([a, b, r]) => d >= a && d <= b && nr.dist < r); }; /* bldgClear: [[시작, 끝, 거리]] — 로드뷰에 없는데 길 바로 옆에 서는 건물을 뺌 */
+  for (const L of (osmFeats && course.landmarks) || []) {
+    const [lx, lz] = path.ll(L.at[0], L.at[1]); let best = null, bd = 30; for (const f of osmFeats) { const [x, z] = cen(f), d = Math.hypot(x - lx, z - lz); if (d < bd) { bd = d; best = f; } }
+    if (!best) continue;
+    const ring = best.rings[0].map(([lo, la]) => path.ll(lo, la)); let ei = 0, el = 0; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > el) { el = l; ei = k; } }
+    const a = ring[ei], b = ring[(ei + 1) % ring.length], ux = (b[0] - a[0]) / el, uz = (b[1] - a[1]) / el; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (const [x, z] of ring) { const u = x * ux + z * uz, v = -x * uz + z * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, W = u1 - u0, D = v1 - v0, cx = cu * ux - cv * uz, cz = cu * uz + cv * ux, H = L.h || 20; let gy = 1e9; for (const [x, z] of ring) gy = Math.min(gy, groundAt(x, z).y);
+    const g = new THREE.Group(); g.position.set(cx, gy - 0.5, cz); g.rotation.y = Math.atan2(-uz, ux);
+    const stone = new THREE.MeshStandardMaterial({ color: 0xd8d0bd, roughness: 0.85 }), glass = new THREE.MeshStandardMaterial({ color: 0x5a6670, roughness: 0.3, metalness: 0.4 }), box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); };
+    const IN = 4.5; /* 기둥 줄에서 벽까지 들여 넣은 깊이 */
+    box(W - IN * 2, H - 1.5, D - IN * 2, glass, 0, (H - 1.5) / 2, 0); box(W + 3, 2.4, D + 3, stone, 0, H - 0.3, 0); box(W + 1, 1.2, D + 1, stone, 0, 0.6, 0); /* 안쪽 벽(어두운 유리) · 넓은 지붕 · 기단 */
+    const cols = [], nu = Math.max(2, Math.round(W / 5.5)), nv = Math.max(2, Math.round(D / 5.5));
+    for (let k = 0; k <= nu; k++) for (const sv of [-1, 1]) cols.push([-W / 2 + (W * k) / nu, (sv * D) / 2]);
+    for (let k = 1; k < nv; k++) for (const su of [-1, 1]) cols.push([(su * W) / 2, -D / 2 + (D * k) / nv]);
+    const cm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, H - 1.2, 1.1), stone, cols.length), m4 = new THREE.Matrix4(); cols.forEach(([x, z], k) => cm.setMatrixAt(k, m4.makeTranslation(x, (H - 1.2) / 2 + 1.2, z))); cm.castShadow = true; g.add(cm);
+    group.add(g); marks.push({ x: cx, z: cz, r: Math.hypot(W, D) / 2 });
+  }
+  const osmAll = osmFeats; if (osmFeats && (marks.length || course.bldgClear)) osmFeats = osmFeats.filter((f) => !inMark(f));
   // OSM 건물은 격자 칸마다 따로 만들어, 그 칸의 브이월드 건물이 오면 그 칸만 뺌
   const osmCells = new Map(); let osmCount = 0;
   if (osmFeats) {
     const by = new Map(); for (const f of osmFeats) { const k = cellKey(...f.rings[0][0]); if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
     const r4 = rng(4242); for (const [k, fs] of by) { const m = buildBuildings(fs, path, groundAt, r4); if (m) { group.add(m); osmCells.set(k, m); osmCount += m.userData.count; } }
   }
-  const taken0 = osmFeats ? footprintGrid(osmFeats, path, 6) : null;
+  const taken0 = osmAll ? footprintGrid(osmAll, path, 6) : null;
   const taken = sideRoads ? (x, z, r) => (taken0 ? taken0(x, z, r) : false) || sideRoads.hit(x, z, Math.min(r || 0, 3)) : taken0; /* 나무·가짜 건물은 건물 자리와 갈림길을 함께 피함 */
   const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken0, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
   const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
@@ -640,7 +669,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     let pend = [], keys = [], timer = 0;
     const flush = () => { // 받아 둔 칸들을 한꺼번에 바꿔 끼움 (그물 수를 줄이려고 약 1.5초마다)
       timer = 0; if (gone || !keys.length) return;
-      const feats = pend, ks = new Set(keys); pend = []; keys = [];
+      const feats = marks.length || course.bldgClear ? pend.filter((f) => !inMark(f)) : pend, ks = new Set(keys); pend = []; keys = []; /* 따로 지은 눈에 띄는 건물 자리는 건너뜀 */
       const mesh = feats.length ? buildBuildings(feats, path, groundAt, rb) : null;
       if (mesh) { group.add(mesh); realB.count += mesh.userData.count; if (realB.state !== 'ok') { realB.state = 'ok'; realB.onReady?.(); } }
       for (const k of ks) { const m = osmCells.get(k); if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); osmCells.delete(k); } } // 그 칸의 OSM 건물 빼기
@@ -767,7 +796,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     scene.fog.near = F[0]; scene.fog.far = F[1];
     const wet = kind === 'rain'; roadMat.roughness = wet ? 0.22 : 0.85; roadMat.color.setScalar(wet ? 0.5 : 1); roadMat.envMapIntensity = wet ? 1.6 : 1; // 젖은 길: 어둡고 하늘이 비침
   };
-  return { path, group, street, sideRoads, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
 }
 
 function roadTexture() {

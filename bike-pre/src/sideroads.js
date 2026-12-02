@@ -23,11 +23,12 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf) {
     for (let k = 0; k < pts.length; k++) {
       const [x, z] = pts[k], nr = near[k];
       if (nr.dist < inRoad) { prev = null; continue; }
+      if (nr.dist < roadHalf + 12 && Math.abs(groundAt(x, z).y - path.y[nr.i]) > 1.0 + 0.3 * (nr.dist - roadHalf)) { prev = null; continue; } /* 코스 바로 옆인데 땅 높이가 크게 다른 곳(비탈 아래·위 길)은 그리지 않음 — 공중에 뜬 판처럼 보였음(2026-12-02 양방향 비교 2100·2200 m) */
       if (k > 0 && near[k - 1].dist < inRoad || k + 1 < pts.length && near[k + 1].dist < inRoad) { // 코스와 만나는 자리
         const i0 = Math.max(0, nr.i - 1), i1 = Math.min(path.n, nr.i + 1), px = path.x[i1] - path.x[i0], pz = path.z[i1] - path.z[i0], qa = pts[Math.max(0, k - 2)], qb = pts[Math.min(pts.length - 1, k + 2)];
         const cross = Math.abs(px * (qb[1] - qa[1]) - pz * (qb[0] - qa[0])) / ((Math.hypot(px, pz) || 1) * (Math.hypot(qb[0] - qa[0], qb[1] - qa[1]) || 1)); // 0 나란히 ~ 1 직각
         const m = Math.floor((hw + (car ? 1.2 : 0.6)) / path.step), key = sideOf(nr.i, x, z);
-        if (cross > 0.45 && !seen.has(nr.i + key)) { seen.add(nr.i + key); gaps.push([nr.i - m, nr.i + m, key, car]); } } // 코스와 나란히 붙어 가는 길(인도)은 입구가 아님
+        if (cross > 0.3 && !seen.has(nr.i + key)) { seen.add(nr.i + key); gaps.push([nr.i - m, nr.i + m, key, car]); } } // 코스와 나란히 붙어 가는 길(인도)은 입구가 아님
       const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)]; let tx = b[0] - a[0], tz = b[1] - a[1]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       const t = smooth(roadHalf, roadHalf + 4, nr.dist), ry = path.y[nr.i] + 0.1; // 코스에 붙은 4 m 는 코스 높이에서 땅 높이로 이어 줌, 그 밖은 양쪽 가장자리가 각자 땅을 따라감(비탈에서 뜨지 않게)
       const cy = ry + (groundAt(x, z).y + 0.1 - ry) * t;
