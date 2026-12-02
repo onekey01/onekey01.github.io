@@ -41,6 +41,10 @@ const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profi
 const COURSE_VER = { namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
 for (const [id, v] of Object.entries(COURSE_VER)) if ((prof.ver[id] || 1) < v) { delete prof.best[id]; prof.ver[id] = v; }
 const saveProf = () => { store.set('bike2.profile', prof); cloud?.push(localData()); };
+/* 예전에 쌓인 시험 모드 기록 지우기(무무 님 2026-12-02 「쌓인 시험기록 지워줘」): 기록의 test 표시가 붙은 것만 이 기기와 클라우드에서 지움.
+   앱을 켤 때와 클라우드 자료를 합친 뒤에 돌림(다른 기기·클라우드에 남은 것이 되살아나지 않게). 경험치는 건드리지 않음 — 따로 정할 일 */
+function purgeTestRides() { const h = store.get('bike2.history', []), bad = h.filter((r) => r.test); if (!bad.length) return 0; store.set('bike2.history', h.filter((r) => !r.test)); for (const r of bad) cloud?.removeRide(r.id); return bad.length; }
+purgeTestRides();
 // 가진 물건(prof.items = { 물건 id: 낸 값 }). 상점이 생기기 전에 예전 레벨 보상으로 이미 풀어 둔 자전거 색은 값 0으로 가진 것으로 둠(한 번만 옮김)
 prof.items = prof.items || {};
 if (!prof.shopV) { let L = 1, x = prof.xp || 0; while (x >= 100 + 40 * (L - 1)) { x -= 100 + 40 * (L - 1); L++; } // 예전 레벨 기준(100, +40)
@@ -920,6 +924,7 @@ function boot() {
       Object.assign(prof, m.prof); store.set('bike2.profile', prof);
       const q = cfg.quality; Object.assign(cfg, m.cfg); store.set('bike2.cfg', cfg);
       store.set('bike2.history', m.history);
+      purgeTestRides();
       applyLook(); if (q !== cfg.quality) applyQuality(); if (mode === 'menu') renderMenu();
       applyAvatar(); applyPet(); showName();
       maybeOnboard(); // 계정 자료를 맞춘 뒤에 물음 (다른 기기에서 이미 답했으면 묻지 않음)

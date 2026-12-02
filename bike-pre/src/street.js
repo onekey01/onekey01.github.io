@@ -310,17 +310,29 @@ function cityExtras(group, path, mask, side, mk, extras) {
       for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.1; A.push(path.x[j] + sx * sg * (S.roadHalf - 0.1), y, path.z[j] + sz * sg * (S.roadHalf - 0.1), path.x[j] + sx * sg * (S.roadHalf + wd), y, path.z[j] + sz * sg * (S.roadHalf + wd)); }
       ai.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); }
     mk(A, ai, new THREE.MeshStandardMaterial({ color: 0x5a5c60, roughness: 0.95, side: THREE.DoubleSide }));
-    for (let b = 0; b < (nb || 0); b++) { // 서 있는 버스: 초록·흰색 상자 + 어두운 창 띠 (상표·노선 번호 없음)
-      const i = Math.round((d0 + (d1 - d0) * (b + 0.7) / (nb + 0.4)) / path.step), [sx, sz] = side(i), off = S.roadHalf + wd * 0.55, g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.9, 10.5), new THREE.MeshStandardMaterial({ color: b % 2 ? 0xf1f1ee : 0x3d9a4a, roughness: 0.5 })); body.position.y = 1.75; body.castShadow = true; g.add(body);
-      const win = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.95, 9.6), new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.2 })); win.position.y = 2.35; g.add(win);
+    for (let b = 0; b < (nb || 0); b++) { /* 서 있는 버스(로드뷰: 초록 순환버스·노란 버스가 길과 나란히 섬). 상자 하나라 컨테이너처럼 보였음(무무 님 2026-12-02) → 차체·창·앞유리·바퀴·범퍼를 나눠 만듦. 상표·노선 번호 없음 */
+      const i = Math.round((d0 + (d1 - d0) * (b + 0.7) / (nb + 0.4)) / path.step), [sx, sz] = side(i), off = S.roadHalf + wd * (b % 2 ? 0.72 : 0.38), g = new THREE.Group();
+      const col = [0x3f9b4c, 0xe2b21c, 0x3f9b4c][b % 3], M = (c, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), bx = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+      const paint = M(col), white = M(0xf2f2ee), dark = M(0x18212a, 0.2), black = M(0x15171a, 0.9);
+      bx(2.5, 1.25, 10.8, paint, 0, 1.05, 0); bx(2.5, 1.2, 10.8, white, 0, 2.28, 0); bx(2.42, 0.22, 10.5, white, 0, 2.98, 0); /* 아래 차체 · 창 높이 차체 · 지붕 */
+      for (const sxx of [-1, 1]) { bx(0.06, 0.82, 8.6, dark, sxx * 1.25, 2.3, -0.3); for (let k = 0; k < 6; k++) bx(0.08, 0.86, 0.1, white, sxx * 1.26, 2.3, -4.2 + k * 1.56); } /* 옆 창 띠 + 창살 */
+      bx(2.2, 1.25, 0.06, dark, 0, 2.2, 5.41); bx(2.2, 0.8, 0.06, dark, 0, 2.35, -5.41); bx(2.5, 0.28, 0.2, black, 0, 0.52, 5.4); bx(2.5, 0.28, 0.2, black, 0, 0.52, -5.4); /* 앞유리 · 뒷유리 · 범퍼 */
+      bx(0.5, 0.16, 0.05, M(0xfff3c4, 0.3), -0.8, 0.9, 5.42); bx(0.5, 0.16, 0.05, M(0xfff3c4, 0.3), 0.8, 0.9, 5.42); bx(0.9, 1.9, 0.07, dark, 0, 1.45, 0).position.set(-1.25, 1.45, 3.9); /* 전조등 · 앞문 */
+      const wheel = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14).rotateZ(Math.PI / 2); for (const [wx, wz] of [[-1.12, 3.4], [1.12, 3.4], [-1.12, -3.2], [1.12, -3.2]]) { const w = new THREE.Mesh(wheel, black); w.position.set(wx, 0.5, wz); g.add(w); }
+      g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.1, path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(path.x[i + 1] - path.x[i - 1], path.z[i + 1] - path.z[i - 1]) + (b % 2 ? Math.PI : 0); group.add(g);
+    }
+    if (nb) { /* 나무 지붕 쉼터(로드뷰 2000 m, 내려가는 방향 화면): 갈색 기둥 4개 + 납작한 나무 지붕 + 긴 의자, 주차장 바깥 가장자리 */
+      const i = Math.round((d0 + (d1 - d0) * 0.5) / path.step), [sx, sz] = side(i), off = S.roadHalf + wd + 2.2, g = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.9 }), roof = new THREE.MeshStandardMaterial({ color: 0x4d3423, roughness: 0.95 });
+      const bx = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); };
+      for (const px of [-1.3, 1.3]) for (const pz of [-3.6, 3.6]) bx(0.2, 2.7, 0.2, wood, px, 1.35, pz);
+      bx(3.6, 0.14, 8.6, roof, 0, 2.78, 0); for (let k = -4; k <= 4; k++) bx(3.5, 0.12, 0.14, wood, 0, 2.66, k * 0.95); bx(0.5, 0.08, 6.2, wood, -0.9, 0.48, 0); for (const pz of [-2.6, 0, 2.6]) bx(0.44, 0.46, 0.1, wood, -0.9, 0.23, pz);
       g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.1, path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(path.x[i + 1] - path.x[i - 1], path.z[i + 1] - path.z[i - 1]); group.add(g);
     }
   }
   // 성곽 돌담 (높이 2.6 m, 두께 1 m, 위가 살짝 들쭉날쭉한 대신 반듯하게)
   for (const [d0, d1, off, key, up0] of extras.wall || []) {
     const W = [], wi = [], uv = [];
-    for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) for (const [o0, o1, h0, h1] of [[off, off, -0.5, 2.6], [off, off + 1, 2.6, 2.6]]) {
+    for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) for (const [o0, o1, h0, h1] of [[off, off, -5, 2.6], [off, off + 1, 2.6, 2.6], [off + 1, off + 1, -5, 2.6]]) { /* 앞면·윗면·뒷면 — 뒷면이 없어 뒤에서 보면 속이 비어 보였음(무무 님 2026-12-02). 바닥은 5 m 아래까지 내려 비탈에서도 뜨지 않게 */
       const sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[i] === 3 ? 1 : -1; // 'W' = 보행로 쪽
       const base = W.length / 3;
       for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12 + (up0 || 0); W.push(path.x[j] + sx * sg * o0, y + h0 - (up0 || 0), path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); uv.push((j * path.step) / 2.4, h0 / 2.4, (j * path.step) / 2.4, h1 / 2.4 + (o1 - o0) / 2.4); }

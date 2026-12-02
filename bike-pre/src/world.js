@@ -244,7 +244,12 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const segX = Math.min(SEGMAX, Math.max(60, Math.round(W / 13))), segZ = Math.min(SEGMAX, Math.max(60, Math.round(D / 13)));
   const cell = Math.max(W / segX, D / segZ);
   // 실제 지형은 길가만 살짝 깎아 맞춤 (넓게 깎으면 헤어핀 위 비탈이 계단처럼 보임)
-  const blend0 = terr ? Math.max(18, cell * 1.6) : Math.max(24, cell * 1.9), blend1 = blend0 + (terr ? 40 : 90);
+  const blend0 = terr ? Math.max(18, cell * 1.6) : Math.max(24, cell * 1.9), blend1 = blend0 + (terr ? 40 : 90), blend0W = blend0, blend1W = blend1;
+  /* 길가 좌우 비탈(무무 님 2026-12-02: 「좌우로 경사져 있는데 평지로 구현」): 원인은 길 양옆 18 m 이상을 길 높이로 깎아 선반을 만든 것(거친 지형 그물 칸이 13 m 라 넓게 깎았음).
+     course.bank 가 켜진 코스는 길 가장자리 + shelf(기본 2.5 m)부터 실제 지형으로 돌아가게 함 — 가까운 세밀 지형 조각과 길가 물건에 적용. 먼 거친 지형은 내려가는 쪽만 낮춤(올라가는 쪽을 올리면 칸이 커서 길이 묻힘) */
+  const bankOn = !!(terr && course.bank), blend0N = (course.roadHalf || 4) + (course.shelf ?? 2.5), blend1N = blend0N + 18;
+  const bankK = (i) => { const d = i * path.step; let k = 1; for (const [a, b] of course.bankOff || []) k = Math.min(k, d < a ? Math.min(1, (a - d) / 30) : d > b ? Math.min(1, (d - b) / 30) : 0); return k; }; /* bankOff: [[시작, 끝]] — 주차장·광장처럼 길 옆이 실제로 평평한 구간(앞뒤 30 m 에 걸쳐 이어 줌) */
+  const narrowAt = (x, z, w, near) => { const k = bankK(near.i); return k <= 0 ? w : w + (heightAt(x, z, blend0N, blend1N, near) - w) * k; };
 
   // 실제 지형: 길 높이 자료와 지형 자료의 차이를 길 따라 부드럽게 맞춤 (두 자료의 오차로 길가에 턱이 생기지 않게)
   let demOff = null;
@@ -290,8 +295,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const peaks = th.peaks ? Math.max(0, noise(x * 3.1, z * 2.7)) ** 2 * 400 * th.peaks : 0;
     return nearY + n * th.amp + Math.max(0, near.dist - 60) * th.rise + ridge * smoothstep(80, 600, near.dist) + peaks * smoothstep(150, 700, near.dist);
   };
-  const heightAt = (x, z) => {
-    const near = path.nearest(x, z);
+  const heightAt = (x, z, blend0 = blend0W, blend1 = blend1W, near = path.nearest(x, z)) => {
     near.sy = near.dist < blend0 ? path.y[near.i] : path.smoothY(x, z, near);
     const roadY = path.y[near.i] - 0.45, farY = near.sy - 0.45;
     const t = smoothstep(blend0, blend1, near.dist);
@@ -308,7 +312,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const geo = new THREE.PlaneGeometry(W, D, segX, segZ); geo.rotateX(-Math.PI / 2);
   geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), spl = new Float32Array(pos.count * 4), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z); pos.setY(i, bankOn ? Math.min(h, narrowAt(x, z, h, path.nearest(x, z))) : h); }
   geo.computeVertexNormals();
   const nor = geo.attributes.normal, white = new THREE.Color(1, 1, 1), grassTint = new THREE.Color(th.grass).offsetHSL(0, 0.12, 0.04);
   const steepRock = !th.flat && !th.city && thName !== 'coast' && thName !== 'jeju';
@@ -339,7 +343,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const terrain = new THREE.Mesh(geo, terr ? satMaterial(terr.sat, patchU) : terrainMaterial()); terrain.receiveShadow = true; group.add(terrain);
   // 실제로 그려진 지형 삼각형의 높이 (나무·바위·풀이 뜨거나 묻히지 않게) + 잔디 비율
   const gx0 = (b.minX + b.maxX) / 2 - W / 2, gz0 = (b.minZ + b.maxZ) / 2 - D / 2, gdx = W / segX, gdz = D / segZ, row = segX + 1;
-  const groundAt = (x, z) => {
+  const groundAt0 = (x, z) => {
     const fx0 = (x - gx0) / gdx, fz0 = (z - gz0) / gdz;
     const k = Math.min(segX - 1, Math.max(0, Math.floor(fx0))), j = Math.min(segZ - 1, Math.max(0, Math.floor(fz0)));
     const fx = Math.min(1, Math.max(0, fx0 - k)), fz = Math.min(1, Math.max(0, fz0 - j));
@@ -352,6 +356,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   };
   // 길가 세밀 굴곡 (실제 지형 코스): 풀밭은 잔잔한 둔덕, 숲은 조금 더, 가파른 비탈은 바위가 튀어나온 능선. 길 바로 옆은 평평 + 얕은 도랑
   // ※ 실제 측량이 아니라 경사·위성사진 색에 맞춰 그럴듯하게 만든 굴곡
+  const groundAt = bankOn ? (x, z) => { const g = groundAt0(x, z), near = path.nearest(x, z); if (near.dist < blend1W && near.dist > blend0N - 1) { const w = heightAt(x, z, blend0W, blend1W, near), nw = narrowAt(x, z, w, near); g.y += nw - Math.min(w, nw); } return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
   const detailAt = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
     if (!terr) return 0;
     const steep = 1 - smoothstep(0.62, 0.9, g.ny), mask = smoothstep(5.2, 16, dist);
@@ -541,6 +546,16 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     if (taken && taken(x, z, 0)) continue; // 실제 건물 자리에 나무가 박히지 않게
     if (parked && parked.inLot(x, z)) continue; // 주차장 안
     putTree(x, z, 0.7 + rand() * 0.8);
+  }
+  /* 출발점·끝점 너머(코스 선 밖): 나무를 코스 선을 따라서만 심어, 출발점에서 뒤를 보면 건너편이 비어 있었음(무무 님 2026-12-02).
+     왕복 코스의 양 끝 바깥 반원(반지름 230 m)에 나무를 채움 — 건물·갈림길·주차장 자리는 피함. 내려올 때는 이쪽이 정면 */
+  if (kr && path.outback) for (const [ie, dir] of [[0, -1], [path.n, 1]]) {
+    const j = ie === 0 ? 1 : path.n - 1; let tx = (path.x[ie] - path.x[j]), tz = (path.z[ie] - path.z[j]); const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; /* 코스 바깥쪽 방향 */
+    for (let k = 0, put = 0; k < 900 && put < 300; k++) {
+      const a = (rand() - 0.5) * Math.PI * 1.15, r = 9 + Math.sqrt(rand()) * 220, cx = Math.cos(a), sn = Math.sin(a), x = path.x[ie] + (tx * cx - tz * sn) * r, z = path.z[ie] + (tz * cx + tx * sn) * r;
+      if (path.nearest(x, z).dist < 9 || (taken && taken(x, z, 2)) || (parked && parked.inLot(x, z))) continue;
+      putTree(x, z, 0.8 + rand() * 0.7, undefined, rand() < 0.6); put++;
+    }
   }
   // 길가 덤불 (실사 사진판)
   const SHR = ['shrub_b', 'shrub_c'].filter((k) => IMP[k]);
