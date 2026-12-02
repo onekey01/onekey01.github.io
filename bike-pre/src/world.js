@@ -8,7 +8,7 @@ import { ROCKS } from './rocks.js';
 import { makeGrass } from './grass.js';
 import { demAt, satAt, landKind } from './terrain.js';
 import { hiresPainter } from './hires.js';
-import { buildStreet, STREET } from './street.js';
+import { buildStreet, STREET, STYLES } from './street.js';
 import { buildParkedCars } from './cars.js';
 import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE, cellKey } from './bldg.js';
 import { VWORLD_KEY } from './keys.js';
@@ -398,7 +398,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
-  const street = terr ? buildStreet(group, path, groundAt) : null;
+  const street = terr ? buildStreet(group, path, groundAt, course.street) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
   const osmFeats = kr && osmB ? osmFeatures(osmB) : null;
@@ -410,7 +410,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   const taken = osmFeats ? footprintGrid(osmFeats, path, 6) : null;
   const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
-  const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + STREET.walkW + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
+  const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   // 나무
   const count = th.trees;
@@ -418,7 +418,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 실사 나무 사진판(임포스터)이 있으면 그것으로, 없으면 예전 도형 나무로
   const CONIF = ['fir_a', 'fir_b', 'fir_c'].filter((k) => IMP[k]), BROAD = ['broad_a', 'broad_b', 'broad_c', 'broad_d'].filter((k) => IMP[k]);
   const useImp = CONIF.length > 0, impMesh = {}, impN = {};
-  for (const k of [...CONIF, ...BROAD]) { impMesh[k] = impostorTrees(k, count, TIME); impN[k] = 0; }
+  const cap = street?.mask.park ? count * 3 : count; // 공원길 숲 띠를 따로 심을 자리
+  for (const k of [...CONIF, ...BROAD]) { impMesh[k] = impostorTrees(k, cap, TIME); impN[k] = 0; }
   const fm = new THREE.InstancedMesh(pineGeo(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), useImp ? 1 : count);
   const bm2 = new THREE.InstancedMesh(broadGeo(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), useImp ? 1 : count);
   const tm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x5b4230, roughness: 1 }), useImp ? 1 : count * 2);
@@ -426,7 +427,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let placed = 0, tries = 0;
   const treeRefs = []; // [사진판 종류, 번호, x, z] — 브이월드 건물이 늦게 오면 그 안에 든 나무를 숨기려고
   const putTree = (x, z, sc, yAt, forceBroad) => {
-    const h = yAt ?? groundObj(x, z), broad = forceBroad || rand() < leafy;
+    const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율
     quat.setFromAxisAngle(up, rand() * 6.28);
     if (useImp) { // 실제 크기: 침엽수 9~17 m, 활엽수 7~12 m
       const list = broad && BROAD.length ? BROAD : CONIF, k = list[Math.floor(rand() * list.length)], I = IMP[k];
@@ -452,23 +453,39 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       for (const sgn of [-1, 1]) putTree(path.x[i] + (sx / l) * 11 * sgn, path.z[i] + (sz / l) * 11 * sgn, 0.75);
     }
   }
-  // 국내 시가지 가로수: 인도 바깥쪽 가장자리 0.7 m 안(나무 그늘이 차도로 덜 넘어오게), 약 10 m 간격, 가로등 6 m 안은 건너뜀 (Claude 판단)
+  // 국내 시가지 가로수: 인도 바깥쪽 가장자리 0.7 m 안(나무 그늘이 차도로 덜 넘어오게), 모양마다 간격(회색 보도 8 m — 로드뷰 장충단로 은행나무), 가로등 6 m 안은 건너뜀
   if (street && kr) {
-    const every = Math.max(1, Math.round(10 / path.step)), lampEvery = Math.max(1, Math.round(STREET.lampGap / path.step)), near = Math.round(6 / path.step);
-    const lampNear = (i, off) => { const r = ((i - off) % lampEvery + lampEvery) % lampEvery; return r <= near || lampEvery - r <= near; };
-    for (const [key, sg, off] of [['L', 1, 0], ['R', -1, Math.round(lampEvery / 2)]]) {
-      for (let i = Math.round(every / 2); i <= n; i += every) {
-        if (!street.mask[key][i] || lampNear(i, off)) continue;
+    for (const [key, sg] of [['L', 1], ['R', -1]]) {
+      const lampI = street.lampAt[key], near6 = 6 / path.step; let next = 0;
+      for (let i = 0; i <= n; i++) {
+        const st = street.mask[key][i], T = STYLES[st]; if (!st || !T.trees) continue;
+        if (i * path.step < next) continue; next = i * path.step + T.trees;
+        if (lampI.some((li) => Math.abs(li - i) < near6)) continue;
         const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
-        const d = STREET.roadHalf + 0.2 + STREET.walkW - 0.7, x = path.x[i] + (sx / l) * d * sg, z = path.z[i] + (sz / l) * d * sg;
+        const d = STREET.roadHalf + 0.2 + T.w - 0.7, x = path.x[i] + (sx / l) * d * sg, z = path.z[i] + (sz / l) * d * sg;
         if (taken && taken(x, z, 0)) continue;
-        putTree(x, z, 0.75 + rand() * 0.2, path.y[i] + 0.12 + STREET.curbH, true);
+        putTree(x, z, 0.75 + rand() * 0.2, path.y[i] + 0.12 + T.curb, true);
       }
     }
   }
-  while (placed < count && tries++ < count * 14) {
+  // 공원길 숲 띠: 남산공원길은 길 양옆이 바로 숲(소나무·참나무 섞임, 가지가 길 위로 드리움) — 로드뷰로 확인, 위성사진 초록 판정과 상관없이 심음 (Claude 판단: 3 m 마다 양쪽 2그루, 길에서 7~50 m, 가까울수록 빽빽)
+  if (street?.mask.park) {
+    const stepI = Math.max(1, Math.round(3 / path.step));
+    for (let i = 0; i <= n; i += stepI) {
+      if (!street.mask.park[i] && street.mask.L[i] !== 2) continue; // 공원길 + 국립극장 앞 광장(소나무)
+      const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      for (const [key, sg] of [['L', 1], ['R', -1]]) for (let k = 0; k < 2; k++) {
+        const lat = (street.mask[key][i] === 3 ? 7.4 : street.mask[key][i] === 2 ? 8.6 : 5.6) + Math.pow(rand(), 1.7) * 45, fwd = (rand() - 0.5) * 3;
+        const x = path.x[i] + sx * sg * lat - sz * fwd, z = path.z[i] + sz * sg * lat + sx * fwd; // 옆으로 lat, 앞뒤로 fwd
+        if (path.nearest(x, z).dist < 5.5 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
+        putTree(x, z, 0.75 + rand() * 0.75, undefined, rand() < 0.6); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲)
+      }
+    }
+  }
+  const bandN = placed; // 숲 띠·가로수는 따로 세고, 나머지 땅에는 원래 수만큼 심음
+  while (placed < count + bandN && tries++ < count * 14) {
     const [x, z] = randPt();
-    const near = path.nearest(x, z); if (near.dist < 9) continue;
+    const near = path.nearest(x, z); if (near.dist < (street?.mask.park?.[near.i] ? (street.mask.L[near.i] === 3 || street.mask.R[near.i] === 3 ? 7.2 : 6) : 9)) continue; // 공원길은 숲이 길가까지 (로드뷰 남산공원길)
     if (near.dist > 160 && rand() < 0.55) continue;
     if (th.flat && parkInside && !path.inside(x, z)) continue; // 공원 안에만 나무
     if (th.flat && !parkInside && near.dist > 60) continue;

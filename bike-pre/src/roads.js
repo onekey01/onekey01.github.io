@@ -11,7 +11,7 @@ export const ROAD_RULES = {
 /** 코스의 도로 규칙 (나라가 없거나 모르는 나라면 한국 규칙). 시험용: window.__countryOverride */
 export function roadRules(course) {
   const cc = (typeof window !== 'undefined' && window.__countryOverride) || course?.country || 'KR';
-  return { code: cc, ...(ROAD_RULES[cc] || ROAD_RULES.KR) };
+  return { code: cc, ...(ROAD_RULES[cc] || ROAD_RULES.KR), ...(course?.road || {}) }; // 코스마다 덮어쓰기(예: 남산공원길 중앙선은 끊기지 않은 실선 — 로드뷰)
 }
 /** 진행 방향 기준 차선 쪽: 우측통행 +1, 좌측통행 -1 */
 export const laneSign = (rules) => (rules.drive === 'left' ? -1 : 1);

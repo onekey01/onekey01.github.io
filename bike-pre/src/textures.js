@@ -23,7 +23,7 @@ export function loadTextures(renderer) {
 /** 아스팔트 사진 위에 나라별 차선(중앙선 색·점선 길이, 가장자리 선)을 그린 길 재질. 나라마다 한 번만 만들어 둠 */
 let asphaltImg = null, anisoV = 4; const roadCache = {};
 export function roadTextureFor(rules) {
-  const key = rules.code + rules.center + rules.dash; if (roadCache[key]) return roadCache[key];
+  const key = rules.code + rules.center + rules.dash + rules.edge; if (roadCache[key]) return roadCache[key];
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; // 세로 1024 px = 길 16 m
   const g = cv.getContext('2d');
   if (asphaltImg) { g.drawImage(asphaltImg, 0, 0, 512, 512); g.drawImage(asphaltImg, 0, 512, 512, 512); g.fillStyle = 'rgba(40,42,46,.35)'; g.fillRect(0, 0, 512, 1024); }
