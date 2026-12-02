@@ -274,13 +274,13 @@ export class Rider {
   /** 센서가 알려 준 「한 바퀴 끝난 시각」 at(ms)에 오른쪽 크랭크가 offset 각도였다고 보고 지금 각도를 맞춤 */
   syncCrank(at, now, rpm, offset) {
     if (rpm < 20) return;
-    const target = offset + ((now - at) / 1000) * (rpm / 60) * Math.PI * 2;
+    const target = offset - ((now - at) / 1000) * (rpm / 60) * Math.PI * 2;
     let e = (target - this.crank) % (Math.PI * 2); if (e > Math.PI) e -= Math.PI * 2; if (e < -Math.PI) e += Math.PI * 2;
     this.crankCorr = e;
   }
   /** dt 초, cadence rpm, speed m/s */
   animate(dt, cadence, speed) {
-    this.crank += (cadence / 60) * Math.PI * 2 * dt;
+    this.crank -= (cadence / 60) * Math.PI * 2 * dt; /* 각도가 줄어드는 쪽이 앞으로 밟는 방향(위→앞→아래→뒤). 2026-12-02 무무 님 제보: 늘리는 쪽이라 처음부터 거꾸로 돌고 있었음 */
     if (this.crankCorr) { const k = Math.min(1, dt * 3); this.crank += this.crankCorr * k; this.crankCorr -= this.crankCorr * k; } // 센서 페달 위치로 부드럽게 맞춤
     this.updateLegs(); if (this.avatar) this.avatar.tick(dt);
     for (const s of this.spins) s.rotation.z -= (speed / WR) * dt;

@@ -237,11 +237,11 @@ const LANE_OFFSET = 1.6; // 길 가운데에서 오른쪽으로 1.6 m (길 폭 8
 const TURN = { r: 2.6, pre: 14, vt: 2.8, brake: 1.3 }; TURN.ta = Math.PI * TURN.r / 2;
 const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 /** 되돌아 나오는 지점들(길 위 거리): 왕복 코스는 정상, 순환 코스는 path.turns(분원리처럼 막다른 끝) */
-const turnList = () => (world.path.outback ? [world.path.fwd] : world.path.turns || []);
+const turnList = () => (world.path.outback ? [world.path.fwd, world.path.length] : world.path.turns || []); // 왕복 코스: 정상 + 내려와서 다시 올라가는 출발점(2026-12-02 무무 님 제보: 두 번째 돌 때 감속·유턴이 없었음)
 /** 가장 가까운 되돌아 나오는 지점 T와 거기서 떨어진 거리 u (지나기 전 음수) */
 function nearTurn(d) {
   const path = world.path, w = path.wrap(d); let best = null;
-  for (const T of turnList()) { let u = w - T; if (!path.outback) { if (u > path.length / 2) u -= path.length; if (u < -path.length / 2) u += path.length; } if (!best || Math.abs(u) < Math.abs(best.u)) best = { T, u }; }
+  for (const T of turnList()) { let u = w - T; if (path.outback && T === path.length) { if (d < path.length * 0.5) continue; if (u < -path.length / 2) u += path.length; } /* 출발점 유턴: 첫 출발 때는 없음, 출발점을 지난 뒤(w 가 0 근처)는 u 가 양수 */ if (!path.outback) { if (u > path.length / 2) u -= path.length; if (u < -path.length / 2) u += path.length; } if (!best || Math.abs(u) < Math.abs(best.u)) best = { T, u }; }
   return best;
 }
 /** 앞에 되돌아 나오는 곳이 있으면 미리 줄여야 할 최고 속도 */

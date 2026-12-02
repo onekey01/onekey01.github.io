@@ -10,6 +10,7 @@ import { demAt, satAt, landKind } from './terrain.js';
 import { hiresPainter } from './hires.js';
 import { buildStreet, STREET, STYLES } from './street.js';
 import { buildParkedCars } from './cars.js';
+import { buildSideRoads } from './sideroads.js';
 import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE, cellKey } from './bldg.js';
 import { VWORLD_KEY } from './keys.js';
 
@@ -399,7 +400,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
-  const street = terr ? buildStreet(group, path, groundAt, course.street, course.streetExtras) : null;
+  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
+  const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
   const osmFeats = kr && osmB ? osmFeatures(osmB) : null;
@@ -409,8 +411,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const by = new Map(); for (const f of osmFeats) { const k = cellKey(...f.rings[0][0]); if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
     const r4 = rng(4242); for (const [k, fs] of by) { const m = buildBuildings(fs, path, groundAt, r4); if (m) { group.add(m); osmCells.set(k, m); osmCount += m.userData.count; } }
   }
-  const taken = osmFeats ? footprintGrid(osmFeats, path, 6) : null;
-  const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
+  const taken0 = osmFeats ? footprintGrid(osmFeats, path, 6) : null;
+  const taken = sideRoads ? (x, z, r) => (taken0 ? taken0(x, z, r) : false) || sideRoads.hit(x, z, Math.min(r || 0, 3)) : taken0; /* 나무·가짜 건물은 건물 자리와 갈림길을 함께 피함 */
+  const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken0, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
   const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   // 나무
@@ -764,7 +767,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     scene.fog.near = F[0]; scene.fog.far = F[1];
     const wet = kind === 'rain'; roadMat.roughness = wet ? 0.22 : 0.85; roadMat.color.setScalar(wet ? 0.5 : 1); roadMat.envMapIntensity = wet ? 1.6 : 1; // 젖은 길: 어둡고 하늘이 비침
   };
-  return { path, group, street, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+  return { path, group, street, sideRoads, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
 }
 
 function roadTexture() {

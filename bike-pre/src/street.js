@@ -111,6 +111,9 @@ function lampGeometry() {
 /** 인도·가로등을 만들어 group 에 붙임. 반환: { mask } (다른 물건이 인도 위에 서지 않게 쓸 수 있음) */
 export function buildStreet(group, path, groundAt, plan, extras = {}) {
   const mask = plan ? planMask(path, groundAt, plan) : urbanMask(path, groundAt), n = path.n, S = STREET;
+  for (const [i0, i1, key, car] of extras.gaps || []) for (let i = Math.max(0, i0); i <= Math.min(n, i1); i++) { /* 갈림길과 만나는 자리: 울타리를 끊고, 찻길이면 인도 턱도 끊음 */
+    if (!mask['fence' + key] && mask.park) mask['fence' + key] = mask[key].map((v) => (v === 3 ? 1 : 0)); if (mask['fence' + key]) mask['fence' + key][i] = 0; if (car) mask[key][i] = 0; }
+  const gapAt = (i, key) => (extras.gaps || []).some(([a, b, k]) => k === key && i >= a && i <= b);
   const texs = { gray: pavingTexture, brick: brickTexture, park: parkPathTexture, deck: deckTexture }, mats = {};
   const walkMat = (st) => mats[st] || (mats[st] = new THREE.MeshStandardMaterial({ map: texs[STYLES[st].tex](), roughness: 0.92, side: THREE.DoubleSide }));
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xb9b6b0, roughness: 0.8, side: THREE.DoubleSide });
@@ -149,7 +152,7 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
   const mk = (arr, idx, mat, uv) => { if (!idx.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); return m; };
   for (const st in PW) mk(PW[st].P, PW[st].ix, walkMat(+st), PW[st].UV);
   mk(C, cx, curbMat);
-  if (mask.park) parkExtras(group, path, groundAt, mask, side, mk, extras.rwall);
+  if (mask.park) parkExtras(group, path, groundAt, mask, side, mk, extras.rwall, gapAt);
   if (plan) cityExtras(group, path, mask, side, mk, extras);
 
   // 가로등: 인도 바깥쪽 가장자리에서 0.5 m 안, 팔은 길 쪽으로
@@ -175,7 +178,7 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
 }
 
 /** 공원길 덧붙이: 보행로 바깥 나무 울타리(기둥 2 m 간격, 가로대 2줄)와 산 쪽 자연석 옹벽(산이 0.6 m 넘게 높은 곳) */
-function parkExtras(group, path, groundAt, mask, side, mk, rwall) {
+function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
   const n = path.n, S = STREET, posts = [], R1 = [], ri = [], W = [], wuv = [], wi = [], bank = [];
   const every = Math.max(1, Math.round(2 / path.step));
   for (const [key, sg] of [['L', 1], ['R', -1]]) {
@@ -191,6 +194,7 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall) {
   for (const [d0, d1, key, hgt] of rwall || []) {
     const sg = key === 'R' ? -1 : 1, on = mask[key], i0 = Math.round(d0 / path.step), i1 = Math.min(n, Math.round(d1 / path.step));
     for (let i = i0; i < i1; i++) {
+      if (gapAt && (gapAt(i, key) || gapAt(i + 1, key))) continue; /* 갈림길 입구에는 옹벽 없음 */
       const base = W.length / 3;
       for (const j of [i, i + 1]) { const a = S.roadHalf + (on[j] ? 0.2 + STYLES[on[j]].w + 0.2 : 0.6), ramp = Math.min(1, (j - i0) * path.step / 6, (i1 - j) * path.step / 6), h = Math.max(0.05, hgt * ramp), [sx, sz] = side(j), y = path.y[j] + 0.12;
         W.push(path.x[j] + sx * sg * a, y - 0.2, path.z[j] + sz * sg * a, path.x[j] + sx * sg * (a + 0.2), y + h, path.z[j] + sz * sg * (a + 0.2), path.x[j] + sx * sg * (a + 2.6), y + h + 0.5, path.z[j] + sz * sg * (a + 2.6)); wuv.push((j * path.step) / 2.2, 0, (j * path.step) / 2.2, h / 2.2, (j * path.step) / 2.2, h / 2.2 + 0.05); }
