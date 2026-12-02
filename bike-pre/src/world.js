@@ -10,7 +10,7 @@ import { demAt, satAt, landKind } from './terrain.js';
 import { hiresPainter } from './hires.js';
 import { buildStreet, STREET } from './street.js';
 import { buildParkedCars } from './cars.js';
-import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE } from './bldg.js';
+import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE, cellKey } from './bldg.js';
 import { VWORLD_KEY } from './keys.js';
 
 const DEFAULT_SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
@@ -402,8 +402,12 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
 
   const kr = !!terr && course.real && course.country === 'KR';
   const osmFeats = kr && osmB ? osmFeatures(osmB) : null;
-  let osmMesh = osmFeats ? buildBuildings(osmFeats, path, groundAt, rng(4242)) : null;
-  if (osmMesh) group.add(osmMesh);
+  // OSM 건물은 격자 칸마다 따로 만들어, 그 칸의 브이월드 건물이 오면 그 칸만 뺌
+  const osmCells = new Map(); let osmCount = 0;
+  if (osmFeats) {
+    const by = new Map(); for (const f of osmFeats) { const k = cellKey(...f.rings[0][0]); if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+    const r4 = rng(4242); for (const [k, fs] of by) { const m = buildBuildings(fs, path, groundAt, r4); if (m) { group.add(m); osmCells.set(k, m); osmCount += m.userData.count; } }
+  }
   const taken = osmFeats ? footprintGrid(osmFeats, path, 6) : null;
   const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
   const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + STREET.walkW + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
@@ -536,7 +540,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   grass.mesh.userData.shared = false; group.add(grass.mesh);
 
   // 건물 (실제 국내 코스는 아래에서 브이월드 실제 건물로 바꿈 — fakeB 는 그때 길 가까운 상자를 숨기려고 남겨 둠)
-  let fakeB = null; const fakeNear = [];
+  let fakeB = null; const fakeNear = [], fakeKey = [];
   // 인터넷이 없을 때를 위해 앱에 넣어 둔 OSM 실제 건물 (bike/osmb/<코스>.json) — 먼저 세우고, 그 자리에는 가짜 상자를 두지 않음
   if (th.bld) {
     const B = th.bld, bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), buildingMaterial(thName === 'paris' ? 2.9 : thName === 'jeju' || thName === 'lake' ? 2.6 : 3.3, kr), B.n);
@@ -559,33 +563,33 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const i0 = near.i, i1 = Math.min(path.n, i0 + 2);
       quat.setFromAxisAngle(up, Math.atan2(path.x[i1] - path.x[i0], path.z[i1] - path.z[i0]));
       m.compose(new THREE.Vector3(x, h0 - 1, z), quat, new THREE.Vector3(w, hgt + 1, d)); bm.setMatrixAt(k, m);
-      tint.setHex(kc ? kc.c[Math.floor(rand() * kc.c.length)] : B.c[Math.floor(rand() * B.c.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.08); bm.setColorAt(k, tint); fakeNear.push(near.dist); k++;
+      tint.setHex(kc ? kc.c[Math.floor(rand() * kc.c.length)] : B.c[Math.floor(rand() * B.c.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.08); bm.setColorAt(k, tint); fakeNear.push(near.dist); fakeKey.push(cellKey(...path.lonlat(x, z))); k++;
     }
     bm.count = k; bm.castShadow = bm.receiveShadow = true; group.add(bm); fakeB = bm;
   }
 
 
   // 실제 건물: 국내 실제 코스에서 브이월드 자료를 받아 세우고, 길 가까운 가짜 상자는 숨김 (bldg.js)
-  let gone = false; const realB = { state: 'none', count: 0, osm: osmMesh ? osmMesh.userData.count : 0 };
+  let gone = false; const realB = { state: 'none', count: 0, osm: osmCount, cells: 0 };
   if (terr && course.real && course.country === 'KR' && VWORLD_KEY) {
     realB.state = 'loading';
-    realB.ready = fetchBuildings(path, window.__vwFetch).then((feats) => {
-      if (gone) return;
-      const mesh = buildBuildings(feats, path, groundAt, rng((course.seed || 7) + 991));
-      realB.raw = feats.length;
-      if (!mesh) { realB.state = 'empty'; return; }
-      group.add(mesh); realB.mesh = mesh; realB.count = mesh.userData.count; realB.state = 'ok';
-      { const inB = footprintGrid(feats, path, 1.5), mm = new THREE.Matrix4(), z0 = new THREE.Vector3(0, 0, 0), touched = new Set(); // 브이월드 건물 안에 든 나무 숨김
-        for (const [k, idx, x, z] of treeRefs) if (inB(x, z, 0)) { impMesh[k].getMatrixAt(idx, mm); mm.scale(z0); impMesh[k].setMatrixAt(idx, mm); touched.add(k); }
+    const rb = rng((course.seed || 7) + 991), zero = new THREE.Vector3(0, 0, 0), mm = new THREE.Matrix4();
+    let pend = [], keys = [], timer = 0;
+    const flush = () => { // 받아 둔 칸들을 한꺼번에 바꿔 끼움 (그물 수를 줄이려고 약 1.5초마다)
+      timer = 0; if (gone || !keys.length) return;
+      const feats = pend, ks = new Set(keys); pend = []; keys = [];
+      const mesh = feats.length ? buildBuildings(feats, path, groundAt, rb) : null;
+      if (mesh) { group.add(mesh); realB.count += mesh.userData.count; if (realB.state !== 'ok') { realB.state = 'ok'; realB.onReady?.(); } }
+      for (const k of ks) { const m = osmCells.get(k); if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); osmCells.delete(k); } } // 그 칸의 OSM 건물 빼기
+      if (fakeB) { let ch = false; for (let i = 0; i < fakeB.count; i++) if (ks.has(fakeKey[i])) { fakeB.getMatrixAt(i, mm); mm.scale(zero); fakeB.setMatrixAt(i, mm); ch = true; } if (ch) fakeB.instanceMatrix.needsUpdate = true; } // 그 칸의 가짜 건물 숨김
+      if (feats.length) { const inB = footprintGrid(feats, path, 1.5), touched = new Set(); // 새 건물 안에 든 나무 숨김
+        for (const [k, idx, x, z] of treeRefs) if (inB(x, z, 0)) { impMesh[k].getMatrixAt(idx, mm); mm.scale(zero); impMesh[k].setMatrixAt(idx, mm); touched.add(k); }
         for (const k of touched) impMesh[k].instanceMatrix.needsUpdate = true; }
-      if (osmMesh) { group.remove(osmMesh); osmMesh.geometry.dispose(); osmMesh.material.dispose(); osmMesh = null; } // 브이월드가 더 정확하고 빠짐없음
-      if (fakeB) { // 받은 범위(길에서 BLDG.reach m) 안의 가짜 상자는 숨김
-        const mm = new THREE.Matrix4();
-        for (let k = 0; k < fakeB.count; k++) if (fakeNear[k] < BLDG.reach + 60) { fakeB.getMatrixAt(k, mm); mm.scale(new THREE.Vector3(0, 0, 0)); fakeB.setMatrixAt(k, mm); }
-        fakeB.instanceMatrix.needsUpdate = true;
-      }
-      realB.onReady?.();
-    }).catch((e) => { realB.state = 'fail'; realB.err = String(e.message || e); });
+      realB.cells += ks.size;
+    };
+    realB.ready = fetchBuildings(path, window.__vwFetch, (fs, key) => { pend.push(...fs); keys.push(key); if (!timer) timer = setTimeout(flush, 1500); })
+      .then((feats) => { clearTimeout(timer); flush(); realB.raw = feats.length; if (realB.state === 'loading') realB.state = 'empty'; })
+      .catch((e) => { clearTimeout(timer); flush(); if (realB.state === 'loading') realB.state = 'fail'; realB.err = String(e.message || e); });
   }
 
   // 출발·정상 표지, 랜드마크

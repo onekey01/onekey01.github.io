@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { VWORLD_KEY } from './keys.js';
 
 export const BLDG_CREDIT = '건물: 브이월드(국토교통부) 공공저작물 출처표시';
-export const BLDG = { reach: 400, minRoad: 8, cellLon: 0.004, cellLat: 0.003, maxPages: 3, parallel: 4, storey: 3.2 };
+export const BLDG = { reach: 400, minRoad: 8, cellLon: 0.004, cellLat: 0.003, maxPages: 3, parallel: 8, storey: 3.2 };
+/** 격자 칸 이름 (브이월드를 받는 단위 = OSM·가짜 건물을 바꿔 끼우는 단위) */
+export const cellKey = (lon, lat) => Math.floor(lon / BLDG.cellLon) + ',' + Math.floor(lat / BLDG.cellLat);
 
 /** 길에서 reach m 안쪽을 덮는 격자 칸(경도·위도 상자) 목록 */
 export function corridorBoxes(path) {
@@ -46,18 +48,21 @@ export function parseFeatures(d) {
   return { list: out, pages: +(r.page?.total || 1) };
 }
 
-/** 길 주변 건물 전부 받기. fetcher(url) 는 시험 때 바꿔 끼울 수 있음 */
-export async function fetchBuildings(path, fetcher = jsonp) {
+/** 길 주변 건물 전부 받기. fetcher(url) 는 시험 때 바꿔 끼울 수 있음.
+ *  onBox(칸의 건물들, 칸 이름) — 칸 하나를 다 받을 때마다 부름(출발점 가까운 칸부터). 브라우저에서 한 번에 6~10초씩 걸려 전부 기다리면 2~3분이라 받는 대로 바꿔 끼움 (2026-12-02 실측) */
+export async function fetchBuildings(path, fetcher = jsonp, onBox = null) {
   if (!VWORLD_KEY) return [];
   const boxes = corridorBoxes(path), seen = new Set(), out = [];
   const one = async (b) => {
+    const mine = [];
     for (let page = 1; page <= BLDG.maxPages; page++) {
       const url = `https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_BLDGINFO&key=${VWORLD_KEY}&format=json&size=1000&page=${page}` +
         `&geomFilter=BOX(${b.map((v) => v.toFixed(6)).join(',')})&domain=https://tongdol.kr`;
       const { list, pages } = parseFeatures(await fetcher(url));
-      for (const f of list) { const k = f.id + ':' + f.rings[0][0].join(','); if (seen.has(k)) continue; seen.add(k); out.push(f); }
+      for (const f of list) { const k = f.id + ':' + f.rings[0][0].join(','); if (seen.has(k)) continue; seen.add(k); out.push(f); mine.push(f); }
       if (page >= pages) break;
     }
+    onBox?.(mine, cellKey(b[0] + BLDG.cellLon / 2, b[1] + BLDG.cellLat / 2));
   };
   let i = 0, fails = 0;
   await Promise.all(Array.from({ length: BLDG.parallel }, async () => { while (i < boxes.length) { const b = boxes[i++]; try { await one(b); } catch { fails++; } } }));
