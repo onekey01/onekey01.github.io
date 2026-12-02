@@ -247,7 +247,11 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const blend0 = terr ? Math.max(18, cell * 1.6) : Math.max(24, cell * 1.9), blend1 = blend0 + (terr ? 40 : 90), blend0W = blend0, blend1W = blend1;
   /* 길가 좌우 비탈(무무 님 2026-12-02: 「좌우로 경사져 있는데 평지로 구현」): 원인은 길 양옆 18 m 이상을 길 높이로 깎아 선반을 만든 것(거친 지형 그물 칸이 13 m 라 넓게 깎았음).
      course.bank 가 켜진 코스는 길 가장자리 + shelf(기본 2.5 m)부터 실제 지형으로 돌아가게 함 — 가까운 세밀 지형 조각과 길가 물건에 적용. 먼 거친 지형은 내려가는 쪽만 낮춤(올라가는 쪽을 올리면 칸이 커서 길이 묻힘) */
-  const bankOn = !!(terr && course.bank), blend0N = (course.roadHalf || 4) + (course.shelf ?? 2.5), blend1N = blend0N + 18;
+  GROUND_U.bare.value = terr && course.real && course.country === 'KR' && course.street?.forest ? 1 : 0; GROUND_U.test.value = window.__grayTest ? +window.__grayTest : 0; /* 숲 구간이 있는 국내 코스만 */
+  const bankOn = !!(terr && course.bank), blend0N = (course.roadHalf || 4) + (course.shelf ?? 4.5), blend1N = blend0N + 18; /* 갓길 4.5 m: 울타리·가로등·불빛이 평지에 서게(2.5 m 일 땐 난간 밑이 떴음 — 무무 님 2026-12-02) */
+  /* 길 옆 포장 광장(주차장·정류장)은 땅을 평평하게: 그 구간·그 쪽은 광장 폭 + 7 m 까지 길 높이 (정류장이 비탈 위에 떠 있었음) */
+  const lots = (course.streetExtras?.lot || []).map(([d0, d1, key, wd]) => [d0 - 12, d1 + 12, key === 'R' ? -1 : 1, (course.roadHalf || 4) + wd + 7]);
+  const lotFlat = (near, x, z) => { if (!lots.length) return 0; const d = near.i * path.step; for (const [a, b, sg, w] of lots) if (d >= a && d <= b) { const i0 = Math.max(0, near.i - 1), i1 = Math.min(path.n, near.i + 1); if (((x - path.x[near.i]) * (path.z[i1] - path.z[i0]) - (z - path.z[near.i]) * (path.x[i1] - path.x[i0])) * sg > 0) return w; } return 0; };
   const bankK = (i) => { const d = i * path.step; let k = 1; for (const [a, b] of course.bankOff || []) k = Math.min(k, d < a ? Math.min(1, (a - d) / 30) : d > b ? Math.min(1, (d - b) / 30) : 0); return k; }; /* bankOff: [[시작, 끝]] — 주차장·광장처럼 길 옆이 실제로 평평한 구간(앞뒤 30 m 에 걸쳐 이어 줌) */
   const narrowAt = (x, z, w, near) => { const k = bankK(near.i); return k <= 0 ? w : w + (heightAt(x, z, blend0N, blend1N, near) - w) * k; };
 
@@ -296,6 +300,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     return nearY + n * th.amp + Math.max(0, near.dist - 60) * th.rise + ridge * smoothstep(80, 600, near.dist) + peaks * smoothstep(150, 700, near.dist);
   };
   const heightAt = (x, z, blend0 = blend0W, blend1 = blend1W, near = path.nearest(x, z)) => {
+    const lf = lotFlat(near, x, z); if (lf > blend0) { blend0 = lf; blend1 = Math.max(blend1, lf + 30); }
     near.sy = near.dist < blend0 ? path.y[near.i] : path.smoothY(x, z, near);
     const roadY = path.y[near.i] - 0.45, farY = near.sy - 0.45;
     const t = smoothstep(blend0, blend1, near.dist);
@@ -312,7 +317,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const geo = new THREE.PlaneGeometry(W, D, segX, segZ); geo.rotateX(-Math.PI / 2);
   geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), spl = new Float32Array(pos.count * 4), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z); pos.setY(i, bankOn ? Math.min(h, narrowAt(x, z, h, path.nearest(x, z))) : h); }
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z); if (!bankOn) { pos.setY(i, h); continue; } const near = path.nearest(x, z), k = bankK(near.i), b0 = Math.max(blend0N, cell * 1.05); pos.setY(i, k > 0 ? Math.min(h, h + (heightAt(x, z, b0, b0 + 18, near) - h) * k) : h); } /* 먼 거친 지형: 길에서 한 칸(약 13 m) 바깥부터만 낮춤 — 길에 붙은 꼭짓점이 내려가면 멀리서 울타리 밑이 뜸 */
   geo.computeVertexNormals();
   const nor = geo.attributes.normal, white = new THREE.Color(1, 1, 1), grassTint = new THREE.Color(th.grass).offsetHSL(0, 0.12, 0.04);
   const steepRock = !th.flat && !th.city && thName !== 'coast' && thName !== 'jeju';
@@ -365,7 +370,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const ditch = -0.28 * Math.exp(-(((dist - 6.4) / 1.1) ** 2)) * (1 - steep);
     return (meadow * (1 - steep * 0.5) + rock) * mask + ditch;
   };
-  const groundObj = (x, z) => { const g = groundAt(x, z); return g.y + Math.min(0, detailAt(x, z, g)); }; // 나무·바위는 굴곡 위로 뜨지 않게
+  const groundObj = (x, z) => { const g = groundAt(x, z); let y = g.y + Math.min(0, detailAt(x, z, g)); if (bankOn) { for (const [ox, oz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) y = Math.min(y, groundAt(x + ox, z + oz).y); y -= 0.25; } return y; }; /* 비탈에서는 둘레 1.3 m 중 가장 낮은 땅 − 0.25 m (밑동이 떠 보였음) */ // 나무·바위는 굴곡 위로 뜨지 않게
   const groundFine = (x, z) => { const g = groundAt(x, z); return { ...g, y: g.y + detailAt(x, z, g) }; };
 
   if (thName === 'coast' || sea) {
@@ -906,21 +911,26 @@ function terrainMaterial() {
 function satMaterial(sat, patchU) {
   const mat = new THREE.MeshStandardMaterial({ map: sat, roughness: 0.95, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { tGrass: { value: TEX.grass || null }, tRock: { value: TEX.rock || null }, uPatch: patchU, gA: GROUND_U.a, gB: GROUND_U.b, gC: GROUND_U.c, gAmt: GROUND_U.amt, gPine: GROUND_U.pine, gPineAmt: GROUND_U.pineAmt, gSnow: GROUND_U.snow });
+    Object.assign(sh.uniforms, { tGrass: { value: TEX.grass || null }, tRock: { value: TEX.rock || null }, uPatch: patchU, gA: GROUND_U.a, gB: GROUND_U.b, gC: GROUND_U.c, gAmt: GROUND_U.amt, gPine: GROUND_U.pine, gPineAmt: GROUND_U.pineAmt, gSnow: GROUND_U.snow, gBare: GROUND_U.bare, gTest: GROUND_U.test, gFloor: GROUND_U.floor });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSplat; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = aSplat; vWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSteep = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tRock; uniform vec4 uPatch; uniform vec3 gA, gB, gC, gPine; uniform float gAmt, gPineAmt, gSnow; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;\nfloat gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1.0, 0.0)), f.x), mix(gh(i + vec2(0.0, 1.0)), gh(i + vec2(1.0, 1.0)), f.x), f.y); }')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tRock; uniform vec4 uPatch; uniform vec3 gA, gB, gC, gPine; uniform float gAmt, gPineAmt, gSnow, gBare, gTest; uniform vec3 gFloor; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;\nfloat gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1.0, 0.0)), f.x), mix(gh(i + vec2(0.0, 1.0)), gh(i + vec2(1.0, 1.0)), f.x), f.y); }')
       .replace('#include <map_fragment>', `if (uPatch.w > 0.5 && abs(vWPos.x - uPatch.x) < uPatch.z && abs(vWPos.z - uPatch.y) < uPatch.z) discard; // 세밀 조각이 대신 그림
         #include <map_fragment>
         vec2 tp = vWPos.xz; float dcam = distance(vWPos, cameraPosition);
         { // 계절 칠(2026-12-02 무무 님: 「항공사진도 계절에 맞춰 수종에 따라 색깔을」): 사진에서 초록인 곳만, 약 15 m 덩어리마다 수종을 달리함
-          vec3 c0 = diffuseColor.rgb; float veg = smoothstep(0.0, 0.035, c0.g - max(c0.r, c0.b) * 0.93);
+          vec3 c0 = diffuseColor.rgb; if (gTest > 0.5) { float l0 = dot(c0, vec3(0.3, 0.59, 0.11)); c0 = vec3(l0 * 1.06, l0, l0 * 0.94) * 1.5; diffuseColor.rgb = c0; } // 시험용: 잎 진 계절에 찍은 항공사진(회갈색)을 흉내
+          float veg = smoothstep(0.0, 0.035, c0.g - max(c0.r, c0.b) * 0.93);
+          // 잎 진 숲: 국내 고해상도 항공사진은 잎이 없을 때 찍어 숲 바닥이 회갈색 → 초록이 아니라 계절 칠이 안 먹어 「회색 맨바닥」으로 보였음(무무 님 2026-12-02 사진). 채도 낮고 중간 밝기인 곳을 숲 바닥으로 보고 계절 색을 입힘
+          float mx = max(c0.r, max(c0.g, c0.b)), mn = min(c0.r, min(c0.g, c0.b)), l1 = dot(c0, vec3(0.3, 0.59, 0.11));
+          float bare = (1.0 - smoothstep(0.18, 0.38, (mx - mn) / max(mx, 0.001))) * /* 채도는 밝기에 대한 비율로(절댓값으로 재면 밝은 회색이 빠졌음) */ smoothstep(0.004, 0.02, l1) * gBare * (1.0 - veg);
           float kn = gn(tp / 15.0) * 0.7 + gn(tp / 5.0) * 0.3, pn = gn(tp / 38.0 + 7.3) * 0.65 + gn(tp / 11.0) * 0.35;
           float pine = smoothstep(0.52, 0.6, pn); // 소나무 덩어리(약 40 %)는 늘푸름
           vec3 sc = kn < 0.42 ? gA : (kn < 0.62 ? gB : gC);
           float lum = dot(c0, vec3(0.3, 0.59, 0.11));
           vec3 broad = sc * clamp(0.5 + lum * 2.2, 0.55, 1.1), ever = mix(c0, gPine * (0.6 + lum * 2.0), gPineAmt);
           diffuseColor.rgb = mix(c0, mix(mix(c0, broad, gAmt), ever, pine), veg);
+          diffuseColor.rgb = mix(diffuseColor.rgb, gFloor * clamp(0.5 + l1 * 2.0, 0.55, 0.95) * (0.85 + 0.3 * kn), bare * 0.92); /* 밝기 값은 선형 색이라 작음(어두운 사진 0.05 안팎) — 아래쪽 문턱을 높게 잡아 칠이 안 먹었었음 */ /* 밝기 위쪽은 자르지 않음: 실제 화면의 비탈은 꽤 밝은 회백색이었음 */
           float sn = smoothstep(0.5, 0.72, gn(tp / 7.0 + 3.1) * 0.6 + gn(tp / 2.2) * 0.4) * smoothstep(0.75, 0.95, vSteep); // 겨울 잔설: 평평한 풀밭·숲 바닥에 얼룩으로
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), sn * gSnow * veg);
         }
@@ -936,7 +946,7 @@ function satMaterial(sat, patchU) {
         det = 1.0 + (det - 1.0) * 2.6; // 풀·바위 사진 자체의 명암 차이가 작아서 키움 (디버그 색으로 확인: 그대로면 0.85~1.0)
         diffuseColor.rgb *= mix(1.0, clamp(det, 0.4, 1.7), k);`);
   };
-  mat.customProgramCacheKey = () => 'sat-terrain3';
+  mat.customProgramCacheKey = () => 'sat-terrain11';
   return mat;
 }
 

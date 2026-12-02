@@ -183,12 +183,12 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
     const tx = new THREE.CanvasTexture(cv), pm = new THREE.MeshBasicMaterial({ map: tx, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, fog: false });
     const PP = [], PU = [], PI = [], K = Math.max(2, Math.round(7 / path.step)); /* 등 앞뒤 7 m: 길 면을 따라가는 띠(오르막에서도 길에 붙음) */
     for (const [i, sg] of lamps) { const st = mask[sg > 0 ? 'L' : 'R'][i], c = Math.min(S.roadHalf - 1.7, S.roadHalf + 0.2 + (st >= 3 ? Math.max(0.5, SW(st) - 0.35) : 0.45) - 1.6), a = Math.max(0, i - K), b = Math.min(n, i + K), base = PP.length / 3;
-      for (let j = a; j <= b; j++) { const [sx, sz] = side(j), v = (j - (i - K)) / (2 * K); for (const [o, u] of [[c - 2.6, 0], [c + 2.6, 1]]) { const oo = Math.max(-S.roadHalf, Math.min(S.roadHalf, o)); PP.push(path.x[j] + sx * sg * oo, path.y[j] + 0.15, path.z[j] + sz * sg * oo); PU.push(u, v); } if (j < b) { const q = base + (j - a) * 2; PI.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } } }
+      for (let j = a; j <= b; j++) { const [sx, sz] = side(j), v = (j - (i - K)) / (2 * K); for (const [o, u] of [[c - 3.6, 0], [c + 3.6, 1]]) { const oo = o; /* 자르지 않음: 길 폭에서 잘라 빛 가장자리가 직선으로 끊겼음(무무 님 2026-12-02). 무늬가 가장자리에서 0 으로 흐려짐 */ PP.push(path.x[j] + sx * sg * oo, path.y[j] + 0.15, path.z[j] + sz * sg * oo); PU.push(u, v); } if (j < b) { const q = base + (j - a) * 2; PI.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } } }
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(PP, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(PU, 2)); pg.setIndex(PI);
     pm.side = THREE.DoubleSide; pools = new THREE.Mesh(pg, pm); pools.visible = false; pools.frustumCulled = false; pools.renderOrder = 5; group.add(pools);
   }
   /** 밤낮에 맞춰 가로등을 켬: f 0(밤)~1(낮) */
-  const setNight = (f) => { const on = 1 - Math.min(1, Math.max(0, (f - 0.15) / 0.4)); if (lampHead) lampHead.emissiveIntensity = 0.25 + on * 5; if (pools) { pools.visible = on > 0.02; pools.material.opacity = on * 0.6; } };
+  const setNight = (f) => { const on = 1 - Math.min(1, Math.max(0, (f - 0.15) / 0.4)); if (lampHead) lampHead.emissiveIntensity = 0.25 + on * 3.2; if (pools) { pools.visible = on > 0.02; pools.material.opacity = on * 0.34; } /* 은은하게(무무 님 2026-12-02: 조도를 줄일 것) — 0.6 → 0.34 */ };
   const lampAt = { L: lamps.filter((l) => l[1] > 0).map((l) => l[0]), R: lamps.filter((l) => l[1] < 0).map((l) => l[0]) };
   return { mask, lamps: lamps.length, lampAt, setNight };
 }
@@ -213,7 +213,7 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
       if (gapAt && (gapAt(i, key) || gapAt(i + 1, key))) continue; /* 갈림길 입구에는 옹벽 없음 */
       const base = W.length / 3;
       for (const j of [i, i + 1]) { const a = S.roadHalf + (on[j] ? 0.2 + SW(on[j]) + 0.2 : 0.6), ramp = Math.min(1, (j - i0) * path.step / 6, (i1 - j) * path.step / 6), h = Math.max(0.05, hgt * ramp), [sx, sz] = side(j), y = path.y[j] + 0.12;
-        W.push(path.x[j] + sx * sg * a, y - 0.2, path.z[j] + sz * sg * a, path.x[j] + sx * sg * (a + 0.2), y + h, path.z[j] + sz * sg * (a + 0.2), path.x[j] + sx * sg * (a + 2.6), y + h + 0.5, path.z[j] + sz * sg * (a + 2.6)); wuv.push((j * path.step) / 2.2, 0, (j * path.step) / 2.2, h / 2.2, (j * path.step) / 2.2, h / 2.2 + 0.05); }
+        W.push(path.x[j] + sx * sg * a, y - 0.2, path.z[j] + sz * sg * a, path.x[j] + sx * sg * (a + 0.2), y + h, path.z[j] + sz * sg * (a + 0.2), path.x[j] + sx * sg * (a + 3.4), Math.max(y - 0.3, groundAt(path.x[j] + sx * sg * (a + 3.4), path.z[j] + sz * sg * (a + 3.4)).y + 0.25), path.z[j] + sz * sg * (a + 3.4)); /* 벽 위 흙은 3.4 m 뒤의 실제 땅 높이에 붙임(전엔 늘 벽 + 0.5 m 라 비탈과 어긋나 떠 보였음) */ wuv.push((j * path.step) / 2.2, 0, (j * path.step) / 2.2, h / 2.2, (j * path.step) / 2.2, h / 2.2 + 0.05); }
       wi.push(base, base + 3, base + 1, base + 1, base + 3, base + 4); bank.push(base + 1, base + 4, base + 2, base + 2, base + 4, base + 5); // 벽면 + 벽 위 흙 비탈
     }
   }
@@ -222,7 +222,7 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
   mk(W, wi, new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 1, side: THREE.DoubleSide }), wuv);
   if (bank.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(W, 3)); g2.setIndex(bank); g2.computeVertexNormals(); const bm = new THREE.Mesh(g2, new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 1, side: THREE.DoubleSide })); bm.receiveShadow = true; group.add(bm); }
   if (posts.length) {
-    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.15, 0.12).translate(0, 0.575, 0), wood, posts.length), m = new THREE.Matrix4();
+    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 2.75, 0.12).translate(0, -0.225, 0), wood, posts.length) /* 위 1.15 m + 땅속 1.6 m: 비탈 쪽에서 기둥 밑이 뜨지 않게 */, m = new THREE.Matrix4();
     posts.forEach(([i, sg, c], k) => { const [sx, sz] = side(i), st = mask[sg > 0 ? 'L' : 'R'][i]; m.makeTranslation(path.x[i] + sx * sg * c, path.y[i] + 0.12 + (st ? SC(st) : 0), path.z[i] + sz * sg * c); pm.setMatrixAt(k, m); });
     pm.castShadow = true; group.add(pm);
   }
@@ -348,6 +348,11 @@ function cityExtras(group, path, mask, side, mk, extras) {
       const base = W.length / 3;
       for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12 + (up0 || 0); W.push(path.x[j] + sx * sg * o0, y + h0 - (up0 || 0), path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); uv.push((j * path.step) / 2.4, h0 / 2.4, (j * path.step) / 2.4, h1 / 2.4 + (o1 - o0) / 2.4); }
       wi.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    }
+    for (const j of [Math.round(d0 / path.step), Math.min(n, Math.round(d1 / path.step))]) { /* 양 끝 마구리(옆이 열려 있었음 — 무무 님 2026-12-02) */
+      const sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[Math.min(j, n - 1)] === 3 ? 1 : -1, [sx, sz] = side(j), y = path.y[j] + 0.12 + (up0 || 0), base = W.length / 3;
+      for (const [o, hh] of [[off, -5], [off + 1, -5], [off, 2.6], [off + 1, 2.6]]) { W.push(path.x[j] + sx * sg * o, y + hh - (hh < 0 ? (up0 || 0) : 0), path.z[j] + sz * sg * o); uv.push((o - off) / 2.4, hh / 2.4); }
+      wi.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
     mk(W, wi, new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0xd8d2c4, roughness: 1, side: THREE.DoubleSide }), uv);
   }

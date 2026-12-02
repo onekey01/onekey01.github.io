@@ -118,7 +118,19 @@ async function getWeather(c) {
 }
 /* 밤낮: 실제 시각(그 코스 위치의 해 높이) 또는 설정에서 고른 것. window.__day 는 시험용 { f, warm } */
 let dayGeo = { lat: 37.55, lon: 127 }, dayAt = 0;
-function applyDaylight() { dayAt = performance.now(); if (!world?.setDaylight || course.indoor) return; world.setDaylight(window.__day || daylight(cfg.daytime || 'auto', new Date(), dayGeo.lat, dayGeo.lon)); }
+/* 자전거 전조등(무무 님 2026-12-02): 어두워지면 켜짐 — 핸들 앞 작은 등 + 앞바닥을 비추는 조명 하나(그림자 없음). 라이더가 바뀌면 다시 붙임 */
+let headlamp = null;
+function bikeLight(f) {
+  const on = 1 - Math.min(1, Math.max(0, (f - 0.15) / 0.4));
+  if (!rider?.root) return;
+  if (!headlamp || headlamp.parent !== rider.root) {
+    headlamp = new THREE.Group(); const spot = new THREE.SpotLight(0xfff4dc, 0, 46, 0.5, 0.75, 1.3); spot.position.set(0, 0, 0); spot.target.position.set(0, -0.95, 13); headlamp.add(spot, spot.target);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff4dc, emissiveIntensity: 0 })); headlamp.add(bulb);
+    headlamp.position.set(0, 0.93, 0.56); headlamp.userData = { spot, bulb }; rider.root.add(headlamp);
+  }
+  headlamp.userData.spot.intensity = on * 260; headlamp.userData.bulb.material.emissiveIntensity = on * 6; /* 끌 때도 조명은 남겨 둠(세기 0) — 켜고 끌 때마다 화면 전체를 다시 준비하느라 멈칫하지 않게 */
+}
+function applyDaylight() { dayAt = performance.now(); if (!world?.setDaylight || course.indoor) { bikeLight(1); return; } const d = window.__day || daylight(cfg.daytime || 'auto', new Date(), dayGeo.lat, dayGeo.lon); world.setDaylight(d); bikeLight(d.f); }
 function applyWeather() {
   if (course.indoor) { wxKind = 'clear'; windV = new THREE.Vector2(); WIND.value = 0; if (precip) { scene.remove(precip.obj); precip.dispose(); precip = null; } return; } // 실내: 날씨·바람 끔
   wxKind = classify(WX); windV = cfg.realWeather ? windVec(WX) : new THREE.Vector2(); WIND.value = Math.min(1, windV.length() / 12);

@@ -17,7 +17,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf) {
     // 2.5 m 마다 다시 찍음 (땅 굴곡을 따라가게)
     const pts = [raw[0]];
     for (let k = 1; k < raw.length; k++) { const [ax, az] = raw[k - 1], [bx, bz] = raw[k], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 2.5)); for (let j = 1; j <= n; j++) pts.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]); }
-    const near = pts.map(([x, z]) => path.nearest(x, z)), inRoad = car ? roadHalf - 0.25 : roadHalf + 0.3; // 코스 길 안쪽은 그리지 않음 (찻길은 가장자리에 0.25 m 겹침)
+    const near = pts.map(([x, z]) => path.nearest(x, z)), inRoad = car ? roadHalf - 0.25 : roadHalf + hw + 0.5; /* 걷는 길은 띠 폭까지 코스 밖에서 끊음 — 갈색 차로 위에 회색 조각(화살표처럼 보임)이 올라왔음(무무 님 2026-12-02 사진) */ // 코스 길 안쪽은 그리지 않음 (찻길은 가장자리에 0.25 m 겹침)
     const seen = new Set();
     let prev = null, len = 0;
     for (let k = 0; k < pts.length; k++) {
