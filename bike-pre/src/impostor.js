@@ -150,7 +150,7 @@ export function impostorTrees(name, count, time) {
   const mat = new THREE.MeshStandardMaterial({ map: imp.map, alphaTest: 0.45, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   mat.alphaToCoverage = true; // 화면 계단 줄이기(MSAA)가 켜진 「높음」에서 잎 가장자리가 부드러워짐
   // 겨울 활엽수: 잎을 지우는 대신 「잎 진 나무」 사진판(bare_a·b, 진짜 가지 구조)으로 통째 바꿈 — 잎 자리에 가지 무늬를 그리던 방식은 지저분했음(무무 님 2026-12-02)
-  const bare = name.startsWith('broad') ? IMP['bare_' + (name.endsWith('a') || name.endsWith('c') ? 'a' : 'b')] : null;
+  const bare = name === 'broad_c' ? IMP.bare_a : name === 'broad_d' ? IMP.bare_b : null; // broad_c·d(한국 산길 활엽수)와 같은 뼈대의 잎 진 나무
   const dims = { w: { value: imp.w }, h: { value: imp.h } }, normU = { value: imp.nmap };
   mat.onBeforeCompile = (sh) => {
     patchVertex(sh, imp, time, dims);

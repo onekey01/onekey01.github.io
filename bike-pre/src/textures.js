@@ -23,14 +23,16 @@ export function loadTextures(renderer) {
 /** 아스팔트 사진 위에 나라별 차선(중앙선 색·점선 길이, 가장자리 선)을 그린 길 재질. 나라마다 한 번만 만들어 둠 */
 let asphaltImg = null, anisoV = 4; const roadCache = {};
 export function roadTextureFor(rules) {
-  const key = rules.code + rules.center + rules.dash + rules.edge; if (roadCache[key]) return roadCache[key];
+  const key = rules.code + rules.center + rules.dash + rules.edge + (rules.double ? 'D' : ''); if (roadCache[key]) return roadCache[key];
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; // 세로 1024 px = 길 16 m
   const g = cv.getContext('2d');
   if (asphaltImg) { g.drawImage(asphaltImg, 0, 0, 512, 512); g.drawImage(asphaltImg, 0, 512, 512, 512); g.fillStyle = 'rgba(40,42,46,.35)'; g.fillRect(0, 0, 512, 1024); }
   else { g.fillStyle = '#4a4d52'; g.fillRect(0, 0, 512, 1024); }
   g.globalAlpha = 0.92;
   g.fillStyle = rules.edge; g.fillRect(14, 0, 14, 1024); g.fillRect(484, 0, 14, 1024);
-  g.fillStyle = rules.center; g.fillRect(249, 0, 14, Math.round((Math.min(16, rules.dash) / 16) * 1024));
+  g.fillStyle = rules.center;
+  if (rules.double) { g.fillRect(240, 0, 11, 1024); g.fillRect(261, 0, 11, 1024); } // 노란 두 줄 실선(추월 금지 — 남산공원길)
+  else g.fillRect(249, 0, 14, Math.round((Math.min(16, rules.dash) / 16) * 1024));
   const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisoV; t.colorSpace = THREE.SRGBColorSpace; t.userData.keep = true;
   return (roadCache[key] = t);
 }
