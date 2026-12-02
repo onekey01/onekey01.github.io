@@ -26,7 +26,7 @@ export const SEASONS = {
     broad: { col: [[0.5, 0.66, 0.22], [0.55, 0.7, 0.25], [0.6, 0.62, 0.35], [0.62, 0.5, 0.25]], amt: [0.75, 0.75, 0.6, 0.7], keep: [0.8, 0.75, 0.95, 0.8], bloom: [[1, 1, 1], [1, 1, 1], [1.0, 0.79, 0.87], [1, 1, 1]], bloomAmt: [0, 0, 0.88, 0], vary: 0.2 },
     shrub: { col: [[0.5, 0.62, 0.2], [0.4, 0.55, 0.22], [0.14, 0.34, 0.12]], amt: [0.6, 0.6, 0.3, 0], bloom: [[1.0, 0.85, 0.1], [0.93, 0.38, 0.62], [1, 1, 1]], bloomAmt: [0.85, 0.7, 0, 0] } },
   autumn: { // 은행 노랑·단풍 빨강·벚나무 주황·참나무 갈색, 나무마다 물든 정도가 다름
-    broad: { col: [[0.66, 0.34, 0.08], [1.1, 0.85, 0.05], [1.0, 0.4, 0.05], [0.95, 0.08, 0.04]], amt: [0.9, 1, 0.95, 1], keep: [0.9, 0.92, 0.8, 0.9], vary: 0.3 },
+    broad: { col: [[0.66, 0.34, 0.08], [1.1, 0.85, 0.05], [1.05, 0.33, 0.04], [1.25, 0.05, 0.03]], amt: [0.9, 1.15, 1.0, 1.2], keep: [0.9, 0.92, 0.85, 0.96], vary: 0.3 /* 단풍 빨강을 강하게(무무 님 2026-12-02): 단풍나무는 덜 물든 나무 없이 전부 새빨갛게 */ },
     shrub: { col: [[0.7, 0.55, 0.15], [0.7, 0.2, 0.1], [0.14, 0.32, 0.12]], amt: [0.8, 0.8, 0.3, 0], keep: [0.8, 0.8, 1, 1], vary: 0.4 } },
   winter: { // 활엽수는 잔가지만(참나무는 마른 잎 조금), 소나무는 푸름
     broad: { col: [[0.3, 0.2, 0.09], [0.3, 0.22, 0.1], [0.3, 0.22, 0.1], [0.32, 0.14, 0.07]], amt: [1, 1, 1, 1], keep: [0.07, 0, 0, 0.02], twig: 1 },
@@ -34,6 +34,21 @@ export const SEASONS = {
     conif: { col: [[0.1, 0.24, 0.12]], amt: [0.35, 0.35, 0.35, 0.35] } },
 };
 export let SEASON = 'summer';
+/** 날짜로 계절 정하기 (무무 님 결정 2026-12-02: 「실제 날짜를 따라가기」). 기준(Claude 판단, 기상청 구분): 봄 3~5월, 여름 6~8월, 가을 9~11월, 겨울 12~2월. 남반구는 반대 */
+export function seasonOf(date = new Date(), lat = 37) {
+  const m = (date.getMonth() + (lat < 0 ? 6 : 0)) % 12; // 0 = 1월
+  return m >= 2 && m <= 4 ? 'spring' : m >= 5 && m <= 7 ? 'summer' : m >= 8 && m <= 10 ? 'autumn' : 'winter';
+}
+/** 계절이 바뀔 때 부를 것들 (낙엽 띠 등) */
+export const SEASON_HOOKS = new Set();
+/** 바닥 항공사진 계절 칠(world.js satMaterial 이 씀): 사진에서 초록인 곳(숲·풀밭)만, 덩어리마다 수종을 달리해 칠함. 소나무 덩어리는 녹색 유지 */
+export const GROUND_U = { a: { value: V(G) }, b: { value: V(G) }, c: { value: V(G) }, amt: { value: 0 }, pine: { value: V([0.1, 0.22, 0.1]) }, pineAmt: { value: 0 }, snow: { value: 0 } };
+const GROUND_BY = { // a·b·c = 활엽수 덩어리 세 가지 색 (참나무·은행/벚·단풍)
+  summer: { a: [0.14, 0.34, 0.09], b: [0.17, 0.38, 0.1], c: [0.15, 0.36, 0.1], amt: 0.35 },
+  spring: { a: [0.42, 0.58, 0.2], b: [0.95, 0.78, 0.84], c: [0.5, 0.62, 0.22], amt: 0.7 },
+  autumn: { a: [0.6, 0.33, 0.08], b: [0.9, 0.66, 0.08], c: [0.72, 0.13, 0.05], amt: 0.8 },
+  winter: { a: [0.36, 0.3, 0.22], b: [0.4, 0.33, 0.24], c: [0.33, 0.27, 0.2], amt: 0.92, pineAmt: 0.3, snow: 0.5 },
+};
 /** 길가 풀잎 색 곱하기 (grass.js 가 씀): 가을 누런 기, 겨울 마른 풀 */
 export const GRASS_TINT = { value: new THREE.Vector3(1, 1, 1) };
 const GRASS_BY = { summer: [1, 1, 1], spring: [1.05, 1.12, 0.8], autumn: [1.3, 0.98, 0.55], winter: [1.25, 0.98, 0.62] };
@@ -45,26 +60,32 @@ export function setSeason(name) {
       u.bloom.value[k].set(...((v.bloom && v.bloom[k]) || [1, 1, 1])); u.bloomAmt.value[k] = v.bloomAmt?.[k] ?? 0; }
     u.vary.value = v.vary ?? 0; u.twig.value = v.twig ?? 0; }
   GRASS_TINT.value.set(...GRASS_BY[SEASON]);
+  const gb = GROUND_BY[SEASON]; GROUND_U.a.value.set(...gb.a); GROUND_U.b.value.set(...gb.b); GROUND_U.c.value.set(...gb.c); GROUND_U.amt.value = gb.amt; GROUND_U.pineAmt.value = gb.pineAmt || 0; GROUND_U.snow.value = gb.snow || 0;
+  for (const f of SEASON_HOOKS) f(SEASON);
   return SEASON;
 }
 setSeason('summer');
 /** 잎(초록 기운이 있는 곳)에만 계절을 입힘. 줄기·굵은 가지는 그대로. 잎이 진 자리에는 겨울에 잔가지 무늬를 남김 */
 const SEASON_FRAG = `{ float leaf = smoothstep(0.0, 0.05, diffuseColor.g - diffuseColor.b) * smoothstep(-0.02, 0.04, diffuseColor.g - diffuseColor.r * 0.85);
+  leaf = max(leaf, smoothstep(0.4, 0.48, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))) * step(diffuseColor.r, diffuseColor.g * 1.25)); /* 햇빛 받아 허옇게 뜬 잎도 잎 (줄기는 어둡고, 소나무 붉은 줄기는 빨강이 셈) */
   if (leaf > 0.5) {
     int kd = int(vKind + 0.5);
     vec2 px = floor(vMapUv * vec2(textureSize(map, 0)) / 3.0);
     float hs = fract(sin(dot(px, vec2(12.9898, 78.233))) * 43758.5453);
     float hc = fract(sin(dot(floor(px / 3.0), vec2(39.346, 11.135))) * 43758.5453); /* 꽃송이·잎 뭉치 크기 */
     if (hs > sKeep[kd]) {
-      vec2 cu = fract(vMapUv * vec2(${COLS}.0, ${ROWS}.0)) - vec2(0.5, 0.32);
-      float a = atan(cu.y, cu.x), r = length(cu);
-      float tw = step(fract(a * 6.0 + sin(r * 31.0 + vHash * 20.0) * 0.3 + vHash), 0.06) + step(0.1, r) * step(fract(a * 15.0 + sin(r * 57.0 + vHash * 9.0) * 0.4), 0.04);
+      vec2 cu = fract(vMapUv * vec2(${COLS}.0, ${ROWS}.0)) - vec2(0.5, 0.34);
+      float a = atan(cu.y, cu.x) / 6.2831853, r = max(length(cu), 0.02), wob = sin(r * 23.0 + vHash * 20.0) * 0.012 + sin(r * 61.0 + vHash * 7.0) * 0.005;
+      /* 굵은 가지 7 → 잔가지 19 → 실가지 47: 바깥으로 갈수록 가늘고 많아짐, 굵기는 화면 칸 기준으로 일정 */
+      float tw = step(fract((a + wob) * 7.0 + vHash), min(0.5, 7.0 * 0.0075 / (6.2832 * r)))
+        + step(0.11, r) * step(fract((a + wob * 1.7) * 19.0 + vHash * 3.0), min(0.5, 19.0 * 0.005 / (6.2832 * r)))
+        + step(0.2, r) * step(fract((a - wob * 2.3) * 47.0 + vHash * 5.0), min(0.5, 47.0 * 0.0042 / (6.2832 * r)));
       if (sTwig < 0.5 || tw < 0.5) discard;
       diffuseColor.rgb = vec3(0.15, 0.125, 0.105) * (0.75 + 0.5 * hs);
     } else {
       float prog = clamp(sAmt[kd] + (vHash - 0.5) * sVary, 0.0, 1.0);
       float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
-      diffuseColor.rgb = mix(diffuseColor.rgb, sCol[kd] * min(1.0, 0.45 + lum * 1.1) /* 너무 밝으면 색이 바래 파스텔이 됨 */, prog);
+      diffuseColor.rgb = mix(diffuseColor.rgb, sCol[kd] * clamp(0.45 + lum * 1.1, 0.62, 1.0) /* 너무 밝으면 바래고, 너무 어두우면 단풍이 갈색으로 죽음 */, prog);
       diffuseColor.rgb = mix(diffuseColor.rgb, sBloom[kd] * (0.72 + 0.4 * hs), step(1.0 - sBloomAmt[kd], hc));
     }
   } }

@@ -11,7 +11,7 @@ import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
 import { loadSky } from './sky.js';
 import { makePost } from './post.js';
-import { loadImpostors, TIME, setSeason } from './impostor.js';
+import { loadImpostors, TIME, setSeason, seasonOf } from './impostor.js';
 import { loadRocks } from './rocks.js';
 import { loadTerrain, SAT_CREDIT } from './terrain.js';
 import { loadHiresIndex, HIRES_CREDIT } from './hires.js';
@@ -133,6 +133,7 @@ async function loadCourse(i) {
   if (world) world.dispose();
   course = c; cfg.course = i; cfg.courseId = course.id; saveCfg();
   const hires = terr ? await loadHiresIndex(c) : null; if (hires) hires.size = cfg.quality !== 'low' ? 2048 : 1024;
+  setSeason(window.__season || seasonOf(new Date(), terr?.box ? terr.box.n : 37)); // 계절은 실제 날짜(남반구 코스는 반대). window.__season 은 시험용
   const osmB = terr && c.real && c.country === 'KR' ? await loadOsmBuildings(c.id) : null; // 인터넷 없이도 나오는 실제 건물 (앱에 들어 있음)
   world = course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, hires, osmB);
   minimap.setCourse(world.path, terr);

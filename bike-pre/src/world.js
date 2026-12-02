@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TEX, roadTextureFor } from './textures.js';
 import { roadRules } from './roads.js';
-import { IMP, impostorTrees, TIME, KIND } from './impostor.js';
+import { IMP, impostorTrees, TIME, KIND, GROUND_U, SEASON_HOOKS, SEASON } from './impostor.js';
 import { ROCKS } from './rocks.js';
 import { makeGrass } from './grass.js';
 import { demAt, satAt, landKind } from './terrain.js';
@@ -438,8 +438,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.04, (rand() - 0.5) * 0.1, (rand() - 0.5) * 0.1);
       if (impN[k] >= impMesh[k].instanceMatrix.count) return;
       impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); if (yAt == null) treeRefs.push([k, impN[k], x, z]);
-      // 나무 종류(계절마다 다르게 변함): 가로수는 은행나무, 그 밖의 활엽수는 국내 코스에서 벚나무 20 %·단풍나무 15 %·참나무 65 % (Claude 판단)
-      const kh = kindHash(x, z), kd = list === CONIF ? 0 : kind ?? (!kr ? KIND.oak : kh < 0.2 ? KIND.cherry : kh < 0.35 ? KIND.maple : KIND.oak);
+      // 나무 종류(계절마다 다르게 변함): 가로수는 은행나무, 그 밖의 활엽수는 국내 코스에서 벚나무 20 %·단풍나무 25 %·참나무 55 % (Claude 판단)
+      const kh = kindHash(x, z), kd = list === CONIF ? 0 : kind ?? (!kr ? KIND.oak : kh < 0.2 ? KIND.cherry : kh < 0.45 ? KIND.maple : KIND.oak);
       impMesh[k].geometry.attributes.aKind.setX(impN[k], kd); impN[k]++; placed++; return;
     }
     if (placed >= count) return;
@@ -483,7 +483,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const lat = (street.mask[key][i] === 3 ? 7.4 : street.mask[key][i] === 2 ? 8.6 : 5.6) + Math.pow(rand(), 1.7) * 45, fwd = (rand() - 0.5) * 3;
         const x = path.x[i] + sx * sg * lat - sz * fwd, z = path.z[i] + sz * sg * lat + sx * fwd; // 옆으로 lat, 앞뒤로 fwd
         if (path.nearest(x, z).dist < 5.5 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
-        putTree(x, z, 0.75 + rand() * 0.75, undefined, rand() < 0.6, lat < 16 && kindHash(x, z) < 0.5 ? KIND.cherry : undefined); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲), 길가 16 m 안 활엽수의 절반은 벚나무(남산 벚꽃길)
+        putTree(x, z, 0.75 + rand() * 0.75, undefined, rand() < 0.6, lat < 16 ? (kindHash(x, z) < 0.4 ? KIND.cherry : kindHash(x, z) < 0.75 ? KIND.maple : KIND.oak) : undefined); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲), 길가 16 m 안 활엽수는 벚나무 40 %·단풍나무 35 %·참나무 25 % (남산 벚꽃길·단풍길)
       }
     }
   }
@@ -632,6 +632,29 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       .catch((e) => { clearTimeout(timer); flush(); if (realB.state === 'loading') realB.state = 'fail'; realB.err = String(e.message || e); });
   }
 
+  // 가을 낙엽 띠: 차도 가장자리 안쪽 1.1 m 와 바깥 1.2 m 에 낙엽 무늬 (가을에만 보임, 겨울엔 옅은 갈색으로 조금) — 국내 실제 코스
+  let litterHook = null;
+  if (kr) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const lg = cv.getContext('2d'), lr = rng(777);
+    const LC = ['#c8401a', '#d98a1c', '#e0b422', '#8a5a24', '#b3301a', '#d6a02a'];
+    for (let k = 0; k < 420; k++) { const u = lr(), x = lr() * 256, y = lr() * 256; if (u > 1 - Math.abs(x / 256 - 0.5) * 1.7) continue; // 띠 가운데(도로 끝선)에 몰림
+      lg.fillStyle = LC[Math.floor(lr() * LC.length)]; lg.beginPath(); lg.ellipse(x, y, 3 + lr() * 3, 1.6 + lr() * 1.6, lr() * 3.14, 0, 6.283); lg.fill(); }
+    const lt = new THREE.CanvasTexture(cv); lt.wrapS = lt.wrapT = THREE.RepeatWrapping; lt.colorSpace = THREE.SRGBColorSpace; lt.anisotropy = 4;
+    const LP = [], LUV = [], LI = [];
+    for (const sg of [1, -1]) for (let i = 0; i < n; i++) {
+      const base = LP.length / 3;
+      for (const j of [i, i + 1]) { const j0 = Math.max(0, j - 1), j1 = Math.min(n, j + 1); let sx = path.z[j1] - path.z[j0], sz = -(path.x[j1] - path.x[j0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+        const onW = street && street.mask[sg > 0 ? 'L' : 'R'][j], y = path.y[j] + 0.135;
+        for (const [o, dy, u] of [[2.9, 0, 0], [3.98, 0, 0.47], [4.22, onW ? 0.16 : 0, 0.53], [5.3, onW ? 0.16 : -0.05, 1]]) { LP.push(path.x[j] + sx * sg * o, y + dy, path.z[j] + sz * sg * o); LUV.push(u, (j * path.step) / 2.4); } }
+      for (const q of [0, 2]) LI.push(base + q, base + 4 + q, base + 1 + q, base + 1 + q, base + 4 + q, base + 5 + q); // 차도 쪽 띠와 바깥 띠 (연석 옆면은 건너뜀)
+    }
+    const lgeo = new THREE.BufferGeometry(); lgeo.setAttribute('position', new THREE.Float32BufferAttribute(LP, 3)); lgeo.setAttribute('uv', new THREE.Float32BufferAttribute(LUV, 2)); lgeo.setIndex(LI); lgeo.computeVertexNormals();
+    const lmat = new THREE.MeshStandardMaterial({ map: lt, alphaTest: 0.5, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const litter = new THREE.Mesh(lgeo, lmat); litter.receiveShadow = true; group.add(litter);
+    litterHook = (se) => { litter.visible = se === 'autumn' || se === 'winter'; lmat.color.setHex(se === 'winter' ? 0x6b5a48 : 0xffffff); lmat.alphaTest = se === 'winter' ? 0.5 : 0.5; };
+    litterHook(SEASON); SEASON_HOOKS.add(litterHook);
+  }
+
   // 출발·정상 표지, 랜드마크
   group.add(gate(path, 0.5, course.kind === 'outback' ? '출발 · 도착' : '출발 · 도착', 0xff7a1a));
   if (course.summitAt !== undefined) {
@@ -721,7 +744,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     scene.fog.near = F[0]; scene.fog.far = F[1];
     const wet = kind === 'rain'; roadMat.roughness = wet ? 0.22 : 0.85; roadMat.color.setScalar(wet ? 0.5 : 1); roadMat.envMapIntensity = wet ? 1.6 : 1; // 젖은 길: 어둡고 하늘이 비침
   };
-  return { path, group, street, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+  return { path, group, street, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
 }
 
 function roadTexture() {
@@ -805,14 +828,25 @@ function terrainMaterial() {
 function satMaterial(sat, patchU) {
   const mat = new THREE.MeshStandardMaterial({ map: sat, roughness: 0.95, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { tGrass: { value: TEX.grass || null }, tRock: { value: TEX.rock || null }, uPatch: patchU });
+    Object.assign(sh.uniforms, { tGrass: { value: TEX.grass || null }, tRock: { value: TEX.rock || null }, uPatch: patchU, gA: GROUND_U.a, gB: GROUND_U.b, gC: GROUND_U.c, gAmt: GROUND_U.amt, gPine: GROUND_U.pine, gPineAmt: GROUND_U.pineAmt, gSnow: GROUND_U.snow });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSplat; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = aSplat; vWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSteep = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tRock; uniform vec4 uPatch; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tRock; uniform vec4 uPatch; uniform vec3 gA, gB, gC, gPine; uniform float gAmt, gPineAmt, gSnow; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;\nfloat gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gh(i), gh(i + vec2(1.0, 0.0)), f.x), mix(gh(i + vec2(0.0, 1.0)), gh(i + vec2(1.0, 1.0)), f.x), f.y); }')
       .replace('#include <map_fragment>', `if (uPatch.w > 0.5 && abs(vWPos.x - uPatch.x) < uPatch.z && abs(vWPos.z - uPatch.y) < uPatch.z) discard; // 세밀 조각이 대신 그림
         #include <map_fragment>
-        diffuseColor.rgb *= 1.25; // 위성사진은 실제 반사율보다 살짝 어두움
         vec2 tp = vWPos.xz; float dcam = distance(vWPos, cameraPosition);
+        { // 계절 칠(2026-12-02 무무 님: 「항공사진도 계절에 맞춰 수종에 따라 색깔을」): 사진에서 초록인 곳만, 약 15 m 덩어리마다 수종을 달리함
+          vec3 c0 = diffuseColor.rgb; float veg = smoothstep(0.0, 0.035, c0.g - max(c0.r, c0.b) * 0.93);
+          float kn = gn(tp / 15.0) * 0.7 + gn(tp / 5.0) * 0.3, pn = gn(tp / 38.0 + 7.3) * 0.65 + gn(tp / 11.0) * 0.35;
+          float pine = smoothstep(0.52, 0.6, pn); // 소나무 덩어리(약 40 %)는 늘푸름
+          vec3 sc = kn < 0.42 ? gA : (kn < 0.62 ? gB : gC);
+          float lum = dot(c0, vec3(0.3, 0.59, 0.11));
+          vec3 broad = sc * clamp(0.5 + lum * 2.2, 0.55, 1.1), ever = mix(c0, gPine * (0.6 + lum * 2.0), gPineAmt);
+          diffuseColor.rgb = mix(c0, mix(mix(c0, broad, gAmt), ever, pine), veg);
+          float sn = smoothstep(0.5, 0.72, gn(tp / 7.0 + 3.1) * 0.6 + gn(tp / 2.2) * 0.4) * smoothstep(0.75, 0.95, vSteep); // 겨울 잔설: 평평한 풀밭·숲 바닥에 얼룩으로
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), sn * gSnow * veg);
+        }
+        diffuseColor.rgb *= 1.25; // 위성사진은 실제 반사율보다 살짝 어두움
         const vec3 LW = vec3(0.3, 0.59, 0.11);
         // 결의 밝기를 그 사진의 평균 밝기(가장 작은 밉맵)로 나눔 → 평균 1 (상수로 나누면 색 공간에 따라 어긋나 결이 사라졌음)
         float ag = max(dot(textureLod(tGrass, vec2(0.5), 12.0).rgb, LW), 1e-3), ar = max(dot(textureLod(tRock, vec2(0.5), 12.0).rgb, LW), 1e-3);
@@ -824,7 +858,7 @@ function satMaterial(sat, patchU) {
         det = 1.0 + (det - 1.0) * 2.6; // 풀·바위 사진 자체의 명암 차이가 작아서 키움 (디버그 색으로 확인: 그대로면 0.85~1.0)
         diffuseColor.rgb *= mix(1.0, clamp(det, 0.4, 1.7), k);`);
   };
-  mat.customProgramCacheKey = () => 'sat-terrain2';
+  mat.customProgramCacheKey = () => 'sat-terrain3';
   return mat;
 }
 
