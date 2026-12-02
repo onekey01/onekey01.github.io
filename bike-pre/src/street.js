@@ -97,7 +97,7 @@ function lampGeometry() {
 }
 
 /** 인도·가로등을 만들어 group 에 붙임. 반환: { mask } (다른 물건이 인도 위에 서지 않게 쓸 수 있음) */
-export function buildStreet(group, path, groundAt, plan) {
+export function buildStreet(group, path, groundAt, plan, extras = {}) {
   const mask = plan ? planMask(path, groundAt, plan) : urbanMask(path, groundAt), n = path.n, S = STREET;
   const texs = { gray: pavingTexture, brick: brickTexture, park: parkPathTexture }, mats = {};
   const walkMat = (st) => mats[st] || (mats[st] = new THREE.MeshStandardMaterial({ map: texs[STYLES[st].tex](), roughness: 0.92, side: THREE.DoubleSide }));
@@ -138,6 +138,7 @@ export function buildStreet(group, path, groundAt, plan) {
   for (const st in PW) mk(PW[st].P, PW[st].ix, walkMat(+st), PW[st].UV);
   mk(C, cx, curbMat);
   if (mask.park) parkExtras(group, path, groundAt, mask, side, mk);
+  if (plan) cityExtras(group, path, mask, side, mk, extras);
 
   // 가로등: 인도 바깥쪽 가장자리에서 0.5 m 안, 팔은 길 쪽으로
   const lamps = [];
@@ -191,5 +192,54 @@ function parkExtras(group, path, groundAt, mask, side, mk) {
     const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.15, 0.12).translate(0, 0.575, 0), wood, posts.length), m = new THREE.Matrix4();
     posts.forEach(([i, sg, c], k) => { const [sx, sz] = side(i); m.makeTranslation(path.x[i] + sx * sg * c, path.y[i] + 0.12 + STYLES[3].curb, path.z[i] + sz * sg * c); pm.setMatrixAt(k, m); });
     pm.castShadow = true; group.add(pm);
+  }
+}
+
+/** 코스별 덧붙이(로드뷰에서 본 것): 시가지 생울타리, 버스정류장(extras.bus: [거리 m, 'L'|'R']), 공원길 굽은 곳 중앙 주황 시선유도봉, 성곽 돌담(extras.wall: [[시작, 끝, 길에서 m]]) */
+function cityExtras(group, path, mask, side, mk, extras) {
+  const n = path.n, S = STREET, H = [], hi = [], M = new THREE.Matrix4();
+  // 생울타리: 회색 보도(1) 바깥 가장자리, 높이 0.7 m, 폭 0.6 m (가로등·가로수 자리는 그냥 겹쳐도 자연스러움)
+  for (const [key, sg] of [['L', 1], ['R', -1]]) for (let i = 0; i < n; i++) {
+    if (mask[key][i] !== 1 || mask[key][i + 1] !== 1) continue;
+    const c = S.roadHalf + 0.2 + STYLES[1].w;
+    for (const [o0, o1, h0, h1] of [[c, c, 0, 0.7], [c + 0.6, c + 0.6, 0, 0.7], [c, c + 0.6, 0.7, 0.7]]) {
+      const base = H.length / 3;
+      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12 + STYLES[1].curb; H.push(path.x[j] + sx * sg * o0, y + h0, path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); }
+      hi.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    }
+  }
+  mk(H, hi, new THREE.MeshStandardMaterial({ color: 0x2c4a26, roughness: 1, side: THREE.DoubleSide }) /* 생울타리: 짙은 녹색 */);
+  // 버스정류장: 지붕·뒷판·기둥·의자
+  for (const [d, key] of extras.bus || []) {
+    const i = Math.min(n, Math.round(d / path.step)), sg = key === 'L' ? 1 : -1, [sx, sz] = side(i), st = mask[key][i] || 1, off = S.roadHalf + 0.2 + STYLES[st].w * 0.55;
+    const g = new THREE.Group(), steel = new THREE.MeshStandardMaterial({ color: 0x3b4148, metalness: 0.5, roughness: 0.5 }), glass = new THREE.MeshStandardMaterial({ color: 0x9fb4c2, transparent: true, opacity: 0.35 });
+    const box = (w, h, dd, x, y, z, mat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), mat); b.position.set(x, y, z); b.castShadow = true; g.add(b); };
+    box(4.2, 0.1, 1.6, 0, 2.5, 0, steel); box(4.0, 2.2, 0.05, 0, 1.3, -0.7, glass); box(0.08, 2.5, 0.08, -2, 1.25, -0.7, steel); box(0.08, 2.5, 0.08, 2, 1.25, -0.7, steel); box(2.6, 0.08, 0.45, 0, 0.45, -0.45, steel);
+    g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.12 + STYLES[st].curb, path.z[i] + sz * sg * off);
+    g.rotation.y = Math.atan2(sx * sg, sz * sg); // 뒷판(-z)이 바깥, 앞이 차도 쪽
+    group.add(g);
+  }
+  // 공원길 굽은 곳: 중앙선 위 주황 시선유도봉 5 m 간격 (앞뒤 10 m 방향이 25° 넘게 꺾이는 곳)
+  const pts = [], w = Math.round(10 / path.step), gap = Math.max(1, Math.round(5 / path.step));
+  for (let i = w; i <= n - w; i += gap) {
+    if (!mask.park || !mask.park[i]) continue;
+    const a0 = Math.atan2(path.z[i] - path.z[i - w], path.x[i] - path.x[i - w]), a1 = Math.atan2(path.z[i + w] - path.z[i], path.x[i + w] - path.x[i]);
+    let da = Math.abs(a1 - a0); if (da > Math.PI) da = Math.PI * 2 - da;
+    if (da > THREE.MathUtils.degToRad(25)) pts.push(i);
+  }
+  if (pts.length) {
+    const geo = new THREE.CylinderGeometry(0.06, 0.09, 0.75, 8).translate(0, 0.375, 0), pm = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.6 }), pts.length);
+    pts.forEach((i, k) => { M.makeTranslation(path.x[i], path.y[i] + 0.12, path.z[i]); pm.setMatrixAt(k, M); }); group.add(pm);
+  }
+  // 성곽 돌담 (높이 2.6 m, 두께 1 m, 위가 살짝 들쭉날쭉한 대신 반듯하게)
+  for (const [d0, d1, off, key] of extras.wall || []) {
+    const W = [], wi = [], uv = [];
+    for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) for (const [o0, o1, h0, h1] of [[off, off, -0.5, 2.6], [off, off + 1, 2.6, 2.6]]) {
+      const sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[i] === 3 ? 1 : -1; // 'W' = 보행로 쪽
+      const base = W.length / 3;
+      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12; W.push(path.x[j] + sx * sg * o0, y + h0, path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); uv.push((j * path.step) / 2.4, h0 / 2.4, (j * path.step) / 2.4, h1 / 2.4 + (o1 - o0) / 2.4); }
+      wi.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    }
+    mk(W, wi, new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0xd8d2c4, roughness: 1, side: THREE.DoubleSide }), uv);
   }
 }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TEX, roadTextureFor } from './textures.js';
 import { roadRules } from './roads.js';
-import { IMP, impostorTrees, TIME } from './impostor.js';
+import { IMP, impostorTrees, TIME, KIND } from './impostor.js';
 import { ROCKS } from './rocks.js';
 import { makeGrass } from './grass.js';
 import { demAt, satAt, landKind } from './terrain.js';
@@ -398,7 +398,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
-  const street = terr ? buildStreet(group, path, groundAt, course.street) : null;
+  const street = terr ? buildStreet(group, path, groundAt, course.street, course.streetExtras) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
   const osmFeats = kr && osmB ? osmFeatures(osmB) : null;
@@ -416,7 +416,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const count = th.trees;
   const leafy = BROADLEAF[thName] ?? 0; // 산악 코스는 침엽수만
   // 실사 나무 사진판(임포스터)이 있으면 그것으로, 없으면 예전 도형 나무로
-  const CONIF = ['fir_a', 'fir_b', 'fir_c'].filter((k) => IMP[k]), BROAD = ['broad_a', 'broad_b', 'broad_c', 'broad_d'].filter((k) => IMP[k]);
+  const PINE = course.country === 'KR' ? ['pine_a', 'pine_b', 'pine_c'].filter((k) => IMP[k]) : []; // 국내 코스 침엽수는 한국 소나무(코드로 만들어 구운 사진판, 2026-12-02)
+  const CONIF = PINE.length ? PINE : ['fir_a', 'fir_b', 'fir_c'].filter((k) => IMP[k]), BROAD = ['broad_a', 'broad_b', 'broad_c', 'broad_d'].filter((k) => IMP[k]);
   const useImp = CONIF.length > 0, impMesh = {}, impN = {};
   const cap = street?.mask.park ? count * 3 : count; // 공원길 숲 띠를 따로 심을 자리
   for (const k of [...CONIF, ...BROAD]) { impMesh[k] = impostorTrees(k, cap, TIME); impN[k] = 0; }
@@ -426,16 +427,20 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let nPine = 0, nBroad = 0;
   let placed = 0, tries = 0;
   const treeRefs = []; // [사진판 종류, 번호, x, z] — 브이월드 건물이 늦게 오면 그 안에 든 나무를 숨기려고
-  const putTree = (x, z, sc, yAt, forceBroad) => {
+  const kindHash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const putTree = (x, z, sc, yAt, forceBroad, kind) => {
     const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율
     quat.setFromAxisAngle(up, rand() * 6.28);
-    if (useImp) { // 실제 크기: 침엽수 9~17 m, 활엽수 7~12 m
+    if (useImp) { // 실제 크기: 침엽수 9~17 m(소나무 9~15 m), 활엽수 7~12 m
       const list = broad && BROAD.length ? BROAD : CONIF, k = list[Math.floor(rand() * list.length)], I = IMP[k];
-      const tall = (list === CONIF ? 9 + 8 * Math.min(1, (sc - 0.7) / 0.8) : 7 + 5 * Math.min(1, (sc - 0.7) / 0.8)) * (0.9 + rand() * 0.2), f = tall / I.H;
+      const tall = (list === CONIF ? 9 + (PINE.length ? 6 : 8) * Math.min(1, (sc - 0.7) / 0.8) : 7 + 5 * Math.min(1, (sc - 0.7) / 0.8)) * (0.9 + rand() * 0.2), f = tall / I.H;
       s.set(f, f * (0.92 + rand() * 0.16), f); m.compose(new THREE.Vector3(x, h - 0.15, z), quat, s);
       tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.04, (rand() - 0.5) * 0.1, (rand() - 0.5) * 0.1);
       if (impN[k] >= impMesh[k].instanceMatrix.count) return;
-      impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); if (yAt == null) treeRefs.push([k, impN[k], x, z]); impN[k]++; placed++; return;
+      impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); if (yAt == null) treeRefs.push([k, impN[k], x, z]);
+      // 나무 종류(계절마다 다르게 변함): 가로수는 은행나무, 그 밖의 활엽수는 국내 코스에서 벚나무 20 %·단풍나무 15 %·참나무 65 % (Claude 판단)
+      const kh = kindHash(x, z), kd = list === CONIF ? 0 : kind ?? (!kr ? KIND.oak : kh < 0.2 ? KIND.cherry : kh < 0.35 ? KIND.maple : KIND.oak);
+      impMesh[k].geometry.attributes.aKind.setX(impN[k], kd); impN[k]++; placed++; return;
     }
     if (placed >= count) return;
     const sy = sc * (0.8 + rand() * 0.5);
@@ -464,7 +469,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
         const d = STREET.roadHalf + 0.2 + T.w - 0.7, x = path.x[i] + (sx / l) * d * sg, z = path.z[i] + (sz / l) * d * sg;
         if (taken && taken(x, z, 0)) continue;
-        putTree(x, z, 0.75 + rand() * 0.2, path.y[i] + 0.12 + T.curb, true);
+        putTree(x, z, 0.75 + rand() * 0.2, path.y[i] + 0.12 + T.curb, true, KIND.ginkgo);
       }
     }
   }
@@ -478,7 +483,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const lat = (street.mask[key][i] === 3 ? 7.4 : street.mask[key][i] === 2 ? 8.6 : 5.6) + Math.pow(rand(), 1.7) * 45, fwd = (rand() - 0.5) * 3;
         const x = path.x[i] + sx * sg * lat - sz * fwd, z = path.z[i] + sz * sg * lat + sx * fwd; // 옆으로 lat, 앞뒤로 fwd
         if (path.nearest(x, z).dist < 5.5 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
-        putTree(x, z, 0.75 + rand() * 0.75, undefined, rand() < 0.6); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲)
+        putTree(x, z, 0.75 + rand() * 0.75, undefined, rand() < 0.6, lat < 16 && kindHash(x, z) < 0.5 ? KIND.cherry : undefined); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲), 길가 16 m 안 활엽수의 절반은 벚나무(남산 벚꽃길)
       }
     }
   }
@@ -502,8 +507,24 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   // 길가 덤불 (실사 사진판)
   const SHR = ['shrub_b', 'shrub_c'].filter((k) => IMP[k]);
-  if (useImp && SHR.length && !th.city) {
-    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3), TIME); impN[k] = 0; }
+  const BUSH = ['bush_a', 'bush_b'].filter((k) => IMP[k]); // 코드로 만든 개나리 꼴 덤불
+  if (street?.mask.park && BUSH.length) for (const k of BUSH) if (!SHR.includes(k)) SHR.push(k);
+  const parkShrub = useImp && SHR.length && street?.mask.park; // 공원길: 산 쪽 길가 덤불 줄(개나리 — 로드뷰 남산공원길)
+  if (useImp && SHR.length && (!th.city || parkShrub)) {
+    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3) + (parkShrub ? Math.ceil(n * path.step / 2) : 0), TIME); impN[k] = 0; }
+    if (parkShrub) {
+      for (let dd = 0, last = -1; dd < n * path.step; dd += 1.8 + rand() * 1.4) {
+        const i = Math.min(n, Math.round(dd / path.step)); if (!street.mask.park[i] || i === last) continue; last = i;
+        const sg = street.mask.L[i] === 3 ? -1 : 1, i1 = Math.min(n, i + 1), i0 = Math.max(0, i - 1); // 보행로 반대쪽 = 산 쪽
+        let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
+        const lat = 5.0 + rand() * 1.6, x = path.x[i] + (sx / l) * lat * sg, z = path.z[i] + (sz / l) * lat * sg;
+        if (taken && taken(x, z, 0)) continue;
+        const KB = BUSH.length ? BUSH : SHR, k = KB[Math.floor(rand() * KB.length)], f = (1.2 + rand() * 0.6) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28);
+        s.set(f * 1.2, f, f * 1.2); m.compose(new THREE.Vector3(x, Math.max(groundObj(x, z), path.y[i] + 0.12) - 0.1, z), quat, s);
+        tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.1);
+        if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impMesh[k].geometry.attributes.aKind.setX(impN[k], kindHash(x, z) < 0.7 ? KIND.forsythia : KIND.azalea); impN[k]++; } // 길가 덤불: 개나리 70 %·진달래 30 %
+      }
+    }
     for (let t = 0, nS = 0; nS < count * 0.5 && t < count * 4; t++) {
       const i = Math.floor(rand() * (path.n + 1)), sg = rand() < 0.5 ? -1 : 1, i1 = Math.min(path.n, i + 1), i0 = Math.max(0, i - 1);
       let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
@@ -516,7 +537,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const k = SHR[Math.floor(rand() * SHR.length)], f = (0.8 + rand() * 1.1) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28);
       s.set(f, f * (0.85 + rand() * 0.3), f); m.compose(new THREE.Vector3(x, groundObj(x, z) - 0.1, z), quat, s);
       tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.12);
-      if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impN[k]++; nS++; }
+      if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impMesh[k].geometry.attributes.aKind.setX(impN[k], kr && kindHash(x, z) < 0.3 ? KIND.azalea : KIND.evergreen); impN[k]++; nS++; }
     }
   }
   if (useImp) { for (const k in impMesh) { impMesh[k].count = impN[k]; if (impN[k]) group.add(impMesh[k]); else impMesh[k].geometry.dispose(); } }
@@ -550,7 +571,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
 
   // 길가 풀숲 (라이더 주변만)
   const satCol = terr ? (x, z) => { const [lo, la] = path.lonlat(x, z), c = satAt(terr, lo, la); return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); } : null;
-  const gc = new THREE.Color(th.grass), grass = makeGrass(path, terr ? (lakes.length ? (x, z) => { const g = groundFine(x, z); return lakeAt(x, z) ? { ...g, grass: 0 } : g; } : groundFine) : groundAt, { colorAt: satCol,
+  const grassBase = terr ? (lakes.length ? (x, z) => { const g = groundFine(x, z); return lakeAt(x, z) ? { ...g, grass: 0 } : g; } : groundFine) : groundAt;
+  const grassFn = street?.mask.park ? (x, z) => { const g = grassBase(x, z), nr = path.nearest(x, z); return street.mask.park[nr.i] && nr.dist > 5 ? { ...g, grass: g.grass * 0.3 } : g; } : grassBase; // 공원길 숲 바닥은 낙엽·흙이라 풀잎을 확 줄임
+  const gc = new THREE.Color(th.grass), grass = makeGrass(path, grassFn, { colorAt: satCol,
     base: gc.clone().multiplyScalar(0.62).getHex(), tip: gc.clone().offsetHSL(-0.015, 0.06, 0.0).getHex(), max: 7000,
     avoid: (x, z) => (sea && groundAt(x, z).y < sea.level + 1.2) || (th.flat && parkInside && !path.inside(x, z)),
   }, TIME);
