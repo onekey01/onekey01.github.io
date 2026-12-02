@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>무무 라이딩 · 심박 연결 시험</title>
+<!-- 2026-12-01: 갤럭시 핏3 등 손목 밴드가 표준 심박 신호(0x180D)를 실시간으로 보내는지 확인하는 단독 시험 화면.
+     본 앱과 같은 방식(웹 블루투스)으로 연결하고, 같은 방식으로 숫자를 푼다. 안드로이드 크롬에서 연다. -->
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#10161c;color:#eef2f5;padding:18px;line-height:1.5}
+  h1{font-size:20px;margin:0 0 6px}
+  p{color:#9fb0bd;font-size:15px;margin:6px 0}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+  button{font-size:17px;padding:14px 18px;border-radius:12px;border:0;background:#2b3a47;color:#fff}
+  button.main{background:#ff8a1f;font-weight:800}
+  #big{font-size:96px;font-weight:900;text-align:center;margin:10px 0 0;font-variant-numeric:tabular-nums}
+  #unit{text-align:center;color:#9fb0bd;margin-top:-6px}
+  #st{text-align:center;font-size:17px;margin:8px 0}
+  .ok{color:#6fe39a}.bad{color:#ff7a7a}
+  #log{white-space:pre-wrap;background:#0a0f13;border-radius:10px;padding:10px;font-size:12.5px;max-height:38vh;overflow:auto;user-select:text}
+  ol{padding-left:20px;color:#cfd8df;font-size:15px}
+</style>
+</head>
+<body>
+<h1>심박 연결 시험</h1>
+<ol>
+  <li>핏3에서 <b>운동(실내 자전거 등)을 시작</b>하세요. 운동 중일 때만 심박이 실시간으로 나옵니다.</li>
+  <li>아래 「연결」을 누르고, 목록에서 <b>Galaxy Fit3</b>를 고르세요.</li>
+  <li>목록에 없으면 「모든 기기 보기」를 누르세요.</li>
+</ol>
+<div class="row">
+  <button class="main" id="b1">연결</button>
+  <button id="b2">모든 기기 보기</button>
+  <button id="b3">기록 복사</button>
+</div>
+<div id="big">--</div>
+<div id="unit">회/분</div>
+<div id="st">연결 안 됨</div>
+<pre id="log"></pre>
+<script>
+const HR_SVC = 0x180d, HR_CH = 0x2a37, BATT = 0x180f;
+const $ = (id) => document.getElementById(id);
+const lines = [];
+function log(t) { const s = new Date().toTimeString().slice(0, 8) + ' ' + t; lines.push(s); if (lines.length > 300) lines.shift(); $('log').textContent = lines.slice().reverse().join('\n'); }
+function st(t, cls) { $('st').textContent = t; $('st').className = cls || ''; }
+/* 본 앱(bike/src/sensors.js)의 parseHr 와 같은 풀이 */
+function parseHr(dv) { const f = dv.getUint8(0); return f & 1 ? dv.getUint16(1, true) : dv.getUint8(1); }
+let n = 0, last = 0, first = 0, dev = null;
+setInterval(() => { if (n && performance.now() - last > 5000) st(`신호가 ${Math.round((performance.now() - last) / 1000)}초째 없음 — 핏3에서 운동이 켜져 있는지 확인`, 'bad'); }, 1000);
+log('브라우저: ' + navigator.userAgent);
+if (!navigator.bluetooth) { st('이 브라우저는 블루투스를 지원하지 않아요. 안드로이드 「크롬」으로 열어 주세요.', 'bad'); log('navigator.bluetooth 없음'); }
+async function go(wide) {
+  try {
+    st('기기 고르는 중…');
+    dev = await navigator.bluetooth.requestDevice(wide ? { acceptAllDevices: true, optionalServices: [HR_SVC, BATT] } : { filters: [{ services: [HR_SVC] }], optionalServices: [BATT] });
+    log(`고름: ${dev.name || '(이름 없음)'} · ${wide ? '모든 기기 목록' : '심박 기기 목록'}`);
+    dev.addEventListener('gattserverdisconnected', () => { log('연결 끊김'); st('연결 끊김 — 다시 「연결」을 눌러 주세요', 'bad'); });
+    st('연결 중…');
+    const srv = await dev.gatt.connect(); log('연결됨');
+    let svc;
+    try { svc = await srv.getPrimaryService(HR_SVC); } catch (e) { log('심박 서비스(180D) 없음: ' + e.message); st('이 기기는 심박 신호를 보내지 않아요', 'bad'); return; }
+    const ch = await svc.getCharacteristic(HR_CH);
+    ch.addEventListener('characteristicvaluechanged', (e) => {
+      const dv = e.target.value, hr = parseHr(dv), now = performance.now();
+      if (!n) first = now; n++; last = now;
+      $('big').textContent = hr;
+      const hex = [...new Uint8Array(dv.buffer)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+      st(`받는 중 · ${n}번째 신호 · 평균 ${n > 1 ? ((now - first) / 1000 / (n - 1)).toFixed(1) : '-'}초마다`, 'ok');
+      log(`심박 ${hr}  [${hex}]`);
+    });
+    await ch.startNotifications(); log('심박 알림 켬 — 기다리는 중');
+    st('연결됨 · 신호 기다리는 중 (운동이 켜져 있어야 해요)', 'ok');
+    try { const b = await (await (await srv.getPrimaryService(BATT)).getCharacteristic(0x2a19)).readValue(); log('배터리 ' + b.getUint8(0) + '%'); } catch (e) { log('배터리 값 없음'); }
+  } catch (e) {
+    if (e.name === 'NotFoundError') { st('고르기를 취소했어요'); log('취소: ' + e.message); return; }
+    st('실패: ' + e.message, 'bad'); log(`실패 ${e.name}: ${e.message}`);
+  }
+}
+$('b1').onclick = () => go(false);
+$('b2').onclick = () => go(true);
+$('b3').onclick = async () => { const t = lines.join('\n'); try { await navigator.clipboard.writeText(t); st('기록을 복사했어요. 대화창에 붙여 넣어 주세요', 'ok'); } catch (e) { const r = document.createRange(); r.selectNodeContents($('log')); getSelection().removeAllRanges(); getSelection().addRange(r); st('선택된 글을 길게 눌러 복사해 주세요'); } };
+</script>
+</body>
+</html>

@@ -1,0 +1,805 @@
+// 3D 세계: 코스 길·지형·나무·건물·바다·하늘·랜드마크
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TEX, roadTextureFor } from './textures.js';
+import { roadRules } from './roads.js';
+import { IMP, impostorTrees, TIME } from './impostor.js';
+import { ROCKS } from './rocks.js';
+import { makeGrass } from './grass.js';
+import { demAt, satAt, landKind } from './terrain.js';
+import { hiresPainter } from './hires.js';
+import { buildStreet, STREET } from './street.js';
+import { buildParkedCars } from './cars.js';
+import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE } from './bldg.js';
+import { VWORLD_KEY } from './keys.js';
+
+const DEFAULT_SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
+/** 산·고개 코스는 맑은 하늘, 나머지는 구름 낀 하늘 */
+export const skyFor = (course) => (['alps', 'stelvio', 'ventoux', 'seorak', 'mountain'].includes(course.theme) ? 'clear' : 'cloudy');
+
+// 테마: 지형 모양과 색, 나무·건물 수
+const BROADLEAF = { coast: 0.6, hills: 0.35, seoulHill: 0.6, seoulFlat: 0.9, paris: 1, nyc: 0.85, jeju: 0.8, lake: 0.55 }; // 활엽수 비율 (나머지는 침엽수)
+const THEMES = {
+  coast: { sky: 0x9fd4f5, fog: 0xbfe2f7, fogFar: 1800, trees: 900, treeTint: [0x3f8f3a, 0x5aa646, 0x2f7a34], amp: 18, grass: 0x77b255 },
+  hills: { sky: 0xa9cfe8, fog: 0xc8dde8, fogFar: 1400, trees: 2600, treeTint: [0x2e6b2f, 0x3d7d33, 0x24572a], amp: 32, grass: 0x5f9e45 },
+  mountain: { sky: 0x8fbde6, fog: 0xc4d6e6, fogFar: 2600, trees: 1300, treeTint: [0x2a5a33, 0x335f2c, 0x1f4a2a], amp: 70, grass: 0x6c9a4a, rock: 230, snow: 300, treeLine: 240 },
+  alps: { sky: 0x8cbfe8, fog: 0xc6d8e8, fogFar: 4500, trees: 2200, treeTint: [0x2a5a33, 0x335f2c, 0x1f4a2a], amp: 150, rise: 0.42, grass: 0x6c9a4a, rock: 2050, snow: 2450, treeLine: 1950 },
+  stelvio: { sky: 0x86bbea, fog: 0xc9dbea, fogFar: 5000, trees: 1800, treeTint: [0x26502e, 0x2f5a2a], amp: 170, rise: 0.5, grass: 0x6f9550, rock: 2250, snow: 2600, treeLine: 2150 },
+  ventoux: { sky: 0x93c4ec, fog: 0xd2dfe9, fogFar: 4500, trees: 2400, treeTint: [0x2f5d2c, 0x3b6a31, 0x4a7a3a], amp: 90, rise: 0.3, grass: 0x6a8f45, rock: 1450, rockColor: 0xe4dfd2, treeLine: 1450 },
+  seorak: { sky: 0x9ac6ea, fog: 0xc9dae6, fogFar: 3500, trees: 3000, treeTint: [0x2a5a2e, 0x3a6b31, 0x23502a], amp: 170, rise: 0.55, grass: 0x557f3c, rock: 1000, rockColor: 0xa9a59c, treeLine: 1150, peaks: 0.9 },
+  seoulHill: { sky: 0xa6cbe6, fog: 0xc9d6e0, fogFar: 2500, trees: 1600, treeTint: [0x2f6a2f, 0x3f7a33], grass: 0x5a8a3e, city: true, cityBase: 30, bld: { n: 1300, w: [12, 30], h: [10, 45], c: [0xd9d9d6, 0xbfc4c9, 0xe6e1d6, 0xa9b1ba] } },
+  seoulFlat: { sky: 0xa6cbe6, fog: 0xc9d6e0, fogFar: 2200, trees: 1400, treeTint: [0x3a7a35, 0x4a8a3c], grass: 0x6a9a48, flat: true, ground: 0x8d9195, bld: { n: 900, w: [40, 60], d: [12, 16], h: [35, 80], c: [0xeeeeee, 0xd8dadc, 0xc9ced3] } },
+  paris: { sky: 0xa9cdea, fog: 0xd3dde6, fogFar: 2200, trees: 900, treeTint: [0x4d7f36, 0x5a8c3c], grass: 0x7a9a55, flat: true, ground: 0xbdb6a6, rowTrees: true, bld: { n: 1000, w: [18, 34], d: [14, 28], h: [18, 26], c: [0xe9dfc8, 0xe2d6bc, 0xd8cbb0] } },
+  nyc: { sky: 0xa3c8e8, fog: 0xcbd6e0, fogFar: 2600, trees: 2400, treeTint: [0x3c7a35, 0x4d8a3c, 0x2f6a2f], grass: 0x6a9e4a, flat: true, ground: 0x7f858b, bld: { n: 1400, w: [20, 40], h: [30, 170], c: [0x9b6b55, 0xb5a796, 0x7d8a96, 0xc8c2b8, 0x5d6670] } },
+  jeju: { sky: 0x96d0f2, fog: 0xbfe0f2, fogFar: 2600, trees: 900, treeTint: [0x3f7f3a, 0x2f6e34], amp: 10, grass: 0x7aa24a, shore: 0x3b3b3b, seaColor: 0x1fa3b8, bld: { n: 260, w: [8, 14], h: [4, 8], c: [0xf2f2ee, 0xe8b25a, 0x6b8fb3] } },
+  lake: { sky: 0xa2cbe8, fog: 0xc6d9e6, fogFar: 2600, trees: 2600, treeTint: [0x2f6a2f, 0x3d7a33], amp: 60, rise: 0.25, grass: 0x5e9343, seaColor: 0x3f7f9f, bld: { n: 160, w: [8, 14], h: [5, 9], c: [0xf0f0ea, 0xd8c9a8] } },
+};
+
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const noise = (x, z) =>
+  Math.sin(x * 0.004 + Math.cos(z * 0.003)) * 0.5 + Math.sin(z * 0.006 + x * 0.002) * 0.3 +
+  Math.sin((x + z) * 0.011) * 0.2 + Math.sin(x * 0.023 - z * 0.019) * 0.1;
+// 길가 세밀 굴곡용 값 노이즈 (위치만으로 정해지는 결정적 값)
+const hash2 = (x, z) => { const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return h - Math.floor(h); };
+function vnoise(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
+  return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
+}
+const fbm = (x, z) => vnoise(x, z) * 0.55 + vnoise(x * 2.03 + 17, z * 2.03 - 9) * 0.27 + vnoise(x * 4.1 - 3, z * 4.1 + 21) * 0.13 + vnoise(x * 8.3 + 7, z * 8.3 + 5) * 0.05;
+const ridged = (x, z) => { const n = 1 - Math.abs(vnoise(x, z)), m = 1 - Math.abs(vnoise(x * 2.1 + 5, z * 2.1 - 7)); return n * n * 0.7 + m * m * 0.3; };
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** 위도·경도 → 미터(동쪽 +x, 북쪽 -z) */
+function projector(lon0, lat0) {
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180), kz = 110540;
+  return { fwd: (lon, lat) => [(lon - lon0) * kx, -(lat - lat0) * kz], inv: (x, z) => [lon0 + x / kx, lat0 - z / kz] };
+}
+/** 갔다가 되돌아오는 짧은 가지(길찾기 결과의 잡음) 지우기. 헤어핀처럼 긴 꺾임은 남김 */
+function cleanPts(p, loop) {
+  let a = p.filter((q, i) => i === 0 || Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) > 1);
+  for (let pass = 0; pass < 6; pass++) {
+    const out = [a[0]];
+    for (let i = 1; i < a.length - 1; i++) {
+      const v1 = [a[i][0] - out[out.length - 1][0], a[i][1] - out[out.length - 1][1]], v2 = [a[i + 1][0] - a[i][0], a[i + 1][1] - a[i][1]];
+      const l1 = Math.hypot(...v1), l2 = Math.hypot(...v2), cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2 || 1);
+      if (cos < -0.85 && Math.min(l1, l2) < 60) continue;
+      out.push(a[i]);
+    }
+    out.push(a[a.length - 1]);
+    if (out.length === a.length) break; a = out;
+  }
+  if (loop && Math.hypot(a[0][0] - a[a.length - 1][0], a[0][1] - a[a.length - 1][1]) < 30) a.pop();
+  return a;
+}
+
+/** 닫힌 길을 5 m 간격으로 다시 찍고 앞뒤 ±20 m 평균을 두 번 → 40 m보다 짧은 지그재그만 사라지고 큰 굽이는 남음 */
+function smoothLoop(pts) {
+  const out = [], n = pts.length; let carry = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let t = carry; t < L; t += 5) out.push([a[0] + ((b[0] - a[0]) * t) / L, a[1] + ((b[1] - a[1]) * t) / L]);
+    carry = (carry - L) % 5; if (carry < 0) carry += 5;
+  }
+  let cur = out;
+  for (let pass = 0; pass < 2; pass++) {
+    const m = cur.length, nx = new Array(m);
+    for (let i = 0; i < m; i++) { let sx = 0, sz = 0; for (let k = -4; k <= 4; k++) { const q = cur[(i + k + m) % m]; sx += q[0]; sz += q[1]; } nx[i] = [sx / 9, sz / 9]; }
+    cur = nx;
+  }
+  return cur.filter((_, i) => i % 2 === 0); // 10 m 간격이면 곡선 만들기에 충분
+}
+
+export class Path {
+  constructor(course) {
+    this.step = 2;
+    let pts;
+    if (course.pts) {
+      const pr = projector(course.pts[0][0], course.pts[0][1]);
+      this.proj = pr;
+      let flat = cleanPts(course.pts.map(([lo, la]) => pr.fwd(lo, la)), course.kind === 'loop');
+      if (course.kind === 'loop') flat = smoothLoop(flat); // 도심·공원·해안 순환: 길찾기 자료의 잔물결(5~10 m 지그재그) 펴기 — 센트럴파크 초입 「폭탄 맞은 길」 제보
+      // 길이 재기 표본 수(arcLengthDivisions)를 점 수의 10배로 (재발 방지, 2026-11-26 전체 코스 점검):
+      // 기본값 200으로는 점 2,000개짜리 헤어핀 길(스텔비오)의 길이를 14% 짧게 재서, 세상 전체가 14% 늘어나고
+      // 높이표가 앞으로 밀려 길이 실제 땅보다 최대 130 m 떠 있었음
+      const DIV = Math.max(200, flat.length * 10);
+      let curve = new THREE.CatmullRomCurve3(flat.map(([x, z]) => new THREE.Vector3(x, 0, z)), course.kind === 'loop', 'centripetal', 0.5);
+      curve.arcLengthDivisions = DIV;
+      const k = course.len / curve.getLength();
+      curve = new THREE.CatmullRomCurve3(flat.map(([x, z]) => new THREE.Vector3(x * k, 0, z * k)), course.kind === 'loop', 'centripetal', 0.5);
+      curve.arcLengthDivisions = DIV;
+      this.scale = k;
+      this.fwd = course.len;
+      this.outback = course.kind === 'outback';
+      this.n = Math.round(this.fwd / this.step);
+      pts = curve.getSpacedPoints(this.n);
+      this.elevF = course.elevFwd;
+    } else {
+      const pts2 = course.shape.map(([x, z]) => new THREE.Vector3(x, 0, z));
+      let curve = new THREE.CatmullRomCurve3(pts2, true, 'centripetal');
+      curve.arcLengthDivisions = Math.max(200, pts2.length * 10);
+      const k = course.length / curve.getLength();
+      curve = new THREE.CatmullRomCurve3(pts2.map((p) => p.multiplyScalar(k)), true, 'centripetal');
+      curve.arcLengthDivisions = Math.max(200, pts2.length * 10);
+      this.fwd = course.length; this.outback = false; this.scale = 1;
+      this.n = Math.round(this.fwd / this.step);
+      pts = curve.getSpacedPoints(this.n);
+      this.elevF = course.elev;
+    }
+    this.length = this.outback ? this.fwd * 2 : this.fwd;
+    const n = this.n;
+    this.x = new Float32Array(n + 1); this.y = new Float32Array(n + 1); this.z = new Float32Array(n + 1);
+    for (let i = 0; i <= n; i++) { this.x[i] = pts[i].x; this.z[i] = pts[i].z; this.y[i] = this.elevF(i / n); }
+    this.cell = 100; this.grid = new Map();
+    for (let i = 0; i < n; i += 5) {
+      const key = Math.floor(this.x[i] / this.cell) + ',' + Math.floor(this.z[i] / this.cell);
+      if (!this.grid.has(key)) this.grid.set(key, []);
+      this.grid.get(key).push(i);
+    }
+    this.coarse = []; for (let i = 0; i < n; i += 40) this.coarse.push(i);
+    // 같은 길을 오가는 순환 코스(샹젤리제 등): 나란히 겹치는 구간의 높이를 하나로 맞춤 — 높이 자료가 달라 길이 두 겹으로 겹쳐 라이더가 묻혔음
+    // ※ 방향이 나란한 곳만 (다리·고가처럼 엇갈려 지나는 곳은 그대로). 맞춘 뒤 아래에서 턱을 없앰
+    const dirAt = (i) => { const a = Math.max(0, i - 2), b = Math.min(n, i + 2), dx = this.x[b] - this.x[a], dz = this.z[b] - this.z[a], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+    const full = new Map(); for (let i = 0; i <= n; i++) { const k = Math.floor(this.x[i] / 10) + ',' + Math.floor(this.z[i] / 10); if (!full.has(k)) full.set(k, []); full.get(k).push(i); }
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i <= n; i++) {
+      const cx = Math.floor(this.x[i] / 10), cz = Math.floor(this.z[i] / 10), di = dirAt(i);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const j of full.get(cx + dx + ',' + (cz + dz)) || []) {
+        if (Math.abs(i - j) < 60 || Math.hypot(this.x[i] - this.x[j], this.z[i] - this.z[j]) > 9) continue;
+        const dj = dirAt(j); if (Math.abs(di[0] * dj[0] + di[1] * dj[1]) < 0.85) continue; // 엇갈려 지나는 길은 건드리지 않음
+        const m = (this.y[i] + this.y[j]) / 2; this.y[i] = this.y[j] = m;
+      }
+    }
+    // 턱 없애기 (재발 방지 규칙, 2026-11-26 「평지에서 멈춤」 제보):
+    // 1) 순환 코스는 끝과 시작 높이를 이어 붙임  2) 살짝 매끈하게  3) 2 m마다 높이 차를 경사 15.5% 이하로 제한
+    if (course.kind === 'loop' || !course.pts) { const gap = this.y[n] - this.y[0]; for (let i = 0; i <= n; i++) this.y[i] -= gap * (i / n); }
+    { const src = this.y.slice(), W = 4; for (let i = 0; i <= n; i++) { let s2 = 0, c2 = 0; for (let k = -W; k <= W; k++) { const j = i + k; if (j >= 0 && j <= n) { s2 += src[j]; c2++; } } this.y[i] = s2 / c2; } }
+    const maxStep = (course.kind === 'loop' ? 0.10 : 0.155) * this.step; // 순환(도심·공원·해안) 코스는 10%, 고개 코스는 15.5%
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 1; i <= n; i++) this.y[i] = Math.min(this.y[i - 1] + maxStep, Math.max(this.y[i - 1] - maxStep, this.y[i]));
+      for (let i = n - 1; i >= 0; i--) this.y[i] = Math.min(this.y[i + 1] + maxStep, Math.max(this.y[i + 1] - maxStep, this.y[i]));
+    }
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (let i = 0; i <= n; i++) { minX = Math.min(minX, this.x[i]); maxX = Math.max(maxX, this.x[i]); minZ = Math.min(minZ, this.z[i]); maxZ = Math.max(maxZ, this.z[i]); }
+    this.box = { minX, maxX, minZ, maxZ };
+    // 순환 코스 속 같은 길로 되돌아 나오는 끝(분원리 등): 자료의 거리 근처 ±100 m에서 앞뒤 점이 가장 겹치는 곳을 실제 끝으로 잡음
+    if (course.turns) this.turns = course.turns.map((T0) => {
+      const N = n + 1, idx = (i) => ((i % N) + N) % N, i0 = Math.round(T0 / this.step), K = Math.round(10 / this.step); let bi = i0, bs = Infinity;
+      for (let i = i0 - Math.round(100 / this.step); i <= i0 + Math.round(100 / this.step); i++) {
+        let sc = 0; for (let k = 1; k <= 3; k++) { const a = idx(i - k * K), b = idx(i + k * K); sc += Math.hypot(this.x[a] - this.x[b], this.z[a] - this.z[b]); }
+        if (sc < bs) { bs = sc; bi = i; }
+      }
+      return idx(bi) * this.step;
+    });
+  }
+  wrap(d) { return ((d % this.length) + this.length) % this.length; }
+  /** 거리 d(m) 위치의 점. 왕복 코스는 정상 뒤로 같은 길을 되돌아옴 */
+  at(d, out = new THREE.Vector3()) {
+    /* 2026-11-29: 왕복(고개) 코스에서 출발점 뒤(d<0)를 물으면 예전엔 끝에서 되감겨 「출발점 앞」이 나왔다 → 뒤따라오는 카메라가 라이더 앞에 서서 라이더가 안 보였음(남산 등).
+       이제는 출발 방향을 뒤로 곧게 늘린 점을 준다. 규칙: 출발점 뒤·도착점 너머를 묻는 곳이 생기면 순환 코스와 왕복 코스 둘 다 시험한다(tools/bike/chase.test.js). */
+    if (this.outback && d < 0) { const a = this.at(0), b = this.at(Math.min(5, this.fwd)), k = d / Math.max(1e-6, Math.hypot(b.x - a.x, b.z - a.z)); return out.set(a.x + (b.x - a.x) * k, a.y, a.z + (b.z - a.z) * k); }
+    let u = this.wrap(d);
+    if (this.outback && u > this.fwd) u = 2 * this.fwd - u;
+    const f = Math.min(u / this.step, this.n), i = Math.min(Math.floor(f), this.n - 1), t = f - i, j = i + 1;
+    return out.set(this.x[i] + (this.x[j] - this.x[i]) * t, this.y[i] + (this.y[j] - this.y[i]) * t, this.z[i] + (this.z[j] - this.z[i]) * t);
+  }
+  grade(d) { const a = this.at(d - 10), b = this.at(d + 10); return ((b.y - a.y) / 20) * 100; }
+  nearest(x, z) {
+    const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
+    let best = Infinity, bi = -1;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const arr = this.grid.get(cx + dx + ',' + (cz + dz)); if (!arr) continue;
+      for (const i of arr) { const d = (this.x[i] - x) ** 2 + (this.z[i] - z) ** 2; if (d < best) { best = d; bi = i; } }
+    }
+    if (bi < 0 || best > this.cell * this.cell) {
+      for (const i of this.coarse) { const d = (this.x[i] - x) ** 2 + (this.z[i] - z) ** 2; if (d < best) { best = d; bi = i; } }
+    }
+    return { dist: Math.sqrt(best), i: bi };
+  }
+  /** 주변 길 높이를 거리 가중으로 섞은 값 — 헤어핀처럼 높이가 다른 길이 가까이 있을 때 지형이 계단처럼 끊기지 않게 함 */
+  smoothY(x, z, near) {
+    const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
+    let sw = 0, sy = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const arr = this.grid.get(cx + dx + ',' + (cz + dz)); if (!arr) continue;
+      for (const i of arr) { const d = Math.hypot(this.x[i] - x, this.z[i] - z), w = Math.exp(-(d - near.dist) / 30); sw += w; sy += w * this.y[i]; }
+    }
+    if (sw > 0) return sy / sw;
+    for (const i of this.coarse) { const d = Math.hypot(this.x[i] - x, this.z[i] - z), w = Math.exp(-(d - near.dist) / 150); sw += w; sy += w * this.y[i]; } // 먼 곳도 매끈하게
+    return sy / sw;
+  }
+  inside(x, z) {
+    let c = false; const idx = this.coarse;
+    for (let a = 0, b = idx.length - 1; a < idx.length; b = a++) {
+      const xi = this.x[idx[a]], zi = this.z[idx[a]], xj = this.x[idx[b]], zj = this.z[idx[b]];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  }
+  /** 위도·경도 → 이 코스 좌표 */
+  ll(lon, lat) { const [x, z] = this.proj.fwd(lon, lat); return [x * this.scale, z * this.scale]; }
+  /** 세계 좌표(m) → [경도, 위도] */
+  lonlat(x, z) { return this.proj.inv(x / this.scale, z / this.scale); }
+}
+
+export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
+  const SUN_DIR = sky?.sun || DEFAULT_SUN;
+  const thName = course.theme, th = THEMES[thName];
+  const path = new Path(course);
+  const group = new THREE.Group();
+  // 하늘: 실제 하늘 사진(HDRI) — 배경과 반사광에 같이 씀
+  const envTex = null;
+  scene.background = sky?.bg || new THREE.Color(th.fog);
+  scene.environment = sky?.env || null; scene.environmentIntensity = 0.9; scene.backgroundIntensity = 1.0;
+  scene.fog = new THREE.Fog(sky?.fog ?? th.fog, 700, th.fogFar * 1.8); // 먼 산이 지평선 색으로 흐려지는 대기 원근감
+  const sea = course.sea || (thName === 'coast' ? null : null);
+  const parkInside = !!course.parkInside;
+
+  // 지형 높이
+  const b = path.box;
+  const W0 = b.maxX - b.minX, D0 = b.maxZ - b.minZ;
+  const margin = Math.max(700, Math.min(2500, Math.max(W0, D0) * 0.35));
+  const W = W0 + margin * 2, D = D0 + margin * 2;
+  const SEGMAX = terr ? 470 : 340; // 실제 지형은 더 촘촘히 (큰 코스에서 산비탈이 넓은 평면으로 보이지 않게)
+  const segX = Math.min(SEGMAX, Math.max(60, Math.round(W / 13))), segZ = Math.min(SEGMAX, Math.max(60, Math.round(D / 13)));
+  const cell = Math.max(W / segX, D / segZ);
+  // 실제 지형은 길가만 살짝 깎아 맞춤 (넓게 깎으면 헤어핀 위 비탈이 계단처럼 보임)
+  const blend0 = terr ? Math.max(18, cell * 1.6) : Math.max(24, cell * 1.9), blend1 = blend0 + (terr ? 40 : 90);
+
+  // 실제 지형: 길 높이 자료와 지형 자료의 차이를 길 따라 부드럽게 맞춤 (두 자료의 오차로 길가에 턱이 생기지 않게)
+  let demOff = null;
+  if (terr) {
+    const raw = new Float32Array(path.n + 1); for (let i = 0; i <= path.n; i++) { const [lo, la] = path.lonlat(path.x[i], path.z[i]); raw[i] = path.y[i] - demAt(terr, lo, la); }
+    demOff = new Float32Array(path.n + 1); const Wn = 150; let acc = 0, cnt = 0;
+    for (let i = -Wn; i <= path.n + Wn; i++) { const a = i + Wn, b2 = i - Wn - 1; if (a >= 0 && a <= path.n) { acc += raw[a]; cnt++; } if (b2 >= 0 && b2 <= path.n) { acc -= raw[b2]; cnt--; } if (i >= 0 && i <= path.n) demOff[i] = acc / Math.max(1, cnt); }
+  }
+  // 호수 물 (2026-11-27 의암호·보문호): 위성사진만으로는 호수가 땅처럼 보였음 → OSM 물 모양(course.lakes: { level(지형 자료 기준 m), rings: [[[경도,위도]...]] })으로
+  // 물 아래 땅은 수면 1.2 m 아래로 내리고, 수면은 판으로 덮음. 넓은 바다판(sea)과 달리 모양대로만 덮어 댐 아래 낮은 땅이 잠기지 않음
+  const lakes = (terr && course.lakes ? course.lakes : []).map((lk) => {
+    const toXZ = (r) => r.map(([lo, la]) => { const [x, z] = path.proj.fwd(lo, la); return [x * path.scale, z * path.scale]; });
+    const rings = lk.rings.map(toXZ), holes = (lk.holes || []).map(toXZ); // holes: 호수 안 섬
+    const all = rings.flat(), bx = { x0: Math.min(...all.map((p) => p[0])), x1: Math.max(...all.map((p) => p[0])), z0: Math.min(...all.map((p) => p[1])), z1: Math.max(...all.map((p) => p[1])) };
+    const cxz = [(bx.x0 + bx.x1) / 2, (bx.z0 + bx.z1) / 2], nr = path.nearest(cxz[0], cxz[1]);
+    return { rings, holes, bx, level: lk.level + (demOff ? demOff[nr.i] * Math.exp(-nr.dist / 1500) : 0) };
+  });
+  // 빠른 판정: 호수마다 8 m 칸 지도를 한 번 그려 둠 (풀·나무를 심을 때 매번 다각형 수천 점을 도는 대신) — 줄마다 변과 만나는 점을 찾아 짝수-홀수 규칙으로 칠함(섬은 자동으로 빠짐)
+  for (const L of lakes) {
+    const C = 8, nx = Math.ceil((L.bx.x1 - L.bx.x0) / C) + 1, nz = Math.ceil((L.bx.z1 - L.bx.z0) / C) + 1, m = new Uint8Array(nx * nz), xs = [];
+    for (let k = 0; k < nz; k++) { const zc = L.bx.z0 + (k + 0.5) * C; xs.length = 0;
+      for (const r of [...L.rings, ...L.holes]) for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > zc) !== (zj > zc)) xs.push(xi + ((xj - xi) * (zc - zi)) / (zj - zi)); }
+      xs.sort((p, q) => p - q);
+      for (let t = 0; t + 1 < xs.length; t += 2) { const a = Math.max(0, Math.ceil((xs[t] - L.bx.x0) / C - 0.5)), e = Math.min(nx - 1, Math.floor((xs[t + 1] - L.bx.x0) / C - 0.5)); for (let q = a; q <= e; q++) m[k * nx + q] = 1; } }
+    Object.assign(L, { C, nx, nz, m });
+  }
+  const lakeAt = (x, z) => { for (const L of lakes) { const q = Math.floor((x - L.bx.x0) / L.C), k = Math.floor((z - L.bx.z0) / L.C); if (q >= 0 && k >= 0 && q < L.nx && k < L.nz && L.m[k * L.nx + q]) return L; } return null; };
+  const natural = (x, z, near) => {
+    if (terr) { const [lo, la] = path.lonlat(x, z), h = demAt(terr, lo, la) + demOff[near.i] * Math.exp(-near.dist / 1500), L = lakes.length ? lakeAt(x, z) : null; return L ? Math.min(h, L.level - 1.2) : h; }
+    const n = noise(x, z), nearY = near.sy;
+    if (thName === 'coast') { const inn = path.inside(x, z); return inn ? 8 + n * th.amp + Math.max(0, near.dist - 60) * 0.05 : 4 + n * 6 - Math.max(0, near.dist - 70) * 0.09; }
+    if (thName === 'hills') return 45 + n * th.amp;
+    if (thName === 'mountain') return 50 + n * th.amp + Math.max(0, near.dist - 60) * 0.32 + Math.abs(Math.sin(x * 0.0021) * Math.cos(z * 0.0017)) * 160;
+    if (sea) { // 바다·호수 쪽은 낮게, 반대쪽은 높게
+      const along = (x - path.x[near.i]) * sea.dir[0] + (z - path.z[near.i]) * sea.dir[1];
+      const land = nearY + n * (th.amp || 10) * 0.5 + Math.max(0, -along - 40) * (th.rise || 0.04);
+      return along > 30 ? Math.min(land, sea.level + 2 - (along - 30) * 0.08) : land;
+    }
+    if (th.city) return Math.max(th.cityBase, nearY - Math.max(0, near.dist - 40) * 0.35) + n * 10;
+    if (th.flat) return nearY + n * 1.5;
+    // 산악: 길에서 멀어질수록 솟는 산 + 봉우리
+    const ridge = Math.abs(Math.sin(x * 0.0019 + 1.3) * Math.cos(z * 0.0016)) * th.amp * 1.4;
+    const peaks = th.peaks ? Math.max(0, noise(x * 3.1, z * 2.7)) ** 2 * 400 * th.peaks : 0;
+    return nearY + n * th.amp + Math.max(0, near.dist - 60) * th.rise + ridge * smoothstep(80, 600, near.dist) + peaks * smoothstep(150, 700, near.dist);
+  };
+  const heightAt = (x, z) => {
+    const near = path.nearest(x, z);
+    near.sy = near.dist < blend0 ? path.y[near.i] : path.smoothY(x, z, near);
+    const roadY = path.y[near.i] - 0.45, farY = near.sy - 0.45;
+    const t = smoothstep(blend0, blend1, near.dist);
+    const h = roadY + (natural(x, z, near) - roadY) * t + (farY - roadY) * Math.min(1, t * 2) * (1 - t);
+    // 실제 지형 재발 방지: 길가 땅이 길보다 급하게 솟지 않게 (도시 지형 자료엔 건물 높이가 섞여 길이 묻혔음)
+    const e = Math.max(0, near.dist - blend0); // 길가 상한을 매끈한 곡선으로 (꺾인 직선이면 비탈에 일직선 주름이 생겼음)
+    const hT = terr ? Math.min(h, roadY + e * 0.3 + e * e * 0.025) : h;
+    // 호숫가 길: 길가 높이 맞춤 구간도 물 안에서는 수면 아래로 (길 옆 6 m 까지만 둑처럼 남김) — 의암호 서쪽 길이 물에서 80 m 떨어져 보였음 (2026-11-27)
+    if (lakes.length && near.dist > 6) { const L = lakeAt(x, z); if (L) return Math.min(hT, L.level - 1.2 + Math.max(0, 12 - near.dist) * 0.35); }
+    return hT;
+  };
+
+  // 지형 메쉬 + 색
+  const geo = new THREE.PlaneGeometry(W, D, segX, segZ); geo.rotateX(-Math.PI / 2);
+  geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), spl = new Float32Array(pos.count * 4), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  geo.computeVertexNormals();
+  const nor = geo.attributes.normal, white = new THREE.Color(1, 1, 1), grassTint = new THREE.Color(th.grass).offsetHSL(0, 0.12, 0.04);
+  const steepRock = !th.flat && !th.city && thName !== 'coast' && thName !== 'jeju';
+  const forestV = new Float32Array(pos.count);
+  if (terr) { // 위성사진 색으로 풀밭·숲·눈 판단, 사진 좌표 붙이기
+    const uvA = geo.attributes.uv, B = terr.box;
+    for (let i = 0; i < pos.count; i++) {
+      const [lo, la] = path.lonlat(pos.getX(i), pos.getZ(i)); uvA.setXY(i, (lo - B.w) / (B.e - B.w), (la - B.s) / (B.n - B.s));
+      const k = landKind(satAt(terr, lo, la)); forestV[i] = k.forest;
+      spl.set([k.grass, 1 - k.grass - k.snow, 0, k.snow], i * 4); col.set([1, 1, 1], i * 3);
+    }
+  }
+  for (let i = 0; i < pos.count && !terr; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i), ny = nor.getY(i);
+    const jitter = (noise(x * 7.1, z * 6.3) + 1) * 0.05;
+    let w = [1, 0, 0, 0]; c.copy(grassTint);                                   // 잔디
+    if ((thName === 'coast' && h < 2.2) || (sea && thName !== 'jeju' && h < sea.level + 2.5)) { w = [0, 0, 1, 0]; c.copy(white); }   // 모래
+    else if (thName === 'jeju' && h < sea.level + 2.5) { w = [0, 1, 0, 0]; c.setHex(0x55524e); }  // 제주 현무암 해안
+    else if (th.snow && h > th.snow) { w = [0, 0.15, 0, 0.85]; c.copy(white); }                        // 눈
+    else if (th.rock && h > th.rock) { w = [0, 1, 0, 0]; c.setHex(th.rockColor ?? 0xd8d4cc); }       // 바위
+    else if (steepRock && ny < 0.8) { const k = Math.min(1, (0.8 - ny) * 5); w = [1 - k, k, 0, 0]; c.copy(grassTint).lerp(new THREE.Color(0xd0ccc4), k); } // 가파른 비탈
+    else if (th.flat && !(parkInside && path.inside(x, z))) { w = [0, 1, 0, 0]; c.setHex(th.ground).lerp(white, 0.35); }          // 도시 바닥
+    else if (th.city && h < th.cityBase + 8) { w = [0, 1, 0, 0]; c.setHex(0x9a9ea3); }
+    c.offsetHSL(0, 0, jitter - 0.05); c.toArray(col, i * 3); spl.set(w, i * 4);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aSplat', new THREE.BufferAttribute(spl, 4));
+  const patchU = { value: new THREE.Vector4(0, 0, 0, 0) }; // 세밀 지형 조각 자리 (그 안의 거친 지형은 그리지 않음)
+  const terrain = new THREE.Mesh(geo, terr ? satMaterial(terr.sat, patchU) : terrainMaterial()); terrain.receiveShadow = true; group.add(terrain);
+  // 실제로 그려진 지형 삼각형의 높이 (나무·바위·풀이 뜨거나 묻히지 않게) + 잔디 비율
+  const gx0 = (b.minX + b.maxX) / 2 - W / 2, gz0 = (b.minZ + b.maxZ) / 2 - D / 2, gdx = W / segX, gdz = D / segZ, row = segX + 1;
+  const groundAt = (x, z) => {
+    const fx0 = (x - gx0) / gdx, fz0 = (z - gz0) / gdz;
+    const k = Math.min(segX - 1, Math.max(0, Math.floor(fx0))), j = Math.min(segZ - 1, Math.max(0, Math.floor(fz0)));
+    const fx = Math.min(1, Math.max(0, fx0 - k)), fz = Math.min(1, Math.max(0, fz0 - j));
+    const ia = j * row + k, ib = ia + row, ic = ib + 1, id = ia + 1, Y = (i) => pos.getY(i);
+    const y = fx + fz <= 1 ? Y(ia) + fx * (Y(id) - Y(ia)) + fz * (Y(ib) - Y(ia)) : Y(ic) + (1 - fx) * (Y(ib) - Y(ic)) + (1 - fz) * (Y(id) - Y(ic));
+    const gw = (spl[ia * 4] * (1 - fx) + spl[id * 4] * fx) * (1 - fz) + (spl[ib * 4] * (1 - fx) + spl[ic * 4] * fx) * fz;
+    const fo = terr ? (forestV[ia] * (1 - fx) + forestV[id] * fx) * (1 - fz) + (forestV[ib] * (1 - fx) + forestV[ic] * fx) * fz : 1;
+    const ny = (nor.getY(ia) + nor.getY(id) + nor.getY(ib) + nor.getY(ic)) / 4;
+    return { y, grass: gw, forest: fo, ny };
+  };
+  // 길가 세밀 굴곡 (실제 지형 코스): 풀밭은 잔잔한 둔덕, 숲은 조금 더, 가파른 비탈은 바위가 튀어나온 능선. 길 바로 옆은 평평 + 얕은 도랑
+  // ※ 실제 측량이 아니라 경사·위성사진 색에 맞춰 그럴듯하게 만든 굴곡
+  const detailAt = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
+    if (!terr) return 0;
+    const steep = 1 - smoothstep(0.62, 0.9, g.ny), mask = smoothstep(5.2, 16, dist);
+    const meadow = fbm(x / 18, z / 18) * (0.8 + g.forest * 0.5) + vnoise(x / 5, z / 5) * 0.22;
+    const rock = ((ridged(x / 11, z / 11) - 0.45) * 6 + fbm(x / 7, z / 7) * 1.8) * steep; // 비탈 높이 수십 m에 맞춘 바위 굴곡 (±1 m로는 안 보였음)
+    const ditch = -0.28 * Math.exp(-(((dist - 6.4) / 1.1) ** 2)) * (1 - steep);
+    return (meadow * (1 - steep * 0.5) + rock) * mask + ditch;
+  };
+  const groundObj = (x, z) => { const g = groundAt(x, z); return g.y + Math.min(0, detailAt(x, z, g)); }; // 나무·바위는 굴곡 위로 뜨지 않게
+  const groundFine = (x, z) => { const g = groundAt(x, z); return { ...g, y: g.y + detailAt(x, z, g) }; };
+
+  if (thName === 'coast' || sea) {
+    const lvl = sea ? sea.level : 0.6;
+    const wm = new THREE.MeshStandardMaterial({ color: th.seaColor ?? 0x2f86c4, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.93, normalMap: TEX.water || null, normalScale: new THREE.Vector2(0.35, 0.35) });
+    if (wm.normalMap) { wm.normalMap = wm.normalMap.clone(); wm.normalMap.repeat.set(W / 40, D / 40); wm.normalMap.needsUpdate = true; }
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(W * 3, D * 3), wm); water.userData.flow = true;
+    water.rotation.x = -Math.PI / 2; water.position.set((b.minX + b.maxX) / 2, lvl + 0.6, (b.minZ + b.maxZ) / 2); group.add(water);
+  }
+
+  for (const L of lakes) { // 호수 수면: 물 모양 그대로
+    const wm = new THREE.MeshStandardMaterial({ color: th.seaColor ?? 0x3f7f9f, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.93, normalMap: TEX.water || null, normalScale: new THREE.Vector2(0.35, 0.35) });
+    if (wm.normalMap) { wm.normalMap = wm.normalMap.clone(); wm.normalMap.repeat.set(1 / 40, 1 / 40); wm.normalMap.needsUpdate = true; }
+    for (const r of L.rings) { const sh = new THREE.Shape(r.map(([x, z]) => new THREE.Vector2(x, -z))); sh.holes = L.holes.map((h) => new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z)))); const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), wm); m.rotation.x = -Math.PI / 2; m.position.y = L.level + 0.25; m.userData.flow = true; group.add(m); }
+  }
+
+  // 길 (한 방향 표본으로 한 번만 그림)
+  const tex = roadTextureFor(roadRules(course)); const n = path.n, half = 4; // 나라별 차선 색
+  const rp = new Float32Array((n + 1) * 6), uv = new Float32Array((n + 1) * 4), idx = [];
+  for (let i = 0; i <= n; i++) {
+    const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1);
+    let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+    const y = path.y[i] + 0.12;
+    rp.set([path.x[i] + sx * half, y, path.z[i] + sz * half, path.x[i] - sx * half, y, path.z[i] - sz * half], i * 6);
+    uv.set([0, (i * path.step) / 16, 1, (i * path.step) / 16], i * 4);
+    if (i < n) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.BufferAttribute(rp, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  rg.setIndex(idx); rg.computeVertexNormals();
+  const roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); const road = new THREE.Mesh(rg, roadMat); road.receiveShadow = true; group.add(road);
+
+  const rand = rng(course.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7));
+  const up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), s = new THREE.Vector3(), quat = new THREE.Quaternion(), tint = new THREE.Color();
+  const spanX = b.maxX - b.minX + 600, spanZ = b.maxZ - b.minZ + 600;
+  const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
+
+  // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
+  const street = terr ? buildStreet(group, path, groundAt) : null;
+
+  const kr = !!terr && course.real && course.country === 'KR';
+  const osmFeats = kr && osmB ? osmFeatures(osmB) : null;
+  let osmMesh = osmFeats ? buildBuildings(osmFeats, path, groundAt, rng(4242)) : null;
+  if (osmMesh) group.add(osmMesh);
+  const taken = osmFeats ? footprintGrid(osmFeats, path, 6) : null;
+  const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
+  const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + STREET.walkW + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
+
+  // 나무
+  const count = th.trees;
+  const leafy = BROADLEAF[thName] ?? 0; // 산악 코스는 침엽수만
+  // 실사 나무 사진판(임포스터)이 있으면 그것으로, 없으면 예전 도형 나무로
+  const CONIF = ['fir_a', 'fir_b', 'fir_c'].filter((k) => IMP[k]), BROAD = ['broad_a', 'broad_b', 'broad_c', 'broad_d'].filter((k) => IMP[k]);
+  const useImp = CONIF.length > 0, impMesh = {}, impN = {};
+  for (const k of [...CONIF, ...BROAD]) { impMesh[k] = impostorTrees(k, count, TIME); impN[k] = 0; }
+  const fm = new THREE.InstancedMesh(pineGeo(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), useImp ? 1 : count);
+  const bm2 = new THREE.InstancedMesh(broadGeo(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), useImp ? 1 : count);
+  const tm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x5b4230, roughness: 1 }), useImp ? 1 : count * 2);
+  let nPine = 0, nBroad = 0;
+  let placed = 0, tries = 0;
+  const treeRefs = []; // [사진판 종류, 번호, x, z] — 브이월드 건물이 늦게 오면 그 안에 든 나무를 숨기려고
+  const putTree = (x, z, sc, yAt, forceBroad) => {
+    const h = yAt ?? groundObj(x, z), broad = forceBroad || rand() < leafy;
+    quat.setFromAxisAngle(up, rand() * 6.28);
+    if (useImp) { // 실제 크기: 침엽수 9~17 m, 활엽수 7~12 m
+      const list = broad && BROAD.length ? BROAD : CONIF, k = list[Math.floor(rand() * list.length)], I = IMP[k];
+      const tall = (list === CONIF ? 9 + 8 * Math.min(1, (sc - 0.7) / 0.8) : 7 + 5 * Math.min(1, (sc - 0.7) / 0.8)) * (0.9 + rand() * 0.2), f = tall / I.H;
+      s.set(f, f * (0.92 + rand() * 0.16), f); m.compose(new THREE.Vector3(x, h - 0.15, z), quat, s);
+      tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.04, (rand() - 0.5) * 0.1, (rand() - 0.5) * 0.1);
+      if (impN[k] >= impMesh[k].instanceMatrix.count) return;
+      impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); if (yAt == null) treeRefs.push([k, impN[k], x, z]); impN[k]++; placed++; return;
+    }
+    if (placed >= count) return;
+    const sy = sc * (0.8 + rand() * 0.5);
+    s.set(sc, sy, sc);
+    m.compose(new THREE.Vector3(x, h - 0.3, z), quat, s);
+    tint.setHex(th.treeTint[Math.floor(rand() * th.treeTint.length)]).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.08);
+    if (broad) { tint.offsetHSL(0.03, 0.05, 0.06); bm2.setMatrixAt(nBroad, m); bm2.setColorAt(nBroad, tint); nBroad++; }
+    else { fm.setMatrixAt(nPine, m); fm.setColorAt(nPine, tint); nPine++; }
+    s.set(sc, sy * (broad ? 3.2 : 3.6), sc); m.compose(new THREE.Vector3(x, h - 0.3, z), quat, s); tm.setMatrixAt(placed, m);
+    placed++;
+  };
+  if (th.rowTrees) { // 가로수
+    for (let i = 0; i < n && placed < count * 0.5; i += 6) {
+      const i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i], sz = -(path.x[i1] - path.x[i]); const l = Math.hypot(sx, sz) || 1;
+      for (const sgn of [-1, 1]) putTree(path.x[i] + (sx / l) * 11 * sgn, path.z[i] + (sz / l) * 11 * sgn, 0.75);
+    }
+  }
+  // 국내 시가지 가로수: 인도 바깥쪽 가장자리 0.7 m 안(나무 그늘이 차도로 덜 넘어오게), 약 10 m 간격, 가로등 6 m 안은 건너뜀 (Claude 판단)
+  if (street && kr) {
+    const every = Math.max(1, Math.round(10 / path.step)), lampEvery = Math.max(1, Math.round(STREET.lampGap / path.step)), near = Math.round(6 / path.step);
+    const lampNear = (i, off) => { const r = ((i - off) % lampEvery + lampEvery) % lampEvery; return r <= near || lampEvery - r <= near; };
+    for (const [key, sg, off] of [['L', 1, 0], ['R', -1, Math.round(lampEvery / 2)]]) {
+      for (let i = Math.round(every / 2); i <= n; i += every) {
+        if (!street.mask[key][i] || lampNear(i, off)) continue;
+        const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
+        const d = STREET.roadHalf + 0.2 + STREET.walkW - 0.7, x = path.x[i] + (sx / l) * d * sg, z = path.z[i] + (sz / l) * d * sg;
+        if (taken && taken(x, z, 0)) continue;
+        putTree(x, z, 0.75 + rand() * 0.2, path.y[i] + 0.12 + STREET.curbH, true);
+      }
+    }
+  }
+  while (placed < count && tries++ < count * 14) {
+    const [x, z] = randPt();
+    const near = path.nearest(x, z); if (near.dist < 9) continue;
+    if (near.dist > 160 && rand() < 0.55) continue;
+    if (th.flat && parkInside && !path.inside(x, z)) continue; // 공원 안에만 나무
+    if (th.flat && !parkInside && near.dist > 60) continue;
+    const h = heightAt(x, z);
+    if (sea && h < sea.level + 2) continue;
+    if (lakes.length && lakeAt(x, z)) continue; // 호수 위에 나무가 떠 있지 않게
+    if (thName === 'coast' && h < 3) continue;
+    if (th.treeLine && h > th.treeLine && !terr) continue;
+    if (terr) { const g = groundAt(x, z); if (g.grass < 0.5 || rand() > 0.12 + g.forest * 0.88) continue; } // 위성사진의 숲에 빽빽이, 풀밭엔 드문드문
+    if (th.city && h < th.cityBase + 8) continue;
+    if (taken && taken(x, z, 0)) continue; // 실제 건물 자리에 나무가 박히지 않게
+    if (parked && parked.inLot(x, z)) continue; // 주차장 안
+    putTree(x, z, 0.7 + rand() * 0.8);
+  }
+  // 길가 덤불 (실사 사진판)
+  const SHR = ['shrub_b', 'shrub_c'].filter((k) => IMP[k]);
+  if (useImp && SHR.length && !th.city) {
+    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3), TIME); impN[k] = 0; }
+    for (let t = 0, nS = 0; nS < count * 0.5 && t < count * 4; t++) {
+      const i = Math.floor(rand() * (path.n + 1)), sg = rand() < 0.5 ? -1 : 1, i1 = Math.min(path.n, i + 1), i0 = Math.max(0, i - 1);
+      let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
+      const lat = 6.5 + Math.pow(rand(), 1.6) * 35, x = path.x[i] + (sx / l) * lat * sg, z = path.z[i] + (sz / l) * lat * sg;
+      const gr = groundAt(x, z); if (gr.grass < 0.5 || path.nearest(x, z).dist < 6 || onWalk(x, z)) continue; // 인도 위 덤불 금지
+      if (taken && taken(x, z, 0)) continue;
+      if (lakes.length && lakeAt(x, z)) continue;
+      if (th.flat && parkInside && !path.inside(x, z)) continue;
+      if (th.treeLine && gr.y > th.treeLine + 150) continue;
+      const k = SHR[Math.floor(rand() * SHR.length)], f = (0.8 + rand() * 1.1) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28);
+      s.set(f, f * (0.85 + rand() * 0.3), f); m.compose(new THREE.Vector3(x, groundObj(x, z) - 0.1, z), quat, s);
+      tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.12);
+      if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impN[k]++; nS++; }
+    }
+  }
+  if (useImp) { for (const k in impMesh) { impMesh[k].count = impN[k]; if (impN[k]) group.add(impMesh[k]); else impMesh[k].geometry.dispose(); } }
+  else { fm.count = nPine; bm2.count = nBroad; tm.count = placed;
+    for (const o of [fm, bm2, tm]) { o.castShadow = true; o.receiveShadow = true; }
+    group.add(fm, bm2, tm); }
+
+  // 바위: 산악 코스는 길가·비탈에 많이, 평지·도시는 조금
+  if (ROCKS.length) {
+    const mtn = ['alps', 'stelvio', 'ventoux', 'seorak', 'mountain'].includes(thName);
+    const nR = mtn ? 520 : thName === 'jeju' || thName === 'coast' ? 260 : th.city || th.flat ? 25 : 160;
+    const rm = ROCKS.map((r) => { const o = new THREE.InstancedMesh(r.geo, r.mat, nR); o.count = 0; o.castShadow = true; o.receiveShadow = true; o.userData.shared = true; return o; });
+    for (let t = 0, k = 0; k < nR && t < nR * 12; t++) {
+      const i = Math.floor(rand() * (path.n + 1)), sg = rand() < 0.5 ? -1 : 1, i1 = Math.min(path.n, i + 1), i0 = Math.max(0, i - 1);
+      let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      const far = rand() < 0.35, lat = far ? 25 + rand() * 120 : 5.5 + Math.pow(rand(), 1.5) * 22;
+      const x = path.x[i] + sx * lat * sg, z = path.z[i] + sz * lat * sg;
+      if (path.nearest(x, z).dist < 5.5) continue;
+      const gr = groundAt(x, z); if (sea && gr.y < sea.level + 0.5 && thName !== 'jeju') continue;
+      if (lakes.length && lakeAt(x, z)) continue;
+      if (th.flat && parkInside && !path.inside(x, z)) continue;
+      const big = far && mtn ? 2.5 + rand() * 5 : 0.35 + Math.pow(rand(), 2.2) * (mtn ? 2.6 : 1.4);
+      quat.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.4, rand() * 6.28, (rand() - 0.5) * 0.4));
+      s.set(big * (0.8 + rand() * 0.4), big * (0.6 + rand() * 0.6), big * (0.8 + rand() * 0.4));
+      m.compose(new THREE.Vector3(x, groundObj(x, z) - big * 0.18, z), quat, s);
+      const o = rm[k % rm.length]; tint.setRGB(0.78, 0.78, 0.8).multiplyScalar(thName === 'jeju' ? 0.45 : thName === 'ventoux' ? 1.3 : 0.85 + rand() * 0.25); // 사진 질감이 붉어 회색 쪽으로
+      o.setMatrixAt(o.count, m); o.setColorAt(o.count, tint); o.count++; k++;
+    }
+    for (const o of rm) if (o.count) group.add(o);
+  }
+
+  // 길가 풀숲 (라이더 주변만)
+  const satCol = terr ? (x, z) => { const [lo, la] = path.lonlat(x, z), c = satAt(terr, lo, la); return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); } : null;
+  const gc = new THREE.Color(th.grass), grass = makeGrass(path, terr ? (lakes.length ? (x, z) => { const g = groundFine(x, z); return lakeAt(x, z) ? { ...g, grass: 0 } : g; } : groundFine) : groundAt, { colorAt: satCol,
+    base: gc.clone().multiplyScalar(0.62).getHex(), tip: gc.clone().offsetHSL(-0.015, 0.06, 0.0).getHex(), max: 7000,
+    avoid: (x, z) => (sea && groundAt(x, z).y < sea.level + 1.2) || (th.flat && parkInside && !path.inside(x, z)),
+  }, TIME);
+  grass.mesh.userData.shared = false; group.add(grass.mesh);
+
+  // 건물 (실제 국내 코스는 아래에서 브이월드 실제 건물로 바꿈 — fakeB 는 그때 길 가까운 상자를 숨기려고 남겨 둠)
+  let fakeB = null; const fakeNear = [];
+  // 인터넷이 없을 때를 위해 앱에 넣어 둔 OSM 실제 건물 (bike/osmb/<코스>.json) — 먼저 세우고, 그 자리에는 가짜 상자를 두지 않음
+  if (th.bld) {
+    const B = th.bld, bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), buildingMaterial(thName === 'paris' ? 2.9 : thName === 'jeju' || thName === 'lake' ? 2.6 : 3.3, kr), B.n);
+    let k = 0; tries = 0;
+    const lim = thName === 'jeju' || thName === 'lake' ? 400 : 700;
+    while (k < B.n && tries++ < B.n * 20) {
+      const [x, z] = randPt(); const near = path.nearest(x, z);
+      const kc = kr ? KR_FAKE.pick(rand(), near.dist) : null; // 국내 실제 코스: 한국식 (낮은 집·상가·아파트)
+      const w = kc ? kc.w[0] + rand() * (kc.w[1] - kc.w[0]) : B.w[0] + rand() * (B.w[1] - B.w[0]), d = kc ? (kc.d ? kc.d[0] + rand() * (kc.d[1] - kc.d[0]) : w * (0.6 + rand() * 0.6)) : B.d ? B.d[0] + rand() * (B.d[1] - B.d[0]) : w * (0.6 + rand() * 0.6);
+      if (near.dist < (parkInside ? 90 : 14) + Math.max(w, d) * 0.6 || near.dist > lim) continue; // 공원 순환로는 공원 안쪽 길이라 건물과 거리를 둠
+      if (parkInside && path.inside(x, z)) continue;
+      const h0 = terr ? groundAt(x, z).y : heightAt(x, z);
+      if (sea && h0 < sea.level + 3) continue;
+      if (lakes.length && lakeAt(x, z)) continue;
+      if (terr) { const g = groundAt(x, z); if (g.grass > 0.35) continue; } // 위성사진에서 시가지(초록 아닌 곳)에만
+      else if (th.city && h0 > th.cityBase + 10) continue;
+      if (taken && taken(x, z, Math.max(w, d) * 0.6)) continue; // OSM 실제 건물 자리
+      const far = smoothstep(40, 500, near.dist);
+      const hgt = kc ? kc.h[0] + rand() * (kc.h[1] - kc.h[0]) : B.h[0] + rand() * (B.h[1] - B.h[0]) * (thName === 'nyc' ? 0.3 + far * 0.7 : 1);
+      const i0 = near.i, i1 = Math.min(path.n, i0 + 2);
+      quat.setFromAxisAngle(up, Math.atan2(path.x[i1] - path.x[i0], path.z[i1] - path.z[i0]));
+      m.compose(new THREE.Vector3(x, h0 - 1, z), quat, new THREE.Vector3(w, hgt + 1, d)); bm.setMatrixAt(k, m);
+      tint.setHex(kc ? kc.c[Math.floor(rand() * kc.c.length)] : B.c[Math.floor(rand() * B.c.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.08); bm.setColorAt(k, tint); fakeNear.push(near.dist); k++;
+    }
+    bm.count = k; bm.castShadow = bm.receiveShadow = true; group.add(bm); fakeB = bm;
+  }
+
+
+  // 실제 건물: 국내 실제 코스에서 브이월드 자료를 받아 세우고, 길 가까운 가짜 상자는 숨김 (bldg.js)
+  let gone = false; const realB = { state: 'none', count: 0, osm: osmMesh ? osmMesh.userData.count : 0 };
+  if (terr && course.real && course.country === 'KR' && VWORLD_KEY) {
+    realB.state = 'loading';
+    realB.ready = fetchBuildings(path, window.__vwFetch).then((feats) => {
+      if (gone) return;
+      const mesh = buildBuildings(feats, path, groundAt, rng((course.seed || 7) + 991));
+      realB.raw = feats.length;
+      if (!mesh) { realB.state = 'empty'; return; }
+      group.add(mesh); realB.mesh = mesh; realB.count = mesh.userData.count; realB.state = 'ok';
+      { const inB = footprintGrid(feats, path, 1.5), mm = new THREE.Matrix4(), z0 = new THREE.Vector3(0, 0, 0), touched = new Set(); // 브이월드 건물 안에 든 나무 숨김
+        for (const [k, idx, x, z] of treeRefs) if (inB(x, z, 0)) { impMesh[k].getMatrixAt(idx, mm); mm.scale(z0); impMesh[k].setMatrixAt(idx, mm); touched.add(k); }
+        for (const k of touched) impMesh[k].instanceMatrix.needsUpdate = true; }
+      if (osmMesh) { group.remove(osmMesh); osmMesh.geometry.dispose(); osmMesh.material.dispose(); osmMesh = null; } // 브이월드가 더 정확하고 빠짐없음
+      if (fakeB) { // 받은 범위(길에서 BLDG.reach m) 안의 가짜 상자는 숨김
+        const mm = new THREE.Matrix4();
+        for (let k = 0; k < fakeB.count; k++) if (fakeNear[k] < BLDG.reach + 60) { fakeB.getMatrixAt(k, mm); mm.scale(new THREE.Vector3(0, 0, 0)); fakeB.setMatrixAt(k, mm); }
+        fakeB.instanceMatrix.needsUpdate = true;
+      }
+      realB.onReady?.();
+    }).catch((e) => { realB.state = 'fail'; realB.err = String(e.message || e); });
+  }
+
+  // 출발·정상 표지, 랜드마크
+  group.add(gate(path, 0.5, course.kind === 'outback' ? '출발 · 도착' : '출발 · 도착', 0xff7a1a));
+  if (course.summitAt !== undefined) {
+    const d = course.real ? path.fwd - 6 : course.summitAt * path.length;
+    group.add(gate(path, d, '⛰ ' + course.summit, 0xd62d50));
+  }
+  for (const T of path.turns || []) group.add(gate(path, T - 8, '↩ ' + (course.turnName || '반환점'), 0xd62d50)); // 순환 코스 속 반환점 표지
+  if (course.landmark && path.proj) {
+    const [lx, lz] = path.ll(...course.landmark.ll), ly = heightAt(lx, lz);
+    group.add(landmark(course.landmark.type, lx, ly, lz));
+  }
+
+  const hemi = new THREE.HemisphereLight(0xdfeaff, 0x55603f, 0.5); group.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff0d6, 2.8);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 600 });
+  group.add(sun, sun.target);
+  /** 해와 그림자 범위를 내 캐릭터 주변으로 옮김 */
+  // 라이더 둘레 세밀 지형 조각: 480 m 네모를 2.4 m 간격으로 다시 그림, 50 m 넘게 움직이면 옮겨 그림
+  let patch = null;
+  if (terr) {
+    const HALF = 240, NS = 200, cellP = (HALF * 2) / NS;
+    const pg = new THREE.PlaneGeometry(HALF * 2, HALF * 2, NS, NS); pg.rotateX(-Math.PI / 2);
+    pg.setAttribute('aSplat', new THREE.Float32BufferAttribute(new Float32Array((NS + 1) ** 2 * 4), 4));
+    const painter = hires ? hiresPainter(course.id, hires, path, terr, hires.size || 2048) : null; // 국내 코스: 고해상도 항공사진
+    const pmat = satMaterial(painter ? painter.tex : terr.sat, { value: new THREE.Vector4(0, 0, 0, 0) }); pmat.polygonOffset = true; pmat.polygonOffsetFactor = -1; pmat.polygonOffsetUnits = -1;
+    const pm = new THREE.Mesh(pg, pmat); pm.receiveShadow = true; pm.frustumCulled = false; pm.visible = false; group.add(pm);
+    const base = pg.attributes.position.array.slice(), B = terr.box, NV = (NS + 1) ** 2;
+    const nY = new Float32Array(NV), nUV = new Float32Array(NV * 2), nS = new Float32Array(NV * 4), nN = new Float32Array(NV * 3), IDX = pg.index.array, NT = IDX.length / 3;
+    let at = null, job = null, paintDone = true; // 다시 그리기를 여러 프레임에 나눠 함 (한 번에 하면 태블릿에서 0.15초 넘게 멈칫)
+    const finish = (j) => {
+      const P = pg.attributes.position;
+      for (let i = 0; i < NV; i++) P.setXYZ(i, j.cx + base[i * 3], nY[i], j.cz + base[i * 3 + 2]);
+      pg.attributes.normal.array.set(nN); pg.attributes.normal.needsUpdate = true; // 법선은 work()에서 프레임마다 나눠 미리 계산
+      pg.attributes.uv.array.set(nUV); pg.attributes.aSplat.array.set(nS);
+      P.needsUpdate = pg.attributes.uv.needsUpdate = pg.attributes.aSplat.needsUpdate = true;
+      patchU.value.set(j.cx, j.cz, HALF - 1.5, 1); pm.visible = true; at = { x: j.cx, z: j.cz };
+    };
+    const work = (budget) => {
+      const t0 = performance.now(), j = job;
+      while (j.i < NV) {
+        const i = j.i++, lx = base[i * 3], lz = base[i * 3 + 2], x = j.cx + lx, z = j.cz + lz, g = groundAt(x, z);
+        const edge = 1 - smoothstep(HALF - 45, HALF - 3, Math.max(Math.abs(lx), Math.abs(lz)));
+        nY[i] = g.y + detailAt(x, z, g) * edge;
+        if (painter) { nUV[i * 2] = (lx + HALF) / (2 * HALF); nUV[i * 2 + 1] = 1 - (lz + HALF) / (2 * HALF); } // 조각 그림 좌표
+        else { const [lo, la] = path.lonlat(x, z); nUV[i * 2] = (lo - B.w) / (B.e - B.w); nUV[i * 2 + 1] = (la - B.s) / (B.n - B.s); } nS[i * 4] = g.grass; nS[i * 4 + 1] = 1 - g.grass;
+        if ((i & 255) === 0 && performance.now() - t0 > budget) return;
+      }
+      // 법선도 나눠서 계산 (재발 방지, 2026-11-26 남산 「오르막·내리막에서 순간순간 걸림」 제보):
+      // 예전엔 다 그린 순간 computeVertexNormals(삼각형 8만 개)를 한 번에 돌려 50 m마다 한 프레임이 멈칫했음.
+      // 같은 방식(삼각형 넓이만큼 가중한 면 법선 합)을 프레임마다 예산 안에서 조금씩 함
+      if (j.t === undefined) { j.t = 0; nN.fill(0); }
+      while (j.t < NT) {
+        const t = j.t++, a = IDX[t * 3], b = IDX[t * 3 + 1], c = IDX[t * 3 + 2];
+        // three.js computeVertexNormals와 똑같이: (C−B) × (A−B)
+        const ux = base[c * 3] - base[b * 3], uy = nY[c] - nY[b], uz = base[c * 3 + 2] - base[b * 3 + 2];
+        const vx = base[a * 3] - base[b * 3], vy = nY[a] - nY[b], vz = base[a * 3 + 2] - base[b * 3 + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        for (const v of [a, b, c]) { nN[v * 3] += nx; nN[v * 3 + 1] += ny; nN[v * 3 + 2] += nz; }
+        if ((t & 1023) === 0 && performance.now() - t0 > budget) return;
+      }
+      if (j.k === undefined) j.k = 0;
+      while (j.k < NV) { const k = j.k++, l = Math.hypot(nN[k * 3], nN[k * 3 + 1], nN[k * 3 + 2]) || 1; nN[k * 3] /= l; nN[k * 3 + 1] /= l; nN[k * 3 + 2] /= l; }
+      if (!paintDone) return; // 사진 조각이 다 그려질 때까지 기다렸다가 함께 바꿈
+      job = null; finish(j); painter?.commit();
+    };
+    patch = {
+      update(p, force) {
+        if (job) { work(force ? 1e9 : 5); return; }
+        if (!force && at && Math.hypot(p.x - at.x, p.z - at.z) < 50) return;
+        job = { cx: Math.round(p.x / cellP) * cellP, cz: Math.round(p.z / cellP) * cellP, i: 0 };
+        if (painter) { paintDone = false; const first = !at; const pr = painter.paint(job.cx, job.cz, HALF); if (first) { paintDone = true; painter.commit(); pr.then(() => painter.commit()); } else pr.then(() => { paintDone = true; }); }
+        work(force || !at ? 1e9 : 5); // 처음(코스 열 때)은 한 번에, 달리는 중에는 프레임마다 조금씩
+      },
+    };
+  }
+  const followSun = (p) => { sun.target.position.copy(p); sun.position.copy(p).addScaledVector(SUN_DIR, 300); patch?.update(p); grass.update(p); };
+  followSun(path.at(0));
+
+  scene.add(group);
+  /** 날씨 반영: 해 세기, 하늘빛, 안개 거리, 젖은 길 */
+  const fogBase = { near: scene.fog.near, far: scene.fog.far };
+  const setWeather = (kind) => {
+    const L = { clear: [2.8, 0.5, 0.9], cloudy: [2.0, 0.6, 1.0], overcast: [0.55, 0.9, 1.25], fog: [0.45, 0.9, 1.2], rain: [0.4, 0.85, 1.15], snow: [0.6, 1.0, 1.3] }[kind] || [2.8, 0.5, 0.9];
+    sun.intensity = L[0]; hemi.intensity = L[1]; scene.environmentIntensity = L[2]; sun.castShadow = kind === 'clear' || kind === 'cloudy';
+    const F = { fog: [15, 260], rain: [60, 900], snow: [40, 600], overcast: [300, fogBase.far * 0.8] }[kind] || [fogBase.near, fogBase.far];
+    scene.fog.near = F[0]; scene.fog.far = F[1];
+    const wet = kind === 'rain'; roadMat.roughness = wet ? 0.22 : 0.85; roadMat.color.setScalar(wet ? 0.5 : 1); roadMat.envMapIntensity = wet ? 1.6 : 1; // 젖은 길: 어둡고 하늘이 비침
+  };
+  return { path, group, street, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, patch, dispose() { gone = true; scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+}
+
+function roadTexture() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#4a4d52'; g.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},.06)`; g.fillRect(Math.random() * 128, Math.random() * 256, 2, 2); }
+  g.fillStyle = '#eeeeee'; g.fillRect(4, 0, 4, 256); g.fillRect(120, 0, 4, 256);
+  g.fillStyle = '#ffc928'; g.fillRect(62, 0, 4, 150);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function gate(path, d, text, color) {
+  const g = new THREE.Group();
+  const p = path.at(d), q = path.at(d + 2);
+  const mat = new THREE.MeshLambertMaterial({ color });
+  for (const sx of [-5.2, 5.2]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), mat); post.position.set(sx, 3, 0); g.add(post); }
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 160;
+  const c = cv.getContext('2d'); c.fillStyle = '#' + color.toString(16).padStart(6, '0'); c.fillRect(0, 0, 1024, 160);
+  c.fillStyle = '#fff'; c.font = 'bold 84px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 512, 84, 980);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(11, 1.7), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+  banner.position.set(0, 6, 0); banner.rotation.y = Math.PI; g.add(banner);
+  g.position.copy(p); g.lookAt(q.x, p.y, q.z);
+  return g;
+}
+
+function landmark(type, x, y, z) {
+  const g = new THREE.Group(); g.position.set(x, y, z);
+  const M = (c) => new THREE.MeshLambertMaterial({ color: c });
+  if (type === 'arc') { // 개선문
+    const st = M(0xe6dbc1);
+    for (const sx of [-14.5, 14.5]) { const p = new THREE.Mesh(new THREE.BoxGeometry(16, 36, 22), st); p.position.set(sx, 18, 0); g.add(p); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(45, 14, 22), st); top.position.y = 43; g.add(top);
+  } else if (type === 'tower') { // 남산타워
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 135, 12), M(0xe8e8e8)); body.position.y = 67; g.add(body);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(12, 9, 16, 16), M(0xd7dde3)); pod.position.y = 125; g.add(pod);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.5, 60, 6), M(0xd23b3b)); ant.position.y = 163; g.add(ant);
+  } else if (type === 'antenna') { // 몽 방투 기상 관측탑
+    const base = new THREE.Mesh(new THREE.BoxGeometry(18, 10, 14), M(0xf0f0f0)); base.position.y = 5; g.add(base);
+    for (let i = 0; i < 6; i++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.4, 8, 12), M(i % 2 ? 0xd8322f : 0xffffff)); seg.position.y = 14 + i * 8; g.add(seg); }
+  }
+  return g;
+}
+
+/** 침엽수: 원뿔 세 겹 (높이 약 9 m) */
+function pineGeo() {
+  const parts = [[2.5, 4.2, 3.4], [2.0, 3.8, 5.4], [1.35, 3.2, 7.3]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 9, 1).translate(0, y, 0));
+  const g = mergeGeometries(parts); jitter(g, 0.18, 11); g.computeVertexNormals(); return g;
+}
+/** 활엽수: 울퉁불퉁한 공 세 덩이 (높이 약 8 m) */
+function broadGeo() {
+  const parts = [[2.6, 0, 5.4, 0], [2.0, 1.4, 6.6, 0.6], [1.9, -1.2, 6.4, -0.8], [1.7, 0.2, 7.6, -0.3]].map(([r, x, y, z]) => new THREE.IcosahedronGeometry(r, 2).translate(x, y, z));
+  const g = mergeGeometries(parts); jitter(g, 0.35, 7); g.computeVertexNormals(); return g;
+}
+function jitter(g, amt, seed) { const r = rng(seed), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + (r() - 0.5) * amt, p.getY(i) + (r() - 0.5) * amt * 0.6, p.getZ(i) + (r() - 0.5) * amt); }
+
+/** 지형 재질: 잔디·바위·모래·눈 사진을 높이·경사에 따라 섞음 */
+function terrainMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  if (!TEX.grass) return mat;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { tGrass: { value: TEX.grass }, tGrassFar: { value: TEX.grassFar || TEX.grass }, tRock: { value: TEX.rock || TEX.grass }, tSand: { value: TEX.sand || TEX.grass }, tSnow: { value: TEX.snow || TEX.grass } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSplat; varying vec4 vSplat; varying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = aSplat; vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tGrassFar, tRock, tSand, tSnow; varying vec4 vSplat; varying vec3 vWPos;')
+      .replace('#include <map_fragment>', `
+        vec2 tp = vWPos.xz;
+        vec3 tg = vec3(dot(mix(texture2D(tGrass, tp / 5.0).rgb, texture2D(tGrassFar, tp / 48.0).rgb, 0.45), vec3(0.3, 0.59, 0.11))) * 1.75; // 사진 명암 + 테마 초록
+        vec3 tr = texture2D(tRock, tp / 13.0).rgb * 0.6 + texture2D(tRock, tp / 71.0).rgb * 0.4;
+        vec3 ts = texture2D(tSand, tp / 7.0).rgb;
+        vec3 tn = texture2D(tSnow, tp / 11.0).rgb;
+        vec4 sw = vSplat / max(dot(vSplat, vec4(1.0)), 0.001);
+        diffuseColor.rgb *= (tg * sw.x + tr * sw.y + ts * sw.z + tn * sw.w) * 1.35;`);
+  };
+  return mat;
+}
+
+/** 위성사진 지형 재질: 사진 색 위에, 가까운 땅만 풀·흙 사진의 결을 겹쳐 흐릿함을 줄임 */
+function satMaterial(sat, patchU) {
+  const mat = new THREE.MeshStandardMaterial({ map: sat, roughness: 0.95, metalness: 0 });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { tGrass: { value: TEX.grass || null }, tRock: { value: TEX.rock || null }, uPatch: patchU });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSplat; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = aSplat; vWPos = (modelMatrix * vec4(position, 1.0)).xyz; vSteep = normal.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tRock; uniform vec4 uPatch; varying vec4 vSplat; varying vec3 vWPos; varying float vSteep;')
+      .replace('#include <map_fragment>', `if (uPatch.w > 0.5 && abs(vWPos.x - uPatch.x) < uPatch.z && abs(vWPos.z - uPatch.y) < uPatch.z) discard; // 세밀 조각이 대신 그림
+        #include <map_fragment>
+        diffuseColor.rgb *= 1.25; // 위성사진은 실제 반사율보다 살짝 어두움
+        vec2 tp = vWPos.xz; float dcam = distance(vWPos, cameraPosition);
+        const vec3 LW = vec3(0.3, 0.59, 0.11);
+        // 결의 밝기를 그 사진의 평균 밝기(가장 작은 밉맵)로 나눔 → 평균 1 (상수로 나누면 색 공간에 따라 어긋나 결이 사라졌음)
+        float ag = max(dot(textureLod(tGrass, vec2(0.5), 12.0).rgb, LW), 1e-3), ar = max(dot(textureLod(tRock, vec2(0.5), 12.0).rgb, LW), 1e-3);
+        float lg = dot(texture2D(tGrass, tp / 5.0).rgb, LW) / ag * 0.6 + dot(texture2D(tGrass, tp / 41.0).rgb, LW) / ag * 0.4;
+        float lr = dot(texture2D(tRock, tp / 9.0).rgb, LW) / ar * 0.55 + dot(texture2D(tRock, tp / 63.0).rgb, LW) / ar * 0.45;
+        float steep = 1.0 - smoothstep(0.55, 0.85, vSteep);
+        float det = mix(lr, lg, clamp(vSplat.x, 0.0, 1.0) * (1.0 - steep * 0.7));
+        float k = 0.75 * (1.0 - smoothstep(300.0, 1400.0, dcam)); // 가까울수록 땅 결을 진하게 (사진 1칸 = 약 4 m 라서)
+        det = 1.0 + (det - 1.0) * 2.6; // 풀·바위 사진 자체의 명암 차이가 작아서 키움 (디버그 색으로 확인: 그대로면 0.85~1.0)
+        diffuseColor.rgb *= mix(1.0, clamp(det, 0.4, 1.7), k);`);
+  };
+  mat.customProgramCacheKey = () => 'sat-terrain2';
+  return mat;
+}
+
+/** 건물 재질: 창문 무늬를 미터 단위로 그림 (층 높이 storey m) */
+function buildingMaterial(storey, kr) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vONormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 bsc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vLoc = position * bsc; vONormal = normal; vRoofK = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) + step(18.0, bsc.y);')
+      .replace('varying vec3 vONormal;', 'varying vec3 vONormal; varying float vRoofK;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vONormal; varying float vRoofK;')
+      .replace('#include <map_fragment>', `
+        if (vONormal.y < 0.5) {
+          float bu = abs(vONormal.x) > 0.5 ? vLoc.z : vLoc.x;
+          vec2 cell = fract(vec2(bu / 3.0, vLoc.y / ${storey.toFixed(2)}));
+          float win = step(0.2, cell.x) * step(cell.x, 0.8) * step(0.28, cell.y) * step(cell.y, 0.82) * step(3.5, vLoc.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${kr ? 'vec3(0.36, 0.43, 0.5), win * 0.6' : 'vec3(0.22, 0.27, 0.33), win * 0.8'});
+          diffuseColor.rgb *= 0.92 + 0.08 * step(0.5, fract(vLoc.y / ${storey.toFixed(2)}));
+        } else { ${kr ? 'if (vRoofK < 0.45) diffuseColor.rgb = vec3(0.43, 0.6, 0.47); else ' : ''}diffuseColor.rgb *= 0.62; }`); // 국내: 낮은 건물 옥상 초록 방수칠
+  };
+  return mat;
+}

@@ -1,0 +1,943 @@
+// 무무 라이딩 — 앱 본체
+import * as THREE from 'three';
+import { COURSES, courseStats, drawProfile, withDir, dirLabels, REGIONS } from './courses.js';
+import { buildWorld, skyFor } from './world.js';
+import { buildVelodrome, veloLean } from './velodrome.js';
+import { buildPlaza } from './plaza.js';
+import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
+import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL } from './shop.js';
+import { makePet } from './pets.js';
+import { loadAvatar } from './avatar.js';
+import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
+import { loadSky } from './sky.js';
+import { makePost } from './post.js';
+import { loadImpostors, TIME } from './impostor.js';
+import { loadRocks } from './rocks.js';
+import { loadTerrain, SAT_CREDIT } from './terrain.js';
+import { loadHiresIndex, HIRES_CREDIT } from './hires.js';
+import { BLDG_CREDIT, loadOsmBuildings } from './bldg.js';
+import { makeMinimap } from './minimap.js';
+import { stepSpeed } from './physics.js';
+import { roadRules, laneSign } from './roads.js';
+const minimap = makeMinimap(document.getElementById('mmap'), document.getElementById('cmp'));
+import { fetchWeather, classify, windVec, makePrecip, WIND, KIND_KO } from './weather.js';
+import { Rider, JERSEYS } from './rider.js';
+import { CSC, sensorCadence, makeBluetooth, HR, hrLive, BT, btLog } from './sensors.js';
+import { loadTextures } from './textures.js';
+import { initCloud } from './cloud.js';
+
+/* ---------------- 저장 ---------------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+};
+const DEF = { quality: 'high', weight: 70, ratio: 3.5, test: false, realWeather: true, view: 'chase', testMode: 'steady', jersey: 'orange', bike: 'white', avatar: 'm1', course: 0, courseId: 'coast', tab: '가상', dirs: {} };
+const cfg = Object.assign({}, DEF, store.get('bike2.cfg', {}));
+let cloud = null;
+const localData = () => ({ prof, cfg, history: store.get('bike2.history', []) });
+const saveCfg = () => { store.set('bike2.cfg', cfg); cloud?.push(localData()); };
+const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profile', {}));
+// 코스 자료가 바뀐 코스는 예전 최고 기록을 비교할 수 없으므로 지움 (길이·높이가 달라짐)
+const COURSE_VER = { namsan: 2, stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
+for (const [id, v] of Object.entries(COURSE_VER)) if ((prof.ver[id] || 1) < v) { delete prof.best[id]; prof.ver[id] = v; }
+const saveProf = () => { store.set('bike2.profile', prof); cloud?.push(localData()); };
+// 가진 물건(prof.items = { 물건 id: 낸 값 }). 상점이 생기기 전에 예전 레벨 보상으로 이미 풀어 둔 자전거 색은 값 0으로 가진 것으로 둠(한 번만 옮김)
+prof.items = prof.items || {};
+if (!prof.shopV) { let L = 1, x = prof.xp || 0; while (x >= 100 + 40 * (L - 1)) { x -= 100 + 40 * (L - 1); L++; } // 예전 레벨 기준(100, +40)
+  for (const [id, lv] of [['red', 3], ['yellow', 6], ['mint', 8], ['chrome', 10]]) if (L >= lv) prof.items['bike:' + id] = 0; prof.shopV = 1; store.set('bike2.profile', prof); }
+
+const $ = (id) => document.getElementById(id);
+function toast(msg, ms = 3000) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+
+/* ---------------- 레벨 ---------------- */
+// 레벨 계산(levelOf)과 상점 규칙은 shop.js. 예전의 「레벨이 오르면 저지·자전거 색이 자동으로 풀림」은 없앰 → 모두 상점에서 경험치로 삼 (2026-11-28 무무 님 결정)
+
+/* ---------------- 3D ---------------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
+renderer.localClippingEnabled = true; /* 1인칭에서 목·머리를 잘라 내는 데 씀 (avatar.fpClipUpdate) */
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 0.82; // AgX: 밝은 하늘·햇빛에서 색이 덜 바래는 톤 매핑
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+/** 그래픽 품질: 높음 = 그림자 + 선명한 화면, 보통 = 그림자 끔 + 화면 해상도 낮춤 (태블릿이 버벅일 때) */
+function applyQuality() {
+  const hi = cfg.quality !== 'low';
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, hi ? 1.5 : 1));
+  renderer.shadowMap.enabled = hi;
+  if (world?.grass) { world.grass.cap = hi ? 7000 : 1800; world.grass.update(rider.root.position, true); }
+  if (hi && !post) post = makePost(renderer, scene, camera);
+  if (!hi && post) { post.dispose(); post = null; }
+  scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+  rider.blob.visible = !hi;
+  resize?.();
+}
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+let post = null; // 화면 후처리 (품질 「높음」일 때만)
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); post?.setSize(w, h); }
+/* 화면 맞춤: 기준 1280×800으로 설계하고, 실제 화면의 빠듯한 쪽에 맞춰 통째로 확대·축소 */
+const BASE_W = 1280, BASE_H = 800;
+function fitUI() {
+  const w = innerWidth, h = innerHeight, s = Math.min(w / BASE_W, h / BASE_H);
+  document.querySelectorAll('.fit').forEach((el) => { el.style.width = w / s + 'px'; el.style.height = h / s + 'px'; el.style.transform = `scale(${s})`; });
+}
+addEventListener('resize', () => { resize(); fitUI(); }); resize(); fitUI();
+addEventListener('orientationchange', () => setTimeout(() => { resize(); fitUI(); }, 300));
+
+const rider = new Rider(); scene.add(rider.root);
+const plaza = buildPlaza(scene); // 전용 출발 장소 (첫 화면·캐릭터 만들기의 배경). 메뉴에서는 코스 세계를 숨기고 이곳을 보여 줌
+// 아바타(VRoid CC0 모델) — 2026-11-28 무무 님이 올리기로 정해 기본으로 켬(DEF.avatar = 'm1'). 캐릭터 만들기 화면(2단계)이 생기면 그 선택을 따름
+// 모습은 cfg.look (캐릭터 만들기에서 고름, 없으면 DEFAULT_LOOK). 모델은 한 번 불러오면 담아 두고 다시 씀(성별을 바꿔도 다시 받지 않음)
+const avCache = {}, lookOf = () => ({ ...DEFAULT_LOOK, ...(cfg.look || {}) });
+function applyAvatar(look = lookOf()) {
+  const id = look.model || cfg.avatar; if (!id) { rider.setAvatar(null); return; }
+  const put = (a) => { a.applyLook({ ...look, ...faceOf(look) }); if (rider.avatar !== a) rider.setAvatar(a); rider.setHeight(look.shape?.height ?? 1); rider.updateLegs(); };
+  if (avCache[id]) return put(avCache[id]);
+  if (avDraft) toast('캐릭터 불러오는 중…', 2500);
+  avLoad(id).then((a) => { if ((avDraft || lookOf()).model === id) put(a); }).catch((e) => console.warn('[avatar]', e));
+}
+const avLoad = (id) => (avCache['_' + id] ||= loadAvatar(`avatar/${id}.glb`).then((a) => (avCache[id] = a)));
+applyAvatar();
+rider.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+rider.blob = rider.root.children[rider.root.children.length - 1]; rider.blob.castShadow = false;
+let world = null, course = null;
+function applyLook() {
+  const j = JERSEYS.find((x) => x.id === cfg.jersey) || JERSEYS[0], b = BIKE_COLORS.find((x) => x.id === (shop ? shop.bike : cfg.bike)) || BIKE_COLORS[0]; // 상점에서 입어 보는 중이면 그 색
+  rider.setLook(j, b);
+}
+/* 날씨: 실제 날씨 연동(기본) 또는 늘 맑음. 가상 코스는 실제 장소가 없어 서울 날씨를 씀 */
+let WX = null, wxKind = 'clear', windV = new THREE.Vector2(), precip = null;
+async function getWeather(c) {
+  if (!cfg.realWeather || c.indoor) return null; // 실내 코스(벨로드롬)는 날씨 없음
+  if (window.__wx) return window.__wx; // 시험용: 날씨 흉내
+  const [lon, lat] = c.pts ? c.pts[0] : [126.978, 37.5665];
+  return fetchWeather(lat, lon);
+}
+function applyWeather() {
+  if (course.indoor) { wxKind = 'clear'; windV = new THREE.Vector2(); WIND.value = 0; if (precip) { scene.remove(precip.obj); precip.dispose(); precip = null; } return; } // 실내: 날씨·바람 끔
+  wxKind = classify(WX); windV = cfg.realWeather ? windVec(WX) : new THREE.Vector2(); WIND.value = Math.min(1, windV.length() / 12);
+  world.setWeather(wxKind);
+  if (precip) { scene.remove(precip.obj); precip.dispose(); precip = null; }
+  if (wxKind === 'rain' || wxKind === 'snow') { precip = makePrecip(wxKind, (WX?.precip || 0.5) / 4); scene.add(precip.obj); }
+}
+const wxSkyName = (c, kind) => (kind === 'clear' ? skyFor(c) : kind === 'cloudy' ? 'cloudy' : 'overcast');
+function wxText() {
+  if (course?.indoor) return '🏟️ 실내 · 날씨·바람 없음';
+  if (!cfg.realWeather) return '☀️ 맑음 (실제 날씨 꺼짐)';
+  if (!WX) return '☀️ 맑음 (날씨를 못 받아옴)';
+  const [ic, ko] = KIND_KO[wxKind]; return `${ic} ${ko} ${Math.round(WX.temp)}°C · 바람 ${WX.wind.toFixed(1)} m/s`;
+}
+
+async function loadCourse(i) {
+  const c0 = COURSES[i]; WX = await getWeather(c0);
+  if (!cfg.dirs) cfg.dirs = {};
+  const c = withDir(c0, cfg.dirs[c0.id]), [sky, terr] = c0.indoor ? [null, null] : await Promise.all([loadSky(wxSkyName(c, classify(WX)), renderer), loadTerrain(c.id, cfg.quality !== 'low', renderer, !!c.sea || ['coast', 'jeju', 'lake'].includes(c.theme))]);
+  if (world) world.dispose();
+  course = c; cfg.course = i; cfg.courseId = course.id; saveCfg();
+  const hires = terr ? await loadHiresIndex(c) : null; if (hires) hires.size = cfg.quality !== 'low' ? 2048 : 1024;
+  const osmB = terr && c.real && c.country === 'KR' ? await loadOsmBuildings(c.id) : null; // 인터넷 없이도 나오는 실제 건물 (앱에 들어 있음)
+  world = course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, hires, osmB);
+  minimap.setCourse(world.path, terr);
+  const setCredit = () => { $('credit').textContent = (hires ? HIRES_CREDIT + ' · ' : '') + (world.realB?.state === 'ok' ? BLDG_CREDIT + ' · ' : '') + (terr ? SAT_CREDIT + ' · ' : '') + (c.real ? '도로: © OpenStreetMap 기여자 (ODbL) · ' : '') + (cfg.realWeather && WX ? '날씨: MET Norway (CC BY 4.0)' : ''); }; // 출처 표시 (라이선스 조건)
+  setCredit(); if (world.realB) world.realB.onReady = setCredit; // 실제 건물은 늦게 도착하므로 그때 출처를 덧붙임
+  applyWeather();
+  applyQuality();
+}
+
+/* ---------------- 상태 ---------------- */
+const P = { pos: new THREE.Vector3(), ahead: new THREE.Vector3(), cam: new THREE.Vector3(), look: new THREE.Vector3() };
+let mode = 'menu';
+// 메뉴 안의 두 화면 (2026-11-28 무무 님 결정): 'home' = 홈(쉼터 광장, 캐릭터 설정·꾸미기 등이 주인공) / 'course' = 코스 고르기(코스 설명 + 코스 카드, 배경은 고른 코스)
+let page = 'home';
+function setPage(p) { page = p; document.body.dataset.page = p; menuBoxAt = -1e9; if (mode === 'menu') renderMenu(); }
+const ride = {};
+function resetRide() {
+  Object.assign(ride, { paused: false, d: 0, v: 0, moving: 0, summitDone: 0, climbStart: 0, kj: 0, climb: 0, lastY: null, xp: 0, laps: 0, lapStart: 0, startAt: Date.now(),
+    cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test });
+}
+resetRide();
+let cadence = 0, power = 0, grade = 0, tPrev = performance.now(), simT = 0;
+
+// 노브(저항 단계)는 없앰 (2026-11-28 무무 님 결정: 「노브 강도 조절은 추상적이어서 빼기로」) → 화면 속 힘은 회전수에만 비례, 속도는 그 힘 + 코스 경사로 정해짐
+//  1.8 W/rpm = 예전 가운데 단계(5단계)와 같은 값(Claude 판단). 85 rpm이면 153 W — 평지 약 30 km/h, 10% 오르막 약 7 km/h (체중 70 kg 기준 계산)
+const W_PER_RPM = 1.8, powerFrom = (cad) => (cad <= 0 ? 0 : cad * W_PER_RPM);
+
+/** 힘(W)과 경사로 가상 속도 계산 */
+function physics(dt) {
+  // 바람: 달리는 방향 기준 맞바람(+)/뒷바람(-). 지상 10 m 풍속이라 라이더 높이(약 1 m)에선 0.7배
+  const P0 = world.path.at(ride.d), P1 = world.path.at(ride.d + 3), hx = P1.x - P0.x, hz = P1.z - P0.z, hl = Math.hypot(hx, hz) || 1;
+  ride.head = -(windV.x * hx + windV.y * hz) / hl * 0.7;
+  ride.v = stepSpeed(ride.v, power, grade, cfg.weight + 9, ride.head, dt);
+}
+
+/* 시험 모드: 센서 없이 페달 흉내 */
+function testCadence(dt) {
+  simT += dt;
+  const mode = cfg.testMode === 'climb' ? 'steady' : cfg.testMode; // 'climb'(노브 자동 맞춤)은 노브와 함께 없앰 — 예전 설정이 남아 있으면 「꾸준히」로
+  if (mode === 'manual') return Number($('simRange').value);
+  if (mode === 'steady') return 85 + Math.sin(simT * 0.7) * 4;
+  if (mode === 'interval') return (simT % 60) < 30 ? 100 + Math.sin(simT * 2) * 3 : 65 + Math.sin(simT * 2) * 3;
+  return 0;
+}
+
+/** 이번 라이딩에서 얻은 경험치 = 칼로리 ÷ 10 + 덤(첫 완주). ride.xp 에는 덤만 들어 있음 */
+const rideXp = () => xpFromKcal(ride.kj) + ride.xp;
+function step(dt) {
+  const now = performance.now();
+  cadence = cfg.test ? testCadence(dt) : sensorCadence(now, cfg.ratio);
+  power = powerFrom(cadence);
+  grade = world.path.grade(ride.d);
+  physics(dt);
+  // 반환점 유턴(2026-11-26 무무 님 요청): 왕복 코스는 반환점까지 남은 거리에 맞춰 미리 브레이크 → 유턴은 시속 10 km 남짓
+  { const cap = turnCap(); if (ride.v > cap) ride.v = Math.max(cap, ride.v - TURN.brake * 2.5 * dt); } // 순환 코스 속 되돌아 나오는 곳(분원리)도 같음
+  const dd = ride.v * dt; ride.d += dd;
+  const y = world.path.at(ride.d, P.pos).y;
+  if (ride.lastY !== null && y > ride.lastY) { ride.climb += y - ride.lastY; }
+  ride.lastY = y;
+  if (ride.v > 0.3) {
+    ride.moving += dt; ride.cadSum += cadence * dt; ride.spdMax = Math.max(ride.spdMax, ride.v);
+    if (hrLive()) { ride.hrSum += HR.value * dt; ride.hrN += dt; ride.hrMax = Math.max(ride.hrMax, HR.value); }
+    // 소모 칼로리: 심박이 있으면 심박으로, 없으면 회전수 힘으로 추정 (ride.kj 는 이름만 kJ — 값은 kcal). 추정이 한 번이라도 섞이면 「추정」 표시
+    const kr = kcalRate(hrLive() ? HR.value : null, power, ride.body); ride.kj += (kr.perMin * dt) / 60; if (kr.est) ride.kcalEst = true;
+  }
+  // 왕복 코스: 정상 도착
+  const P0 = world.path;
+  if (P0.outback) {
+    const lapNo = Math.floor(ride.d / P0.length), u = ride.d - lapNo * P0.length;
+    if (u >= P0.fwd && ride.summitDone <= lapNo) {
+      ride.summitDone = lapNo + 1; const t = ride.moving - ride.climbStart;
+      const hill = courseStats(course).climb > 100; let msg = `${hill ? '⛰' : '🏁'} ${course.summit} 도착! ${hill ? '오르막' : '편도'} 기록 ${fmtTime(t)}`; const best = prof.best[course.id];
+      if (!best || t < best) { prof.best[course.id] = Math.round(t); if (best) msg += ' · 최고 기록 갱신!'; }
+      toast(msg + (hill ? ' · 이제 내려가요' : ' · 이제 돌아가요'), 6000); saveProf();
+    }
+  }
+  // 한 바퀴 완주
+  const lap = Math.floor(ride.d / world.path.length);
+  if (lap > ride.laps) {
+    ride.laps = lap; const lapTime = ride.moving - ride.lapStart; ride.lapStart = ride.moving;
+    ride.climbStart = ride.moving;
+    // 경험치는 칼로리로만 쌓임(2026-11-28 무무 님 결정) → 바퀴·정상 도착 보너스는 없앰. 덤은 「그 코스 첫 완주 +30」 하나뿐
+    let bonus = 0, msg = P0.outback ? `왕복 ${lap}회 완주! ${fmtTime(lapTime)}` : `${lap}바퀴 완주! 기록 ${fmtTime(lapTime)}`;
+    const rk = course.recId || course.id; // 순환 코스는 방향마다 기록 따로
+    if (!prof.done[rk]) { bonus += FIRST_FINISH_XP; prof.done[rk] = true; msg += ' · 첫 완주 보너스'; }
+    if (!P0.outback) { const best = prof.best[rk]; if (!best || lapTime < best) { prof.best[rk] = Math.round(lapTime); if (best) msg += ' · 최고 기록 갱신!'; } }
+    ride.xp += bonus; toast(msg + (bonus ? ` · +${bonus} 경험치` : ''), 5000); saveProf();
+  }
+  // 레벨업 확인
+  const before = levelOf(prof.xp + (ride.xpShown || 0)).level;
+  ride.xpShown = rideXp();
+  const after = levelOf(prof.xp + ride.xpShown).level;
+  if (after > before) {
+    levelPop(after);
+  }
+}
+
+/* ---------------- 카메라 ---------------- */
+const LANE_OFFSET = 1.6; // 길 가운데에서 오른쪽으로 1.6 m (길 폭 8 m의 오른쪽 차선 가운데쯤)
+// 반환점 유턴 모양: 반지름 r(m) 반원을 그리며 돌고, 앞뒤 pre(m) 동안 차선 가장자리 쪽으로 벌렸다가 돌아옴
+const TURN = { r: 2.6, pre: 14, vt: 2.8, brake: 1.3 }; TURN.ta = Math.PI * TURN.r / 2;
+const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+/** 되돌아 나오는 지점들(길 위 거리): 왕복 코스는 정상, 순환 코스는 path.turns(분원리처럼 막다른 끝) */
+const turnList = () => (world.path.outback ? [world.path.fwd] : world.path.turns || []);
+/** 가장 가까운 되돌아 나오는 지점 T와 거기서 떨어진 거리 u (지나기 전 음수) */
+function nearTurn(d) {
+  const path = world.path, w = path.wrap(d); let best = null;
+  for (const T of turnList()) { let u = w - T; if (!path.outback) { if (u > path.length / 2) u -= path.length; if (u < -path.length / 2) u += path.length; } if (!best || Math.abs(u) < Math.abs(best.u)) best = { T, u }; }
+  return best;
+}
+/** 앞에 되돌아 나오는 곳이 있으면 미리 줄여야 할 최고 속도 */
+function turnCap() { const t = nearTurn(ride.d); if (!t || t.u > TURN.ta) return Infinity; return Math.sqrt(TURN.vt * TURN.vt + 2 * TURN.brake * Math.max(0, -t.u - TURN.ta)); }
+/** 반환점 근처면 진행 거리 d의 [T 기준 위치(≤0), 들어오는 방향 기준 옆 거리(오른쪽 +), T] — 아니면 null */
+function turnShape(d) {
+  const t = nearTurn(d); if (!t) return null;
+  const u = t.u, { r, pre, ta } = TURN, o = LANE_OFFSET; if (Math.abs(u) > pre + ta) return null;
+  if (u < -ta) { const k = smooth01((u + pre + ta) / pre); return [u + (ta - r) * k, o + (r - o) * k, t.T]; }
+  if (u > ta) { const k = smooth01((pre + ta - u) / pre); return [-u + (ta - r) * k, -(o + (r - o) * k), t.T]; }
+  const th = ((u + ta) / (2 * ta)) * Math.PI; return [-r + r * Math.sin(th), r * Math.cos(th), t.T];
+}
+const _ta = new THREE.Vector3(), _tb = new THREE.Vector3();
+function turnPoint(d, out) {
+  const sh = turnShape(d); if (!sh) return null; const path = world.path, T = sh[2], a = T + sh[0];
+  const a0 = Math.min(a, T - 3); path.at(a0, _ta); path.at(a0 + 3, _tb); // 들어오는 방향 기준 옆 방향
+  const dx = _tb.x - _ta.x, dz = _tb.z - _ta.z, l = Math.hypot(dx, dz) || 1;
+  path.at(Math.min(a, T), out); const lat = sh[1] * laneSign(roadRules(course));
+  out.x += (-dz / l) * lat; out.z += (dx / l) * lat; return out;
+}
+function placeRider() {
+  const path = world.path;
+  { const p0 = turnPoint(ride.d, new THREE.Vector3()), p1 = p0 && turnPoint(ride.d + 0.4, new THREE.Vector3());
+    if (p0 && p1) { // 유턴 중: 실제로 그리는 길을 따라 몸 방향·기울기를 정함
+      const dx = p1.x - p0.x, dz = p1.z - p0.z, fl = Math.hypot(dx, dz) || 1, yaw = Math.atan2(dx, dz);
+      // 도는 쪽으로 몸 기울이기: 우측통행은 왼쪽으로 돎(오른쪽 차선 → 반대편 오른쪽 차선). 앞이 +z일 때 rotation.z 음수 = 왼쪽
+      const nt = nearTurn(ride.d), inArc = nt && Math.abs(nt.u) < TURN.ta;
+      const lean = inArc ? -Math.atan(Math.max(1.2, ride.v) ** 2 / (9.8 * TURN.r)) * laneSign(roadRules(course)) : 0;
+      P.pos.copy(p0); rider.root.position.copy(p0); rider.root.position.y += 0.12;
+      rider.root.rotation.set(0, yaw, 0, 'YXZ'); rider.root.rotation.z = THREE.MathUtils.lerp(rider.root.rotation.z || 0, lean * 0.8, 0.35);
+      rider.body.rotation.x = -Math.atan2(p1.y - p0.y, fl);
+      P.head = new THREE.Vector3(dx / fl, 0, dz / fl); P.inTurn = true;
+      return new THREE.Vector3(-dz / fl, 0, dx / fl);
+    } }
+  P.inTurn = false;
+  path.at(ride.d, P.pos); path.at(ride.d + 3, P.ahead);
+  const dir = P.ahead.clone().sub(P.pos); const flat = Math.hypot(dir.x, dir.z) || 1;
+  // 통행 방향은 나라별 도로 규칙(roads.js). 진행 방향의 오른쪽 = 진행 방향 × 위쪽 = (-dz, 0, dx)
+  // ※ 예전엔 이 벡터에 -1.6을 곱해 왼쪽 차선을 달렸음 (2026-11-26 무무 님 지적). 아래 laneCheck 가 매 코스마다 확인
+  const side = new THREE.Vector3(-dir.z / flat, 0, dir.x / flat);
+  rider.root.position.copy(P.pos).addScaledVector(side, (course.lane ?? LANE_OFFSET) * laneSign(roadRules(course))); rider.root.position.y += 0.12; // 좌측통행 나라면 왼쪽 차선 (벨로드롬은 lane 0: 경기선 위)
+  // 벨로드롬: 코너에서만 안쪽으로 기울임 (inside +1 = 진행 방향 오른쪽이 안쪽, rotation.z 양수 = 오른쪽)
+  // ※ 2026-11-27 무무 님 지적: 예전엔 바닥 경사(직선도 약 12°)를 그대로 따라 직선에서도 넘어질 듯 기울었음.
+  //   지금은 「얼마나 꺾이는가(곡률)」로 코너 정도(0~1)를 구해 경사에 곱함 → 직선 0°, 코너 = 바닥 경사. tools/bike/velodrome.test.mjs 가 확인
+  rider.root.rotation.set(0, Math.atan2(dir.x, dir.z), world.bankAt ? world.inside * veloLean(path, ride.d, world) : 0, 'YXZ');
+  rider.body.rotation.x = -Math.atan2(dir.y, flat);
+  return side;
+}
+// 1인칭 시선 방향: 몸 앞쪽(+z)을 보도록 뒤로 돌리고 28° 숙임 (손이 아래 수치 칸에 가리지 않게)
+const FP_LOOK = new THREE.Quaternion().setFromEuler(new THREE.Euler(-THREE.MathUtils.degToRad(28), Math.PI, 0, 'YXZ'));
+function updateCamera(dt, menu) {
+  const fp = !menu && cfg.view === 'fp'; rider.setFP(fp); rider.avatar?.fpClipUpdate();
+  if (fp) { // 바이커 시선: 헬멧 카메라 위치에서 달리는 쪽을 보고, 고개를 살짝 숙여 손·핸들이 화면 아래에 보이게
+    rider.body.updateWorldMatrix(true, false);
+    const e = (rider.avatar ? rider.avatar.eye() : rider.eye).clone(); e.y += Math.sin(rider.crank * 2) * 0.006; // 페달 밟을 때 살짝 흔들림
+    camera.position.copy(rider.body.localToWorld(e));
+    const q = new THREE.Quaternion(); rider.body.getWorldQuaternion(q);
+    camera.quaternion.copy(q).multiply(rider.avatar ? rider.avatar.fpLook() : FP_LOOK);
+    if (camera.fov !== 105) { camera.fov = 105; camera.updateProjectionMatrix(); } /* 2026-12-01 무무 님 「시야가 너무 낮고 좁아」 — 84→96°, 숙임 34→23°: 앞이 넓게 보이면서 손·핸들은 아래 숫자 칸 위에 남게 */
+    P.cam.copy(camera.position); return;
+  }
+  if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
+  const sc = window.__shotCam; // 시험용: 라이더를 정해진 각도에서 가까이 찍기
+  if (sc) { if (sc.cr !== null) { rider.crank = sc.cr; rider.updateLegs(); } const a = THREE.MathUtils.degToRad(sc.ang) + rider.root.rotation.y, rp = rider.root.position;
+    const at = new THREE.Vector3(...(sc.at || [0, 0.75, 0])).applyAxisAngle(new THREE.Vector3(0, 1, 0), rider.root.rotation.y).add(rp); // at: 자전거 기준 바라볼 점
+    camera.position.set(at.x + Math.sin(a) * sc.dist, rp.y + sc.hgt, at.z + Math.cos(a) * sc.dist); camera.lookAt(at); return; }
+  setAvatarView(menu ? (avCam ? 'av' : page === 'home' ? 'menu' : 'course') : null);
+  if (menu && avCam) { // 캐릭터 만들기: 캐릭터를 가까이, 오른쪽 선택 창을 피해 화면 왼쪽에 보이게 천천히 돎
+    const a = rider.root.rotation.y + 1.3 + avYaw, rp = rider.avatar ? rider.avatar.box.getWorldPosition(new THREE.Vector3()) : rider.root.position; // 자전거 옆에 선 캐릭터를 가운데로
+    avZ += ((avZoom ? 1 : 0) - avZ) * Math.min(1, dt * 4); // 전신 ↔ 얼굴 가까이 부드럽게
+    const hy = rider.avatar ? rider.avatar.B.J_Bip_C_Head.getWorldPosition(new THREE.Vector3()).y - rp.y + 0.07 : 1.55, L = THREE.MathUtils.lerp, a2 = a - 0.25 * avZ;
+    camera.position.set(rp.x + Math.sin(a2) * L(2.5, 0.75, avZ), rp.y + L(1.3, hy + 0.03, avZ), rp.z + Math.cos(a2) * L(2.5, 0.75, avZ)); camera.lookAt(rp.x, rp.y + L(0.98, hy, avZ), rp.z);
+    return; // 카메라는 키와 상관없이 고정 — 키 막대를 움직이면 크기 차이가 그대로 보이게 (2026-11-28: 키에 맞춰 움직였더니 차이가 안 보였음)
+  }
+  if (menu && page === 'course') { // 코스 고르기: 고른 코스의 출발점 둘레를 천천히 돎
+    const t = performance.now() / 1000 * 0.15, r = 9;
+    P.cam.set(rider.root.position.x + Math.sin(t) * r, rider.root.position.y + 3.2, rider.root.position.z + Math.cos(t) * r);
+    camera.position.copy(P.cam); camera.lookAt(rider.root.position.x, rider.root.position.y + 1, rider.root.position.z);
+    return;
+  }
+  if (menu) {
+    const t = performance.now() / 1000, a = Math.sin(t * 0.18) * 0.2 - 0.12; // 광장 앞에서 천천히 좌우로 흔들리며 봄
+    const r = THREE.MathUtils.clamp(1.75 / (1.155 * 0.86 * menuFree().fh), 3.2, 9); // 거리: 캐릭터(발끝~바가지 꼭대기 약 1.75 m)가 빈자리 높이의 86%를 채우게 (시야 60° → 거리 1 m에 세로 1.155 m가 보임)
+    const c = rider.avatar ? rider.avatar.box.getWorldPosition(P.look) : P.look.copy(rider.root.position);
+    P.cam.set(c.x + Math.sin(a) * r, c.y + 0.95 + r * 0.125, c.z + Math.cos(a) * r);
+    camera.position.copy(P.cam); camera.lookAt(c.x - 0.3, c.y + 0.95, c.z);
+    return;
+  }
+  const rp = rider.root.position;
+  if (P.inTurn) { // 유턴 중: 길 기준점이 반환점에서 뒤집히므로 라이더가 향한 쪽 뒤에서 천천히 따라 돎
+    const h = P.head, want = new THREE.Vector3(rp.x - h.x * 7.5, rp.y + 3.0, rp.z - h.z * 7.5), k = Math.min(1, dt * 2.2);
+    P.cam.lerp(want, k); P.look.lerp(new THREE.Vector3(rp.x + h.x * 14, rp.y + 1.2, rp.z + h.z * 14), k);
+    camera.position.copy(P.cam); camera.lookAt(P.look); return;
+  }
+  const back = world.path.at(ride.d - 7.5), ahead = world.path.at(ride.d + 14);
+  const want = back.clone(); want.y += 3.0;
+  want.x += rp.x - P.pos.x; want.z += rp.z - P.pos.z;
+  const k = P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 4); // 순간 이동(출발·코스 바꿈)이면 바로 따라붙음
+  P.cam.lerp(want, P.cam.lengthSq() === 0 ? 1 : k);
+  P.look.lerp(new THREE.Vector3(ahead.x + rp.x - P.pos.x, ahead.y + 1.2, ahead.z + rp.z - P.pos.z), P.look.lengthSq() === 0 ? 1 : k);
+  camera.position.copy(P.cam); camera.lookAt(P.look);
+}
+
+/* ---------------- 화면 표시 ---------------- */
+const fmtTime = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+let lastHud = 0;
+function hud() {
+  const now = performance.now(); if (now - lastHud < 180) return; lastHud = now;
+  const kmh = ride.v * 3.6;
+  const hd = ride.head || 0; $('vWx').textContent = wxText() + (Math.abs(hd) >= 0.5 ? (hd > 0 ? ' 맞바람' : ' 뒷바람') : '');
+  $('vTime').textContent = fmtTime(ride.moving);
+  $('vSpeed').textContent = kmh.toFixed(1);
+  $('vCad').textContent = Math.round(cadence);
+  $('vPow').textContent = Math.round(power);
+  $('vCal').textContent = Math.round(ride.kj); $('vCalU').textContent = ride.kcalEst ? 'kcal (추정)' : 'kcal';
+  $('vHr').textContent = hrLive() ? HR.value : '--';
+  const g = $('vGrade'); g.textContent = (grade >= 0 ? '+' : '') + grade.toFixed(1) + '%';
+  g.className = grade > 4 ? 'hard' : grade > 1.5 ? 'mid' : grade < -1.5 ? 'down' : '';
+  const lapD = ride.d % world.path.length;
+  $('vDist').textContent = (ride.d / 1000).toFixed(2);
+  const Pw = world.path;
+  $('vLap').textContent = Pw.outback
+    ? (lapD < Pw.fwd ? `오르막 · ${(lapD / 1000).toFixed(1)} / ${(Pw.fwd / 1000).toFixed(1)} km` : `내리막 · 출발점까지 ${((Pw.length - lapD) / 1000).toFixed(1)} km`)
+    : `${ride.laps + 1}바퀴째 · ${(lapD / 1000).toFixed(1)} / ${(Pw.length / 1000).toFixed(1)} km`;
+  $('vClimb').textContent = Math.round(ride.climb) + ' m';
+  drawProfile($('profile'), course, lapD / world.path.length);
+  // 레벨 막대
+  const lv = levelOf(prof.xp + rideXp());
+  $('hLevel').textContent = 'Lv ' + lv.level; $('hXpBar').style.width = (lv.into / lv.need) * 100 + '%';
+  $('hXp').textContent = `+${rideXp()} 경험치`;
+}
+
+function levelPop(L) {
+  $('lvNum').textContent = L;
+  $('lvUnlock').innerHTML = L === PET_LEVEL ? '🎁 <b>상점</b>에서 동물 친구 한 마리를 선물로 받으세요!' : '번 경험치는 <b>상점</b>에서 쓸 수 있어요';
+  const el = $('levelUp'); el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 4200);
+}
+
+/* ---------------- 메뉴 ---------------- */
+function renderMenu() {
+  const lv = levelOf(prof.xp);
+  $('mLevel').textContent = lv.level; $('mXpBar').style.width = (lv.into / lv.need) * 100 + '%';
+  $('mXp').textContent = `${Math.floor(lv.into)} / ${lv.need} 경험치`;
+  $('mNext').textContent = `쓸 수 있는 경험치 ${walletOf(prof.xp, prof.items)}` + (giftOpen(prof.xp, prof.petGift) ? ' · 🎁 상점에 선물이 있어요' : ''); // 상점에서 쓰는 몫 (레벨은 번 경험치 합계라 사도 내려가지 않음)
+  const tabs = ['가상', ...REGIONS, '해외'].filter((t) => COURSES.some((c) => c.tab === t)); // 코스가 있는 탭만 보임(숨긴 해외·코스 없는 권역은 안 보임)
+  if (!tabs.includes(cfg.tab)) cfg.tab = course.tab;
+  $('tabs').innerHTML = tabs.map((t) => `<button class="${t === cfg.tab ? 'sel' : ''}" data-tab="${t}">${{ 가상: '🎮 가상 코스', 해외: '🌍 해외', 수도권: '🏙️ 수도권', 강원: '⛰️ 강원', 충청: '🌾 충청', 전라: '🍃 전라', 경상: '🏯 경상', 제주: '🍊 제주' }[t] || t}</button>`).join('');
+  const box = $('courses'); box.innerHTML = '';
+  COURSES.forEach((c, i) => {
+    if (c.tab !== cfg.tab) return;
+    const rev = c.kind === 'loop' && (cfg.dirs || {})[c.id] === 'rev', rk = c.id + (rev ? '@rev' : ''), cd = withDir(c, rev ? 'rev' : 'fwd');
+    const st = courseStats(cd), best = prof.best[rk];
+    const one = c.kind === 'outback' && c.real, dl = c.oneway ? '실내 · 한 방향' : c.kind === 'loop' ? dirLabels(c)[rev ? 1 : 0][0] : '';
+    const el = document.createElement('div'); el.className = 'course' + (i === cfg.course ? ' sel' : '');
+    el.innerHTML = `<div class="cname">${c.flag || ''} ${c.name}</div><div class="csub">${c.sub}</div><canvas width="300" height="64"></canvas>
+      <div class="cstat"><span>${one ? '편도 ' + (c.len / 1000).toFixed(1) : (c.length / 1000).toFixed(1)} km</span><span>오르막 ${st.climb} m</span><span>최대 ${st.maxGrade.toFixed(0)}%</span></div>
+      <div class="ctag">${c.real ? (one ? '왕복' : '순환 · ' + dl) + ' · 실제 지도' + (c.note ? ' · ' + c.note : '') : '가상 코스 · ' + dl}</div>
+      <div class="cbest">${best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
+    drawProfile(el.querySelector('canvas'), cd);
+    el.onclick = () => { if (c.kind === 'loop' && !c.oneway) { openDir(c, i, el); return; } if (cfg.course !== i) { el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); }, 30); } };
+    box.appendChild(el);
+  });
+  $('btnTest').classList.toggle('on', cfg.test);
+  renderCourseInfo();
+}
+/** 코스 고르기 화면의 왼쪽 설명 창: 지금 고른 코스의 이름·한 줄 소개·고도 그림·수치·방향·날씨·내 기록 (있는 자료만 보여 줌 — 새 소개 글·난이도 등급은 정해진 기준이 없어 넣지 않음) */
+function renderCourseInfo() {
+  const c = COURSES[cfg.course]; if (!c) return;
+  const rev = c.kind === 'loop' && (cfg.dirs || {})[c.id] === 'rev', rk = c.id + (rev ? '@rev' : ''), cd = withDir(c, rev ? 'rev' : 'fwd'), st = courseStats(cd), best = prof.best[rk];
+  const one = c.kind === 'outback' && c.real, shape = c.oneway ? '실내 트랙 (한 방향)' : c.kind === 'loop' ? '순환' : one ? '왕복' : '한 바퀴';
+  const rows = [['거리', (one ? '편도 ' + (c.len / 1000).toFixed(1) : (c.length / 1000).toFixed(1)) + ' km'], ['오르막', st.climb + ' m'], ['최대 경사', st.maxGrade.toFixed(0) + '%'], ['길 모양', shape]];
+  if (c.kind === 'loop' && !c.oneway) rows.push(['도는 방향', dirLabels(c)[rev ? 1 : 0][0]]);
+  rows.push(['지도', c.real ? '실제 지도' : '가상 코스']); if (!c.indoor) rows.push(['날씨', wxText()]);
+  if (best) rows.push([one ? '내 최고 오르막' : '내 최고 기록', fmtTime(best)]);
+  $('ciBody').innerHTML = `<h2>${c.flag || ''} ${c.name}</h2><div class="cs">${c.sub}${c.note ? '<br>' + c.note : ''}</div><canvas width="560" height="168"></canvas>
+    <dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="cb">${best || prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
+  drawProfile($('ciBody').querySelector('canvas'), cd);
+}
+
+/* ---------------- 안드로이드 앱(Capacitor)으로 실행될 때 ---------------- */
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const NP = NATIVE ? window.Capacitor.Plugins : {};
+function setupNative() {
+  document.body.classList.add('native');
+  $('btnFull').style.display = 'none'; // 앱은 늘 전체화면·가로 고정(네이티브 설정)
+  // 구글 로그인: 껍데기 2번부터 네이티브 로그인(FirebaseAuthentication). 껍데기 1번은 안내만 (새 버전 받기 창이 따로 뜸)
+  if (!NP.FirebaseAuthentication) { $('btnLogin').onclick = () => toast('구글 로그인은 앱 새 버전에서 돼요. 기록은 이 태블릿에 저장돼요', 4500); $('acctTxt').textContent = '앱 새 버전에서 로그인할 수 있어요 — 기록은 이 기기에 저장돼요'; }
+  // 뒤로 버튼: 주행 중이면 일시정지, 창이 열려 있으면 닫기, 홈이면 종료 확인
+  appUpdate();
+  NP.App?.addListener('backButton', () => {
+    if (shop) { closeShop(); return; }
+    const open = [...document.querySelectorAll('.modal.show')];
+    if (open.length) { open.forEach((m) => m.classList.remove('show')); if (mode === 'ride' && open.some((m) => m.id === 'mPause')) pause(false); return; }
+    if (mode === 'ride') { pause(true); return; }
+    if (page === 'course') { setPage('home'); return; } // 코스 고르기에서 뒤로 = 홈으로
+    $('btnExit').click();
+  });
+}
+
+/** 앱 자동 업데이트 (2026-11-27 무무 님 결정 ①: 화면·코스는 자동, 앱 껍데기만 가끔 설치)
+ *  tongdol.kr/bike/app-update.json 의 web 값이 지금과 다르면 바뀐 파일만 받아 바꿈. shell 값이 더 크면 새 APK 설치 안내 */
+async function appUpdate() {
+  const UP = NP.CapacitorUpdater; if (!UP) return;
+  try { await UP.notifyAppReady(); } catch (e) { /* 무시 */ } // 이 호출이 없으면 새 내용이 고장 난 것으로 보고 이전으로 되돌림
+  try {
+    const remote = await (await fetch('https://tongdol.kr/bike/app-update.json', { cache: 'no-store' })).json();
+    const info = await NP.App.getInfo(), shell = +info.build || 1;
+    if (remote.shell > shell) { showShellUpdate(remote.apk); return; }
+    if (remote.minShell > shell) return;
+    const cur = (await UP.current()).bundle;
+    const mine = cur && cur.version !== 'builtin' ? cur.version : (await (await fetch('app-update.json', { cache: 'no-store' })).json()).web;
+    if (remote.web === mine) return;
+    const b = await UP.download({ url: remote.base, version: remote.web, manifest: remote.files });
+    if (mode === 'menu') { toast('새 업데이트를 적용해요', 2000); setTimeout(() => UP.set({ id: b.id }), 1500); }
+    else { await UP.next({ id: b.id }); toast('업데이트를 받아 두었어요. 다음에 켤 때 바뀌어요', 4000); }
+  } catch (e) { /* 인터넷이 없거나 서버 문제면 지금 내용 그대로 씀 */ }
+}
+function showShellUpdate(url) {
+  $('xInfo').innerHTML = '새 버전 앱이 나왔어요.<br><small>설치 파일을 받은 뒤 열어서 「업데이트」를 눌러 주세요. 기록은 그대로 남아요</small>';
+  $('xYes').textContent = '새 버전 받기'; $('xYes').style.display = '';
+  $('xYes').onclick = () => { window.open(url, '_system'); $('mExit').classList.remove('show'); };
+  $('mExit').querySelector('h2').textContent = '앱 업데이트'; $('mExit').classList.add('show');
+}
+
+/** 프로그램 종료 (2026-11-26 무무 님 요청). 웹앱은 브라우저가 창 닫기를 막을 수 있음 → 막히면 안내 */
+$('btnExit').onclick = () => { $('mExit').querySelector('h2').textContent = '무무 라이딩을 끝낼까요?'; $('xYes').textContent = '끝내기'; $('xYes').onclick = exitApp; $('xInfo').textContent = '기록과 설정은 저장돼 있어요'; $('xYes').style.display = ''; $('mExit').classList.add('show'); };
+$('xNo').onclick = () => $('mExit').classList.remove('show');
+const exitApp = async () => {
+  saveCfg(); saveProf(); await keepAwake(false);
+  if (NATIVE && NP.App) { await NP.App.exitApp(); return; } // 앱은 확실히 닫힘
+  try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (e) { /* 무시 */ }
+  window.close();
+  setTimeout(() => { // 아직 열려 있으면 브라우저가 막은 것
+    $('xYes').style.display = 'none';
+    $('xInfo').innerHTML = '브라우저가 창 닫기를 막았어요.<br>태블릿의 <b>홈(◯) 버튼</b>으로 나가 주세요.<br><small>홈 화면에 앱으로 설치해서 쓰면 이 버튼으로 바로 닫혀요</small>';
+  }, 500);
+};
+
+/** 순환 코스 방향 선택창 */
+function openDir(c, i, el) {
+  const L = dirLabels(c), cur = (cfg.dirs || {})[c.id] === 'rev' ? 1 : 0;
+  $('dTitle').textContent = `🔁 ${c.name} — 어느 방향으로 돌까요?`;
+  $('dSub').textContent = `한 바퀴 ${(c.length / 1000).toFixed(1)} km · 출발점은 같아요`;
+  ['dFwd', 'dRev'].forEach((id, k) => {
+    const b = $(id); b.innerHTML = `${L[k][0]}<small>${L[k][1]}</small>`; b.classList.toggle('sel', cfg.course === i && cur === k);
+    b.onclick = () => {
+      $('mDir').classList.remove('show'); const dir = k ? 'rev' : 'fwd';
+      if (cfg.course === i && cur === k) return;
+      cfg.dirs = cfg.dirs || {}; cfg.dirs[c.id] = dir; saveCfg();
+      el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(`${L[k][0]} · ${wxText()}`, 3000); }, 30);
+    };
+  });
+  $('dCancel').onclick = () => $('mDir').classList.remove('show');
+  $('mDir').classList.add('show');
+}
+
+/* ---------------- 캐릭터 만들기 (2026-11-28, 결정 사항: tools/bike/PLAN-profile.md) ----------------
+   첫 로그인 때 신체정보 다음에 한 번 뜨고, 「꾸미기」에서 다시 열 수 있음. 고르면 바로 캐릭터에 입혀 보여 주고, 저장해야 cfg.look·cfg.nick 에 남음 */
+let avZ = 0, avYaw = 0, avDraft = null, avZoom = false, avCam = false, avFirst = false, avViewOn = false;
+// 첫 화면에서 캐릭터가 설 빈자리 = 위 단추 줄 아래 ~ 코스 탭 위, 왼쪽 메뉴의 오른쪽. 화면 크기마다 다르므로 실제 배치를 읽어 맞춤 (0.4초마다 다시 읽음)
+//  ※ 2026-11-28: 처음엔 「오른쪽 10%·위 20%, 거리 6 m」로 고정 → 1280×800에서는 맞았지만 캐릭터가 작았고 다른 화면에서는 어긋날 수 있었음
+let menuBox = null, menuBoxAt = -1e9;
+function menuFree() { const now = performance.now(); if (menuBox && now - menuBoxAt < 400) return menuBox; menuBoxAt = now;
+  const w = innerWidth, h = innerHeight, R = (id) => $(id).getBoundingClientRect(), top = R('brand').bottom;
+  const [bot, left] = page === 'home' ? [R('homeBar').top, R('me').right] : [R('tabs').top, R('cinfo').right]; // 홈: 아래 단추 줄 위·프로필 오른쪽 / 코스: 코스 탭 위·설명 창 오른쪽
+  const ok = bot - top > h * 0.12 && w - left > w * 0.2; // 배치를 못 읽으면(메뉴가 숨겨진 때 등) 기본값
+  menuBox = ok ? { cx: (left + w) / 2, cy: (top + bot) / 2, fh: (bot - top) / h } : { cx: w * 0.6, cy: h * 0.4, fh: 0.5 }; return menuBox; }
+function setAvatarView(k) { // 화면 밀기: 'av' = 캐릭터 만들기(오른쪽 창을 피해 왼쪽으로), 'menu' = 홈·'course' = 코스 고르기(빈자리 한가운데로), null = 달리는 중
+  const w = innerWidth, h = innerHeight; let ox = 0, oy = 0;
+  if (k === 'av') ox = w * 0.17; else if (k === 'menu' || k === 'course') { const f = menuFree(); ox = w / 2 - f.cx; oy = h / 2 - f.cy; }
+  const key = k ? `${k},${w},${h},${Math.round(ox)},${Math.round(oy)}` : null; // 화면 크기가 바뀌어도 다시 맞춤
+  if (key === avViewOn) return; avViewOn = key;
+  if (k) camera.setViewOffset(w, h, ox, oy, w, h); else camera.clearViewOffset();
+}
+const hex6 = (c) => '#' + c.toString(16).padStart(6, '0');
+/** 고르는 줄 목록. pick = ◀ ▶ 로 넘김, color = 색판, slide = 막대. face: 고르면 얼굴을 가까이 보여 줌 */
+const AV_ROWS = [
+  ['pick', '성별', 'model', MODELS, false], ['slide', '키', 'height'], ['slide', '체격', 'fat'], ['color', '피부', 'skin', SKINS, true],
+  ['pick', '헤어', 'hairStyle', HAIRSTYLES, true], ['color', '머리 색', 'hair', HAIRS, true], ['pick', '눈 모양', 'eyeShape', EYESHAPES, true], ['color', '눈 색', 'eye', EYES, true],
+  ['pick', '코', 'nose', NOSES, true], ['pick', '입 모양', 'mouth', MOUTHS, true],
+]; // 옷 색은 고르지 않음 — 처음 한 번 무작위(randomClothes)
+const avCur = (key) => avDraft[key] || { model: 'm1', hairStyle: { m1: 'hair1', f1: 'hair3' }[avDraft.model], eyeShape: 'base', nose: 'base', mouth: 'base' }[key]; // 고른 적 없으면 기본값
+function renderAvatarUI() {
+  $('avRows').innerHTML = AV_ROWS.map(([type, label, key, list]) => {
+    if (type === 'pick') { const i = Math.max(0, list.findIndex((x) => x.id === avCur(key)));
+      return `<div class="mrow"><b>${label}</b><div class="pk" data-key="${key}"><button data-d="-1" aria-label="이전">◀</button><span>${list[i].name}<small>${i + 1}/${list.length}</small></span><button data-d="1" aria-label="다음">▶</button></div></div>`; }
+    if (type === 'color') return `<div class="mrow"><b>${label}</b><div class="sw" data-key="${key}">${list.map((it) => `<button data-c="${it.c}" title="${it.name}" class="${avDraft[key] === it.c ? 'sel' : ''}" style="background:${hex6(it.c)}"></button>`).join('')}</div></div>`;
+    const x = SHAPES.find((q) => q.k === key);
+    return `<div class="mrow"><b>${label}</b><div class="sd"><small>${x.left}</small><input type="range" data-s="${key}" min="${x.lo}" max="${x.hi}" step="0.01" value="${avDraft.shape?.[key] ?? 1}"><small>${x.right}</small></div></div>`;
+  }).join('');
+}
+function openAvatar(first) {
+  avZoom = false; avYaw = 0; $('avHint').style.display = ''; avFirst = !!first; avDraft = { ...lookOf() }; avDraft.shape = { ...DEFAULT_LOOK.shape, ...(avDraft.shape || {}) }; for (const m of MODELS) avLoad(m.id).catch(() => {}); // 다른 성별 모델도 미리 불러 둠 → 누르면 바로 바뀜 $('avNick').value = cfg.nick || '';
+  $('avCancel').textContent = first ? '기본 모습으로 시작' : '취소'; $('avTitle').textContent = first ? '내 캐릭터 만들기' : '캐릭터 바꾸기';
+  renderAvatarUI(); avCam = true; $('mAvatar').classList.add('show'); document.body.classList.add('av'); // 메뉴를 숨겨 캐릭터가 가리지 않게 (data-screen 을 바꾸면 달리기 화면이 보임)
+}
+function closeAvatar(save) {
+  if (save) { cfg.look = JSON.parse(JSON.stringify(avDraft)); cfg.nick = $('avNick').value.trim().slice(0, 12); } // JSON: 계정 저장소는 빈 값(undefined)을 못 받음
+  if (save || avFirst) cfg.avatarDone = true;
+  saveCfg(); avDraft = null; avCam = false; $('mAvatar').classList.remove('show'); document.body.classList.remove('av'); applyAvatar(); showName();
+  toast(save ? '캐릭터를 저장했어요. 「캐릭터 설정」에서 다시 바꿀 수 있어요' : avFirst ? '기본 모습으로 시작해요. 「캐릭터 설정」에서 언제든 바꿀 수 있어요' : '바꾸지 않았어요', 3500);
+}
+$('avRows').addEventListener('click', (e) => {
+  const b = e.target.closest('button'), box = b?.parentElement, key = box?.dataset.key; if (!b || !key || !avDraft) return;
+  const row = AV_ROWS.find((r) => r[2] === key);
+  if (b.dataset.d) { const list = row[3], i = list.findIndex((x) => x.id === avCur(key)); avDraft[key] = list[(i + +b.dataset.d + list.length) % list.length].id; } // ◀ ▶ : 끝에서 처음으로 돌아감
+  else if (b.dataset.c) avDraft[key] = +b.dataset.c; else return;
+  avZoom = !!row[4]; // 얼굴 쪽을 고르면 얼굴을 가까이, 몸·옷을 고르면 전신
+  renderAvatarUI(); applyAvatar(avDraft);
+});
+$('avRows').addEventListener('input', (e) => { const k = e.target.dataset.s; if (!k || !avDraft) return; avZoom = false; avDraft.shape = { ...avDraft.shape, [k]: +e.target.value }; applyAvatar(avDraft); }); // 막대: 그리기만 다시 함(목록은 그대로)
+// 캐릭터 돌려 보기: 창 바깥(캐릭터 쪽)을 끌면 돎
+for (const el of [$('mAvatar'), $('mShop')]) { let drag = null; // 상점에서도 같은 방법으로 돌려 봄
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('.sheet')) return; drag = e.clientX; el.setPointerCapture(e.pointerId); $('avHint').style.display = 'none'; });
+  el.addEventListener('pointermove', (e) => { if (drag === null) return; avYaw -= (e.clientX - drag) * 0.008; drag = e.clientX; });
+  const end = () => { drag = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); }
+$('avSave').onclick = () => closeAvatar(true); $('avCancel').onclick = () => closeAvatar(false);
+function showName() { const u = cloud?.user; $('acctName').textContent = u ? (cfg.nick || u.displayName || u.email || '로그인됨') + ' 님' : '로그인 안 됨'; }
+
+/* ---------------- 꾸미기 ---------------- */
+/* ---------------- 애완동물 (2026-11-28 무무 님 결정: 한 번에 한 마리가 함께함 — 홈·코스 화면에서는 캐릭터 곁에 앉아 있고, 달릴 때는 뒤에서 보면 라이더 오른쪽 옆·바이커 시선에서는 앞에서 달림) ----------------
+   함께하는 동물 = cfg.pet (없으면 ''), 지어 준 이름 = cfg.petNames[종류]. 모양·동작은 pets.js */
+let pet = null; // { id, obj }
+function applyPet(id = shop?.pet ?? cfg.pet ?? '') {
+  if (pet && pet.id !== id) { scene.remove(pet.obj.group); pet.obj.dispose(); pet = null; }
+  if (id && !pet) { const obj = makePet(id, cfg.petStyle || 'model'); scene.add(obj.group); pet = { id, obj }; } // cfg.petStyle = 'code' 는 비교 시험용
+  pet?.obj.setName((cfg.petNames || {})[id] || '');
+}
+function placePet(dt) {
+  if (!pet) return; const g = pet.obj.group, riding = mode === 'ride', rp = rider.root.position, yaw = rider.root.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
+  g.visible = !(riding && course.indoor); // 실내 트랙(벨로드롬)은 바닥이 기울어 옆에서 뛰면 떠 보여 쉬게 둠 (Claude 판단)
+  // 자전거 기준 자리(앞 = +z, 오른쪽 = -x): 서 있을 때는 캐릭터 옆, 달릴 때는 오른쪽 옆에서 살짝 앞서거니 뒤서거니
+  // 달릴 때 자리 (2026-11-28 무무 님): 「뒤에서 보기」는 라이더 오른쪽 옆(16:33), 「바이커 시선」은 사람 앞(16:27 — 옆에 있으면 아예 안 보였음)
+  const fp = riding && cfg.view === 'fp', sway = Math.sin(performance.now() / 1000 * 0.45);
+  const lx = !riding ? 0.78 : fp ? -0.55 : -0.9, lz = !riding ? -0.62 : fp ? 2.6 + sway * 0.3 : 0.3 + sway * 0.22; // 자전거 기준: 앞 = +z, 오른쪽 = -x
+  g.position.set(rp.x + lx * c + lz * s, rp.y, rp.z - lx * s + lz * c); g.rotation.y = riding ? yaw : yaw + Math.PI / 2 - 0.25;
+  pet.obj.update(dt, riding && !ride.paused ? ride.v : 0);
+}
+/* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
+   값·가진 것·사기 규칙은 shop.js. 입는 값은 cfg.look.shirt / shorts / helmet / helmetColor 와 cfg.bike 에 저장
+   가진 것은 누르면 바로 입음, 없는 것은 누르면 캐릭터에 입혀 보기만 하고(파란 테) 「사기」를 눌러야 삼. 닫으면 사지 않은 것은 원래대로 */
+let shop = null; // 열려 있는 동안: { look: 입어 보는 옷·헬멧, bike: 입어 보는 자전거 색, pick: 사려고 고른 물건 id }
+const SHOP_KEY = { shirt: 'shirt', shorts: 'shorts', helmet: 'helmet', hcolor: 'helmetColor' };
+function shopList() { // 처음 받은(무작위) 옷 색은 파는 목록에 없으므로 「처음 받은 색」으로 맨 앞에 보여 줌 — 다른 색을 산 뒤에도 돌아갈 수 있게
+  const L = lookOf(), first = (kind, c) => ({ id: kind + ':first', kind, name: '처음 받은 색', color: c, value: c, price: 0, own: true });
+  return [first('shirt', L.shirt0 ?? L.shirt), first('shorts', L.shorts0 ?? L.shorts), ...ITEMS];
+}
+const shopOwns = (it) => it.own || owns(prof.items, it.id);
+function shopWorn(it) { const L = lookOf(); return it.kind === 'pet' ? (cfg.pet || '') === it.value : it.kind === 'bike' ? cfg.bike === it.value : it.kind === 'helmet' ? (L.helmet || 'gourd') === it.value : it.kind === 'hcolor' ? (L.helmet === 'road' && (L.helmetColor ?? 0xf4f4f4) === it.value) : L[it.kind] === it.value; }
+function shopTry(it) { if (it.kind === 'pet') { shop.pet = it.value; applyPet(); } else if (it.kind === 'bike') shop.bike = it.value; else { shop.look[SHOP_KEY[it.kind]] = it.value; if (it.kind === 'hcolor') shop.look.helmet = 'road'; } // 헬멧 색을 고르면 자전거 헬멧을 씀
+  avZoom = it.kind === 'helmet' || it.kind === 'hcolor'; applyAvatar({ ...lookOf(), ...shop.look }); applyLook(); }
+function shopWear() { cfg.look = JSON.parse(JSON.stringify({ ...lookOf(), ...shop.look })); cfg.bike = shop.bike; cfg.pet = shop.pet; saveCfg(); } // 입어 보던 것을 진짜로 입음(가진 것만 불림)
+function renderShop() {
+  const list = shopList(), w = walletOf(prof.xp, prof.items), hex = (c) => '#' + c.toString(16).padStart(6, '0'), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift);
+  $('shWallet').textContent = `쓸 수 있는 경험치 ${w}`;
+  const sec = (title, kind, note = '') => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid">` + list.filter((i) => i.kind === kind).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
+    const petLock = it.level && lv < it.level, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' && !it.value ? '' : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>`;
+    return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === it.id ? ' try' : ''}" data-id="${it.id}"><i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i><span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
+  $('shBody').innerHTML = sec('🐾 동물 친구', 'pet', lv < PET_LEVEL ? ` 레벨 ${PET_LEVEL}이 되면 한 마리를 선물로 받아요` : gift ? ' 🎁 레벨 3 선물 — 한 마리를 골라 받으세요' : ' 한 번에 한 마리가 함께해요')
+    + sec('👕 티셔츠 색', 'shirt') + sec('🩳 반바지 색', 'shorts') + sec('🚲 자전거 색', 'bike') + sec('⛑️ 헬멧', 'helmet') + sec('🎨 자전거 헬멧 색', 'hcolor', ' 자전거 헬멧을 사면 고를 수 있어요');
+  const it = shop.pick && list.find((i) => i.id === shop.pick), asGift = it && it.kind === 'pet' && gift, r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
+  $('shInfo').innerHTML = !it ? '가진 것은 누르면 바로 입어요. 없는 것은 눌러서 입어 본 뒤 살 수 있어요.' : asGift ? `「${it.name}」을 ${see} — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 ${see} — <b>${it.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - it.price} 남음)` : `「${it.name}」을 ${see} — ${r.why}`;
+  $('shBuy').style.display = it ? '' : 'none'; $('shBuy').disabled = !(r && r.ok); $('shBuy').textContent = !it ? '사기' : asGift ? '🎁 선물로 받기' : `${it.price} 경험치로 사기`;
+  // 이름 지어 주기: 함께하는 동물이 있을 때만 보임 (글자 칸은 다시 그리지 않음 — 다시 그리면 쓰던 글자가 끊김)
+  const pid = cfg.pet || ''; $('shNameRow').style.display = pid && !shop.pick ? '' : 'none';
+  if (pid && $('shPetName').dataset.pet !== pid) { $('shPetName').dataset.pet = pid; $('shPetName').value = (cfg.petNames || {})[pid] || ''; }
+}
+function openShop() {
+  const L = lookOf(); if (L.shirt0 === undefined) { cfg.look = { ...L, shirt0: L.shirt, shorts0: L.shorts }; saveCfg(); } // 처음 받은 옷 색을 적어 둠
+  shop = { look: {}, bike: cfg.bike, pet: cfg.pet || '', pick: null }; $('shPetName').dataset.pet = ''; avZoom = false; avYaw = 0; avCam = true; document.body.classList.add('av'); $('mShop').classList.add('show'); renderShop();
+}
+function closeShop() { shop = null; avCam = false; avZoom = false; document.body.classList.remove('av'); $('mShop').classList.remove('show'); applyAvatar(); applyLook(); applyPet(); renderMenu(); }
+$('shBody').addEventListener('click', (e) => {
+  const b = e.target.closest('.sitem'); if (!b || !shop) return; const it = shopList().find((i) => i.id === b.dataset.id); if (!it) return;
+  shop.look = {}; shop.bike = cfg.bike; shop.pet = cfg.pet || ''; applyPet(); shopTry(it); // 입어 보기는 한 번에 한 가지 (앞서 입어 보던 것은 원래대로)
+  if (shopOwns(it)) { shop.pick = null; shopWear(); } else shop.pick = it.id;
+  renderShop();
+});
+$('shBuy').onclick = () => { const it = shop && shopList().find((i) => i.id === shop.pick); if (!it) return;
+  const asGift = it.kind === 'pet' && giftOpen(prof.xp, prof.petGift), r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); if (!r.ok) { toast(r.why, 3000); return; }
+  prof.items = r.items; if (asGift) prof.petGift = r.petGift; saveProf(); shopWear(); shop.pick = null; renderShop();
+  toast(it.kind === 'pet' ? `「${it.name}」와 함께하게 됐어요! 아래에서 이름을 지어 주세요` : `「${it.name}」을 샀어요! 바로 입었어요`, 3500); };
+$('shPetName').addEventListener('input', (e) => { const id = cfg.pet; if (!id) return; cfg.petNames = { ...(cfg.petNames || {}), [id]: e.target.value.trim().slice(0, 8) }; saveCfg(); applyPet(); });
+$('shClose').onclick = closeShop;
+
+/* ---------------- 시작·끝 ---------------- */
+async function goLandscape() {
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { /* 지원 안 함 */ }
+  try { await screen_orientation_lock(); } catch (e) { /* 지원 안 함 */ }
+}
+const screen_orientation_lock = () => (screen.orientation && screen.orientation.lock ? screen.orientation.lock('landscape') : Promise.resolve());
+
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => (wakeLock = null)); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { /* 무시 */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode === 'ride') keepAwake(true); });
+
+function startRide() {
+  goLandscape();
+  resetRide(); simT = 0; P.cam.set(0, 0, 0); P.look.set(0, 0, 0);
+  mode = 'ride'; document.body.dataset.screen = 'ride';
+  keepAwake(true);
+  if (!cfg.test && BT.sensor.state !== 'on') bt.resume(); /* 지난번 센서가 꺼져 있다가 켜졌을 수 있음 */
+  toast(cfg.test ? '시험 모드로 출발! (센서 없이 흉내 내는 중)' : BT.sensor.state === 'on' ? '페달을 밟으면 출발해요' : '센서가 연결되지 않았어요. 왼쪽 위 「센서」 표시를 확인해 주세요', cfg.test || BT.sensor.state === 'on' ? 3500 : 6000);
+}
+function endRide() {
+  const gained = rideXp();
+  const lvBefore = ride.startLevel;
+  prof.xp += gained; saveProf();
+  const lvAfter = levelOf(prof.xp).level;
+  let saved = false;
+  if (ride.moving >= 10) {
+    const h = store.get('bike2.history', []);
+    h.unshift({ id: Date.now(), start: ride.startAt, course: course.name, sec: Math.round(ride.moving), km: +(ride.d / 1000).toFixed(2),
+      climb: Math.round(ride.climb), avgKmh: +((ride.d / 1000) / (ride.moving / 3600)).toFixed(1), maxKmh: +(ride.spdMax * 3.6).toFixed(1),
+      avgRpm: Math.round(ride.cadSum / ride.moving), kcal: Math.round(ride.kj), avgHr: ride.hrN ? Math.round(ride.hrSum / ride.hrN) : null,
+      maxHr: ride.hrMax || null, xp: gained, kcalEst: ride.kcalEst, test: ride.test });
+    saved = store.set('bike2.history', h); cloud?.push(localData(), h[0]);
+  }
+  const rows = [
+    ['코스', course.name], ['운동 시간', fmtTime(ride.moving)], ['거리', (ride.d / 1000).toFixed(2) + ' km'], ['오른 높이', Math.round(ride.climb) + ' m'],
+    ['평균 속도', ride.moving ? ((ride.d / 1000) / (ride.moving / 3600)).toFixed(1) + ' km/h' : '-'], [ride.kcalEst ? '칼로리 (추정)' : '칼로리', Math.round(ride.kj) + ' kcal'],
+    ['평균 심박', ride.hrN ? Math.round(ride.hrSum / ride.hrN) + ' bpm' : '-'], ['얻은 경험치', '+' + gained + (lvAfter > lvBefore ? `  (Lv ${lvBefore} → ${lvAfter})` : '')],
+  ];
+  $('sumRows').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
+  $('sumNote').textContent = ride.moving < 10 ? '10초 미만이라 기록은 저장하지 않았어요.' : saved ? (ride.test ? '기록에 저장했어요 (시험 모드 표시).' : '기록에 저장했어요.') : '기록 저장에 실패했어요 (저장 공간 문제).';
+  $('mSummary').classList.add('show');
+  mode = 'menu'; document.body.dataset.screen = 'menu'; page = 'home'; document.body.dataset.page = 'home'; menuBoxAt = -1e9; keepAwake(false);
+  ride.d = 0; ride.v = 0; cadence = 0; renderMenu();
+}
+
+/* ---------------- 기록 ---------------- */
+function showHistory() {
+  const h = store.get('bike2.history', []), now = new Date();
+  const wk = new Date(now); wk.setHours(0, 0, 0, 0); wk.setDate(wk.getDate() - ((wk.getDay() + 6) % 7));
+  const mo = new Date(now.getFullYear(), now.getMonth(), 1);
+  const agg = (from) => h.filter((r) => r.start >= from && !r.test).reduce((a, r) => (a.n++, (a.km += r.km), (a.sec += r.sec), (a.climb += r.climb), a), { n: 0, km: 0, sec: 0, climb: 0 });
+  const box = (t, a) => `<div><span>${t}</span><b>${a.km.toFixed(1)} km</b><span>${a.n}회 · ${fmtTime(a.sec)} · 오르막 ${a.climb} m</span></div>`;
+  $('sumBox').innerHTML = box('이번 주', agg(+wk)) + box('이번 달', agg(+mo)) + box('전체', agg(0));
+  const d2 = (ts) => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  $('histBody').innerHTML = h.length ? h.map((r) => `<tr><td>${d2(r.start)}${r.test ? ' <em>시험</em>' : ''}</td><td>${r.course}</td><td>${fmtTime(r.sec)}</td><td>${r.km} km</td><td>${r.climb} m</td><td>${r.avgKmh}</td><td>${r.kcal}</td><td>${r.avgHr ?? '-'}</td><td><button data-del="${r.id}">삭제</button></td></tr>`).join('')
+    : '<tr><td colspan="9" style="text-align:center;color:var(--sub)">아직 기록이 없어요</td></tr>';
+  $('mHistory').classList.add('show');
+}
+$('histBody').addEventListener('click', (e) => {
+  const id = e.target.dataset.del; if (!id || !confirm('이 기록을 지울까요?')) return;
+  store.set('bike2.history', store.get('bike2.history', []).filter((r) => String(r.id) !== id)); cloud?.removeRide(id); showHistory();
+});
+$('btnCsv').onclick = () => {
+  const h = store.get('bike2.history', []);
+  const rows = [['날짜', '코스', '운동시간(초)', '거리(km)', '오른높이(m)', '평균속도(km/h)', '최고속도(km/h)', '평균회전수(rpm)', '칼로리(kcal)', '평균심박', '최고심박', '경험치', '시험모드']]
+    .concat(h.map((r) => [new Date(r.start).toLocaleString('ko-KR'), r.course, r.sec, r.km, r.climb, r.avgKmh, r.maxKmh, r.avgRpm, r.kcal, r.avgHr ?? '', r.maxHr ?? '', r.xp, r.test ? '예' : '']));
+  const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = '무무라이딩_기록.csv'; a.click();
+};
+
+/* ---------------- 신체정보 (2026-11-27 무무 님 결정: tools/bike/PLAN-profile.md) ----------------
+   첫 구글 로그인 직후, 캐릭터 만들기보다 먼저 한 번 물음. 건너뛸 수 있고 설정에서 언제든 고침. 아바타와는 관계없음.
+   값: cfg.weight(kg) · cfg.height(cm) · cfg.birthYear · cfg.sex('m'|'f') — 비우면 null. 물어봤는지는 cfg.bodyAsked (계정에 저장 → 다른 기기에서 다시 묻지 않음) */
+const setSeg = (id, v) => $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.v === v));
+document.querySelectorAll('.seg').forEach((g) => g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSeg(g.id, b.dataset.v); }));
+/** 입력 칸 읽기 (p = 'b' 신체정보 창 / 's' 설정). 범위를 벗어나거나 비우면 null (체중은 비우면 그대로 둠) */
+function readBody(p) {
+  const n = (id, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) && v >= lo && v <= hi ? v : null; };
+  const w = n(p + 'Weight', 30, 200), out = { height: n(p + 'Height', 100, 230), birthYear: n(p + 'Birth', 1920, new Date().getFullYear() - 5) };
+  if (w !== null) { out.weight = w; out.weightSet = true; }
+  const sx = $(p + 'Sex').querySelector('.sel')?.dataset.v; out.sex = sx || null;
+  return out;
+}
+function openBody() { $('bWeight').value = cfg.weightSet ? cfg.weight : ''; // 직접 넣은 적 없으면 비움 — 앱 기본값 70 이 실제 체중처럼 저장되지 않게 (2026-11-28)
+   $('bHeight').value = cfg.height ?? ''; $('bBirth').value = cfg.birthYear ?? ''; setSeg('bSex', cfg.sex ?? ''); $('mBody').classList.add('show'); }
+function closeBody(save) {
+  if (save) Object.assign(cfg, readBody('b'));
+  cfg.bodyAsked = true; saveCfg(); $('mBody').classList.remove('show');
+  toast(save ? '저장했어요. 설정에서 언제든 고칠 수 있어요' : '건너뛰었어요. 설정에서 언제든 넣을 수 있어요', 3500);
+  maybeOnboard();
+}
+$('bSave').onclick = () => closeBody(true); $('bSkip').onclick = () => closeBody(false);
+/** 처음 로그인했을 때 차례대로: 신체정보 → (2단계) 캐릭터 만들기. 달리는 중에는 끝난 뒤로 미룸 */
+function maybeOnboard() {
+  if (!cloud?.user || mode === 'ride' || document.querySelector('.modal.show')) return;
+  if (!cfg.bodyAsked) return openBody();
+  if (!cfg.look?.rolled) { cfg.look = { ...(cfg.look || {}), ...randomClothes() }; saveCfg(); applyAvatar(); } // 옷 색: 계정마다 처음 한 번만 무작위로 정함
+  if (!cfg.avatarDone) return openAvatar(true);
+}
+
+/* ---------------- 설정 ---------------- */
+function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')'; $('sRatio').value = cfg.ratio;
+  $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
+$('btnSaveSettings').onclick = () => {
+  const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = true; applyQuality(); }
+  cfg.ratio = num('sRatio', DEF.ratio, 1, 10); // 몸무게는 아래 readBody 가 읽음 (비우면 그대로)
+  Object.assign(cfg, readBody('s'));
+  const rw = $('sWeather').checked; if (rw !== cfg.realWeather) { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
+  saveCfg();
+  $('mSettings').classList.remove('show'); toast('설정을 저장했어요');
+};
+$('btnReset').onclick = () => {
+  if (!confirm('레벨·경험치·보상·최고 기록을 처음으로 되돌릴까요? (운동 기록 목록은 남아요)')) return;
+  prof.xp = 0; prof.best = {}; prof.done = {}; saveProf(); cfg.jersey = 'orange'; cfg.bike = 'white'; saveCfg(); applyLook(); renderMenu();
+  $('mSettings').classList.remove('show'); toast('처음 상태로 되돌렸어요');
+};
+let calib = null, calibTimer = null;
+$('btnCalib').onclick = () => { $('mSettings').classList.remove('show'); $('calibInfo').textContent = CSC.hasWheel ? '플라이휠 회전: 0' : '먼저 플라이휠 센서(스피드 모드)를 연결해 주세요'; $('mCalib').classList.add('show'); };
+$('calibStart').onclick = () => { calib = CSC.wheelTotal; clearInterval(calibTimer); calibTimer = setInterval(() => ($('calibInfo').textContent = '플라이휠 회전: ' + (CSC.wheelTotal - calib)), 300); };
+$('calibDone').onclick = () => {
+  clearInterval(calibTimer); const n = calib === null ? 0 : CSC.wheelTotal - calib;
+  if (n < 20) { toast('플라이휠 회전이 잡히지 않았어요. 센서 연결과 모드를 확인해 주세요.', 5000); return; }
+  cfg.ratio = +(n / 20).toFixed(2); saveCfg(); calib = null; $('mCalib').classList.remove('show'); toast('비율을 ' + cfg.ratio + '로 맞췄어요');
+};
+$('calibCancel').onclick = () => { clearInterval(calibTimer); calib = null; $('mCalib').classList.remove('show'); };
+
+/* ---------------- 시험 모드 ---------------- */
+function applyTest() {
+  document.body.classList.toggle('testing', cfg.test);
+  $('btnTest').classList.toggle('on', cfg.test); $('btnTest2').classList.toggle('on', cfg.test);
+  document.querySelectorAll('#testModes button').forEach((b) => b.classList.toggle('sel', b.dataset.m === cfg.testMode));
+  $('simWrap').style.display = cfg.testMode === 'manual' ? 'flex' : 'none';
+}
+const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내요' : '시험 모드 꺼짐 — 센서 값을 써요'); };
+$('btnTest').onclick = toggleTest; $('btnTest2').onclick = toggleTest;
+document.querySelectorAll('#testModes button').forEach((b) => (b.onclick = () => { cfg.testMode = b.dataset.m; simT = 0; saveCfg(); applyTest(); }));
+$('simRange').oninput = (e) => ($('simVal').textContent = e.target.value);
+
+/* ---------------- 버튼 ---------------- */
+const bt = makeBluetooth((kind, st, text) => { $(kind === 'sensor' ? 'dotSensor' : 'dotHr').className = 'dot ' + st; $(kind === 'sensor' ? 'txtSensor' : 'txtHr').textContent = text; }, toast);
+$('btnSensor').onclick = () => bt.connectSensor();
+$('btnHr').onclick = () => bt.connectHr();
+/* ---------------- 센서 점검 화면 (2026-11-29: 센서가 오는 날 바로 연결·확인할 수 있게) ----------------
+ * 여는 곳: 왼쪽 아래 「센서」「심박」 표시를 누름 (주행 중에는 열지 않음). 숫자는 0.4초마다 새로 고침 */
+let diagTimer = null;
+function diagText() {
+  const t = (ms) => new Date(ms).toTimeString().slice(0, 8);
+  return [`무무 라이딩 센서 기록 · ${new Date().toLocaleString('ko-KR')}`, `연결 방식: ${BT.way} · 앱: ${NATIVE ? '예' : '아니오'} · ${navigator.userAgent}`,
+    ...['sensor', 'hr'].map((k) => `${k === 'sensor' ? '케이던스' : '심박'}: 상태=${BT[k].state || '끊김'} 기기=${BT[k].name || '-'} 신호=${BT[k].n} 배터리=${BT[k].batt ?? '-'} 끊김=${BT[k].drops}`),
+    `회전: 페달신호=${CSC.hasCrank} 바퀴신호=${CSC.hasWheel} 페달=${CSC.crankRpm.toFixed(1)} 바퀴=${CSC.wheelRpm.toFixed(1)} 심박=${HR.value}`, '--- 기록 ---', ...BT.log.map(([at, x]) => `${t(at)} ${x}`)].join('\n');
+}
+function renderDiag() {
+  const now = performance.now();
+  const fill = (card, k) => {
+    const b = BT[k], el = $(card), f = (n) => el.querySelector(`[data-f="${n}"]`);
+    el.querySelector('.dot').className = 'dot ' + b.state;
+    f('state').textContent = b.state === 'on' ? '연결됨' : b.state === 'wait' ? (b.text || '연결 중…') : (b.text || '연결 안 됨');
+    f('name').textContent = b.name || (bt.remembered()[k]?.name ? bt.remembered()[k].name + ' (지난번)' : '-');
+    f('age').textContent = b.n ? (now - b.at < 1500 ? '방금' : Math.round((now - b.at) / 1000) + '초 전') : '-';
+    f('n').textContent = b.n ? b.n + '개' : '-';
+    f('batt').textContent = b.batt == null ? '-' : b.batt + '%';
+    el.querySelector('[data-act="connect"]').textContent = b.state === 'on' ? '다른 기기로' : '연결';
+    el.querySelector('[data-act="forget"]').style.display = b.id || bt.remembered()[k] ? '' : 'none';
+    return f;
+  };
+  const fs = fill('dgSensor', 'sensor'); fill('dgHrCard', 'hr')('drops').textContent = BT.hr.drops + '번';
+  const cad = BT.sensor.state === 'on' ? sensorCadence(now, cfg.ratio) : 0;
+  $('dgCad').textContent = BT.sensor.state === 'on' ? Math.round(cad) : '--';
+  $('dgHr').textContent = hrLive() ? HR.value : '--';
+  fs('mode').textContent = CSC.hasCrank ? '페달 회전' : CSC.hasWheel ? '바퀴 회전만' : '-';
+  $('dgTip').textContent = !bt.way ? '이 브라우저는 블루투스를 지원하지 않아요. 무무 라이딩 앱이나 안드로이드 크롬으로 열어 주세요.'
+    : BT.sensor.state === 'on' && !CSC.hasCrank && CSC.hasWheel ? '센서가 「속도(바퀴)」 방식으로 신호를 보내고 있어요. 센서를 「케이던스」 방식으로 바꾸거나(건전지를 뺐다 끼우면 바뀌는 제품이 많아요), 플라이휠 축에 달았다면 설정의 「비율 맞추기」를 해 주세요.'
+    : BT.sensor.state === 'on' && !BT.sensor.n ? '연결은 됐어요. 페달을 몇 바퀴 돌리면 숫자가 나와요.'
+    : BT.sensor.state !== 'on' && BT.hr.state !== 'on' ? '센서를 깨운 뒤(페달을 돌리거나 심박계를 착용) 「연결」을 누르세요. 목록에 안 보이면 「목록에 없어요」를 누르면 주변 기기가 모두 나와요.' : '';
+  const lg = $('dgLog'); if (lg.closest('details').open) lg.textContent = diagText();
+}
+function openDiag() { if (mode === 'ride') return; $('mSensor').classList.add('show'); renderDiag(); clearInterval(diagTimer); diagTimer = setInterval(() => { if (!$('mSensor').classList.contains('show')) { clearInterval(diagTimer); return; } renderDiag(); }, 400); }
+[['dgSensor', 'sensor'], ['dgHrCard', 'hr']].forEach(([card, k]) => {
+  const el = $(card);
+  el.querySelector('[data-act="connect"]').onclick = () => bt.connect(k);
+  el.querySelector('[data-act="wide"]').onclick = () => bt.connect(k, true);
+  el.querySelector('[data-act="forget"]').onclick = () => bt.forget(k);
+});
+document.querySelectorAll('#status .chip').forEach((c) => (c.onclick = openDiag));
+$('dgCopy').onclick = async () => {
+  const text = diagText(); $('dgLog').closest('details').open = true; $('dgLog').textContent = text;
+  try { await navigator.clipboard.writeText(text); toast('기록을 복사했어요. 대화창에 붙여 넣어 주세요'); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('dgLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('복사가 막혀 있어요. 선택된 글을 길게 눌러 복사해 주세요', 5000); }
+};
+$('btnRide').onclick = startRide;
+$('btnGo').onclick = () => setPage('course'); $('btnHome').onclick = () => setPage('home'); $('btnAvatarHome').onclick = () => openAvatar(false);
+/* 코스 목록: 마우스로 끌기·휠로 좌우 넘기기 (터치는 원래 밀어서 넘어감) */
+(() => {
+  const box = $('courses'); let down = false, moved = false, x0 = 0, s0 = 0, vx = 0, lastX = 0, lastT = 0;
+  box.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') return; down = true; moved = false; x0 = lastX = e.clientX; s0 = box.scrollLeft; vx = 0; lastT = performance.now(); box.style.scrollSnapType = 'none'; });
+  addEventListener('pointermove', (e) => {
+    if (!down) return; const dx = e.clientX - x0;
+    if (Math.abs(dx) > 6) moved = true;
+    if (moved) { box.scrollLeft = s0 - dx; const t = performance.now(); vx = (e.clientX - lastX) / Math.max(1, t - lastT); lastX = e.clientX; lastT = t; box.classList.add('dragging'); }
+  });
+  addEventListener('pointerup', () => {
+    if (!down) return; down = false; box.classList.remove('dragging');
+    let v = vx * 16; const glide = () => { if (Math.abs(v) < 0.5) { box.style.scrollSnapType = ''; return; } box.scrollLeft -= v; v *= 0.92; requestAnimationFrame(glide); }; glide(); // 손을 놓으면 미끄러지듯 멈춤
+  });
+  box.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true); // 끌기 끝에 카드가 눌리지 않게
+  box.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+})();
+$('tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (!t) return; cfg.tab = t.dataset.tab; saveCfg(); renderMenu(); });
+/* 일시정지·그만하기 (브라우저 확인창 대신 앱 안의 창을 씀 — 확인창은 화면을 멈추게 할 수 있음) */
+function pause(on) {
+  if (mode !== 'ride') return;
+  ride.paused = on; $('mPause').classList.toggle('show', on); $('pQuitYes').style.display = 'none'; $('pQuit').style.display = 'block';
+  if (on) { $('pauseInfo').textContent = `${course.name} · ${fmtTime(ride.moving)} · ${(ride.d / 1000).toFixed(2)} km · 경험치 +${rideXp()}`; ride.v = 0; }
+}
+$('btnPause').onclick = () => pause(true);
+/* 시점: 지금 시점(뒤에서 따라감) ↔ 바이커 시선(1인칭). 버튼 또는 V 키 */
+const viewLabel = () => { $('btnView').textContent = cfg.view === 'fp' ? '🎥 뒤에서 보기' : '🚴 바이커 시선'; };
+function toggleView() { cfg.view = cfg.view === 'fp' ? 'chase' : 'fp'; saveCfg(); viewLabel(); P.cam.set(0, 0, 0); toast(cfg.view === 'fp' ? '바이커 시선으로 바꿨어요' : '뒤에서 따라가는 시점으로 바꿨어요', 1500); }
+$('btnView').onclick = toggleView; viewLabel();
+$('btnEnd').onclick = () => pause(true);
+$('pResume').onclick = () => pause(false);
+$('pSave').onclick = () => { $('mPause').classList.remove('show'); ride.paused = false; endRide(); };
+$('pQuit').onclick = () => { $('pQuitYes').style.display = 'block'; $('pQuit').style.display = 'none'; }; // 실수로 지우지 않게 한 단계 더 확인
+$('pQuitYes').onclick = () => {
+  $('mPause').classList.remove('show'); keepAwake(false); ride.paused = false;
+  mode = 'menu'; document.body.dataset.screen = 'menu'; page = 'home'; document.body.dataset.page = 'home'; menuBoxAt = -1e9; resetRide(); renderMenu(); toast('기록 없이 메뉴로 나왔어요');
+};
+addEventListener('keydown', (e) => { // PC 키보드: Esc·스페이스 = 일시정지/이어 타기, V = 시선 바꾸기
+  if (mode !== 'ride') return;
+  if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); pause(!ride.paused); }
+  if ((e.key === 'v' || e.key === 'V') && mode === 'ride') toggleView();
+});
+$('btnLocker').onclick = openShop;
+$('btnHistory').onclick = showHistory;
+$('btnSettings').onclick = openSettings;
+$('btnFull').onclick = goLandscape;
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { b.closest('.modal').classList.remove('show'); maybeOnboard(); })); // 달린 뒤 결과 창을 닫으면 미뤄 둔 첫 로그인 질문을 이어서
+document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target !== m) return; if (m.id === 'mPause') pause(false); else m.classList.remove('show'); })); // 일시정지 창 바깥을 누르면 이어 타기
+addEventListener('beforeunload', (e) => { if (mode === 'ride' && ride.moving > 10) { e.preventDefault(); e.returnValue = ''; } });
+// 처음 화면을 누르면 가로·전체화면 시도 (안드로이드 크롬)
+document.addEventListener('pointerdown', function first() { goLandscape(); document.removeEventListener('pointerdown', first); }, { once: true });
+
+/* 버벅임 감지: 주행 중 5초 평균이 초당 24장 아래면 품질을 「보통」으로 낮춤 (한 번만) */
+let fpsT = 0, fpsN = 0, autoDone = false;
+function autoQuality(dt) {
+  if (mode !== 'ride' || autoDone || cfg.quality === 'low') return;
+  fpsT += dt; fpsN++;
+  if (fpsT >= 5) { const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
+    if (fps < 24) { autoDone = true; cfg.quality = 'low'; saveCfg(); applyQuality(); toast('화면이 버벅여서 그래픽을 「보통」으로 낮췄어요 (설정에서 바꿀 수 있어요)', 5000); } }
+}
+
+/* ---------------- 반복 ---------------- */
+function loop() {
+  const now = performance.now(), dt = Math.min((now - tPrev) / 1000, 0.1); tPrev = now;
+  if (mode === 'ride' && !ride.paused) step(dt);
+  else { cadence = 0; grade = world.path.grade(ride.d); }
+  placeRider();
+  { const inMenu = mode === 'menu' && page === 'home'; // 홈: 자전거 쉼터 광장에 서 있음 (2026-11-28 무무 님 결정). 코스 고르기·달리기에서는 고른 코스가 보임
+    if (plaza.on !== inMenu) plaza.show(inMenu); if (world.group.visible === inMenu) world.group.visible = !inMenu; // 코스를 새로 불러와도 매번 맞춤
+    // 광장은 제 조명만으로 밝기를 맞춰 둠 → 코스 하늘의 환경광(고화질에서만 켜짐)이 더해지면 전체가 뿌옇게 뜸(2026-11-28 확인). 메뉴에서는 환경광을 낮추고(0.35 — 0이면 바퀴 테 같은 쇠붙이가 까맣게 죽음), 달릴 때 되돌림
+    if (inMenu) { if (scene.environmentIntensity !== 0.35) { plaza.envKeep = scene.environmentIntensity; scene.environmentIntensity = 0.35; } }
+    else if (plaza.envKeep != null) { scene.environmentIntensity = plaza.envKeep; plaza.envKeep = null; }
+    if (inMenu) { rider.root.position.copy(plaza.spot); rider.root.rotation.set(0, -Math.PI / 2, 0); rider.body.rotation.x = 0; } } // 자전거는 옆모습(앞이 왼쪽), 캐릭터는 그 앞에서 화면 쪽을 봄
+  rider.animate(dt, mode === 'ride' ? cadence : 0, mode === 'ride' ? ride.v : 0);
+  placePet(dt);
+  if (rider.avatar && rider.standing !== (mode !== 'ride')) rider.setStand(mode !== 'ride'); // 메뉴에서는 자전거 옆에 서 있고, 달릴 때만 탐
+  updateCamera(dt, mode === 'menu');
+  world.followSun(rider.root.position);
+  autoQuality(dt);
+  if (mode === 'ride') { hud(); const a = world.path.at(ride.d), b = world.path.at(ride.d + 4); minimap.draw(rider.root.position, { x: b.x - a.x, z: b.z - a.z }, ride.d, windV, cfg.realWeather !== false); }
+  TIME.value = now / 1000;
+  if (precip) precip.update(camera.position, dt, windV);
+  if (post) post.render(); else renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+/* ---------------- 시작 ---------------- */
+Promise.all([loadTextures(renderer), loadImpostors(renderer), loadRocks(renderer)]).then(async () => { const ci = COURSES.findIndex((c) => c.id === cfg.courseId); await loadCourse(ci >= 0 ? ci : 0); boot(); });
+function boot() {
+  cloud = initCloud({
+    getLocal: localData,
+    applyMerged(m) {
+      Object.assign(prof, m.prof); store.set('bike2.profile', prof);
+      const q = cfg.quality; Object.assign(cfg, m.cfg); store.set('bike2.cfg', cfg);
+      store.set('bike2.history', m.history);
+      applyLook(); if (q !== cfg.quality) applyQuality(); if (mode === 'menu') renderMenu();
+      applyAvatar(); applyPet(); showName();
+      maybeOnboard(); // 계정 자료를 맞춘 뒤에 물음 (다른 기기에서 이미 답했으면 묻지 않음)
+    },
+    onStatus(text, st) { if (NATIVE && !NP.FirebaseAuthentication) return; $('acctTxt').textContent = text; $('acctDot').className = 'dot ' + st; }, // 옛 껍데기(1번)는 새 버전 안내 유지
+    onUser(u) {
+      $('btnLogin').textContent = u ? '로그아웃' : '구글로 로그인';
+      showName();
+    },
+  });
+  if (!NATIVE || NP.FirebaseAuthentication) $('btnLogin').onclick = async () => { // 옛 껍데기는 setupNative 의 안내를 그대로 둠
+    if (!cloud) return toast('로그인 기능을 불러오지 못했어요');
+    try { if (cloud.user) { await cloud.logout(); toast('로그아웃했어요. 이 기기 기록은 그대로 남아요'); } else await cloud.login(); }
+    catch (e) { toast('로그인 실패: ' + (e.code || e.message), 5000); }
+  };
+  applyLook(); applyPet(); applyTest(); renderMenu();
+document.body.dataset.screen = 'menu';
+if (!bt.way) $('txtSensor').textContent = '블루투스 미지원 브라우저'; else bt.resume(); /* 지난번 센서가 있으면 고르는 창 없이 다시 연결 */
+if ('serviceWorker' in navigator && !NATIVE) navigator.serviceWorker.register('sw.js').catch(() => {}); // 앱은 파일이 앱 안에 있어 필요 없음
+if (NATIVE) setupNative();
+$('loading').remove();
+requestAnimationFrame(loop);
+}
+window.__bike = { bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
