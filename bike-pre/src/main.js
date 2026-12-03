@@ -315,7 +315,7 @@ function placeRider() {
 // 1인칭 시선 방향: 몸 앞쪽(+z)을 보도록 뒤로 돌리고 28° 숙임 (손이 아래 수치 칸에 가리지 않게)
 const FP_LOOK = new THREE.Quaternion().setFromEuler(new THREE.Euler(-THREE.MathUtils.degToRad(28), Math.PI, 0, 'YXZ'));
 function updateCamera(dt, menu) {
-  const fp = !menu && cfg.view === 'fp'; rider.setFP(fp); rider.avatar?.fpClipUpdate();
+  const fp = !menu && cfg.view === 'fp'; rider.setFP(fp); rider.avatar?.fpClipUpdate(); if (headlamp) headlamp.userData.bulb.visible = !fp && headlamp.userData.spot.intensity > 0; /* 전구 모양: 낮에는 없음, 바이커 시선에서는 밤에도 안 보임(눈앞에 검은 공이 떠 보였음 — 무무 님 2026-12-03). 불빛은 그대로 */
   if (fp) { // 바이커 시선: 헬멧 카메라 위치에서 달리는 쪽을 보고, 고개를 살짝 숙여 손·핸들이 화면 아래에 보이게
     rider.body.updateWorldMatrix(true, false);
     const e = (rider.avatar ? rider.avatar.eye() : rider.eye).clone(); e.y += Math.sin(rider.crank * 2) * 0.006; // 페달 밟을 때 살짝 흔들림
@@ -966,4 +966,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용

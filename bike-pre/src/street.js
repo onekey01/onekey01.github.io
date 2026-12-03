@@ -3,6 +3,7 @@
 // 시가지 판정(Claude 판단): 위성사진에서 길 양옆 12 m 지점이 초록(풀·숲)이 아닌 곳이 30 m 이상 이어지면 시가지.
 // 산길은 인도 없이 갓길만 둠. 코스에 course.street 구간이 적혀 있으면 그대로(시가지·광장·공원길, 2026-12-02 로드뷰 참고). 가로등은 인도가 있는 쪽 바깥에 40 m 간격(양쪽을 엇갈려).
 import * as THREE from 'three';
+import { asphaltTexture } from './textures.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const STREET = { roadHalf: 4, curbH: 0.15, walkW: 2.6, lampGap: 40, urbanGrass: 0.38 };
@@ -316,11 +317,20 @@ function cityExtras(group, path, mask, side, mk, extras) {
   }
   // 넓은 포장 광장(버스 정류장 등): [시작, 끝, 'L'|'R', 폭 m, 버스 수] — 로드뷰 남산 2.0 km
   for (const [d0, d1, key, wd, nb] of extras.lot || []) {
-    const A = [], ai = [], sg = key === 'R' ? -1 : 1;
+    const A = [], ai = [], auv = [], sg = key === 'R' ? -1 : 1;
     for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) { const base = A.length / 3;
-      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.1; A.push(path.x[j] + sx * sg * (S.roadHalf - 0.1), y, path.z[j] + sz * sg * (S.roadHalf - 0.1), path.x[j] + sx * sg * (S.roadHalf + wd), y, path.z[j] + sz * sg * (S.roadHalf + wd)); }
+      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.1; A.push(path.x[j] + sx * sg * (S.roadHalf - 0.1), y, path.z[j] + sz * sg * (S.roadHalf - 0.1), path.x[j] + sx * sg * (S.roadHalf + wd), y, path.z[j] + sz * sg * (S.roadHalf + wd)); auv.push(0, (j * path.step) / 8, wd / 8, (j * path.step) / 8); }
       ai.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); }
-    mk(A, ai, new THREE.MeshStandardMaterial({ color: 0x5a5c60, roughness: 0.95, side: THREE.DoubleSide }));
+    mk(A, ai, new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.88, side: THREE.DoubleSide }), auv); /* 길과 같은 아스팔트 사진(단색 회색 판이었음 — 무무 님 2026-12-03) */
+    { /* 버스 주차 칸 흰 줄: 길과 나란한 긴 칸(약 13 m)을 나누는 가로줄 + 바깥 테두리 */
+      const L = [], lix = [], band = (ia, ib, o0, o1) => { for (let i = ia; i < ib; i++) { const base = L.length / 3; for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.115; L.push(path.x[j] + sx * sg * o0, y, path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y, path.z[j] + sz * sg * o1); } lix.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); } };
+      const a0 = Math.round(d0 / path.step), a1 = Math.min(n, Math.round(d1 / path.step)), per = Math.max(2, Math.round(13 / path.step));
+      band(a0, a1, S.roadHalf + wd - 0.35, S.roadHalf + wd - 0.2); for (let i = a0; i <= a1; i += per) { /* 칸 나누는 가로줄: 폭 0.15 m */
+        const j = Math.min(n - 1, i), [sx, sz] = side(j), tx = path.x[j + 1] - path.x[j], tz = path.z[j + 1] - path.z[j], tl = Math.hypot(tx, tz) || 1, ux = (tx / tl) * 0.15, uz = (tz / tl) * 0.15, y = path.y[j] + 0.115, base = L.length / 3;
+        for (const [o, k] of [[S.roadHalf + 1.2, 0], [S.roadHalf + wd - 0.35, 0], [S.roadHalf + 1.2, 1], [S.roadHalf + wd - 0.35, 1]]) L.push(path.x[j] + sx * sg * o + ux * k, y, path.z[j] + sz * sg * o + uz * k);
+        lix.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); }
+      mk(L, lix, new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    }
     for (let b = 0; b < (nb || 0); b++) { /* 서 있는 버스(로드뷰: 초록 순환버스·노란 버스가 길과 나란히 섬). 상자 하나라 컨테이너처럼 보였음(무무 님 2026-12-02) → 차체·창·앞유리·바퀴·범퍼를 나눠 만듦. 상표·노선 번호 없음 */
       const i = Math.round((d0 + (d1 - d0) * (b + 0.7) / (nb + 0.4)) / path.step), [sx, sz] = side(i), off = S.roadHalf + wd * (b % 2 ? 0.72 : 0.38), g = new THREE.Group();
       const col = [0x3f9b4c, 0xe2b21c, 0x3f9b4c][b % 3], M = (c, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), bx = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };

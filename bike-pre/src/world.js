@@ -402,22 +402,21 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.BufferAttribute(rp, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   rg.setIndex(idx); rg.computeVertexNormals();
-  const roadMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); const road = new THREE.Mesh(rg, roadMat); road.receiveShadow = true; group.add(road);
-  for (const [d0, d1, key] of course.road?.pedLane || []) { /* 갈색 보행 차로: 가운데 노란 줄 바깥부터 길 가장자리까지 덮는 띠 (남산공원길, 로드뷰) */
-    const sg = key === 'R' ? -1 : 1, i0 = Math.max(0, Math.round(d0 / path.step)), i1 = Math.min(n, Math.round(d1 / path.step)), pp = [], pi = [];
-    for (let i = i0; i <= i1; i++) { const a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1); let sx = path.z[a1] - path.z[a0], sz = -(path.x[a1] - path.x[a0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
-      for (const o of [0.2, half]) pp.push(path.x[i] + sx * sg * o, path.y[i] + 0.128, path.z[i] + sz * sg * o); if (i < i1) { const a = (i - i0) * 2; pi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); pg.setIndex(pi); pg.computeVertexNormals();
-    const pm = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ color: 0x7d5240, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); pm.receiveShadow = true; group.add(pm);
+  const mkRoadMat = (t) => new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+  const roadMat = mkRoadMat(tex), roadMats = [roadMat];
+  { /* 갈색 보행 차로 구간(road.pedLane): 같은 길 면에 무늬만 다른 재질을 씀 — 구간별로 묶음을 나눔 */
+    const pl = (course.road?.pedLane || []).map(([d0, d1, key]) => [Math.max(0, Math.round(d0 / path.step)), Math.min(n, Math.round(d1 / path.step)), key]).sort((a, b) => a[0] - b[0]); let at = 0;
+    for (const [a, b, key] of pl) { if (a > at) rg.addGroup(at * 6, (a - at) * 6, 0); roadMats.push(mkRoadMat(roadTextureFor({ ...roadRules(course), ped: key }))); rg.addGroup(a * 6, (b - a) * 6, roadMats.length - 1); at = b; }
+    if (pl.length && at < n) rg.addGroup(at * 6, (n - at) * 6, 0);
   }
-
+  const road = new THREE.Mesh(rg, roadMats.length > 1 ? roadMats : roadMat); road.receiveShadow = true; group.add(road);
   const rand = rng(course.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7));
   const up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), s = new THREE.Vector3(), quat = new THREE.Quaternion(), tint = new THREE.Color();
   const spanX = b.maxX - b.minX + 600, spanZ = b.maxZ - b.minZ + 600;
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
-  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
+  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
@@ -822,7 +821,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     scene.fog.color.copy(fogCol0).multiplyScalar(lerp(0.09, 1, f)).lerp(dusk, w * 0.22 * f);
     const F = { fog: [15, 260], rain: [60, 900], snow: [40, 600], overcast: [300, fogBase.far * 0.8] }[kind] || [fogBase.near, fogBase.far];
     scene.fog.near = F[0]; scene.fog.far = F[1];
-    const wet = kind === 'rain'; roadMat.roughness = wet ? 0.22 : 0.85; roadMat.color.setScalar(wet ? 0.5 : 1); roadMat.envMapIntensity = wet ? 1.6 : 1; // 젖은 길: 어둡고 하늘이 비침
+    const wet = kind === 'rain'; for (const rm of roadMats) { rm.roughness = wet ? 0.22 : 0.85; rm.color.setScalar(wet ? 0.5 : 1); rm.envMapIntensity = wet ? 1.6 : 1; } // 젖은 길: 어둡고 하늘이 비침
     street?.setNight?.(f);
   };
   const setWeather = (kind) => { wxNow = kind; applyLight(); };
