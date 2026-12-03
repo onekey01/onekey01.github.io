@@ -8,7 +8,7 @@ import { asphaltTexture } from './textures.js';
 const COL = [0x35363a, 0x3a3b3f, 0x6b5a45, 0x7d7468, 0x735638]; /* 걷는 길 = 다져진 흙길 색(회색 콘크리트처럼 보여 산길로 안 읽혔음 — 무무 님 2026-12-03) */ // 큰 찻길 · 작은 찻길 · 걷는 길 · 계단 · 나무 데크
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (x, z) => groundAt(x, z).y) {
+export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (x, z) => groundAt(x, z).y, walkW = () => 0) {
   // 찻길(아스팔트 무늬) · 걷는 길(색) · 가운데 노란 선 — 세 묶음
   const CAR = { P: [], U: [], I: [] }, FOOT = { P: [], C: [], I: [] }, LP = [], li = [], cells = new Set(), G = 2, gaps = [], col = new THREE.Color(); let inside = 0;
   const mark = (x, z, r) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) cells.add(gx * 100003 + gz); };
@@ -25,8 +25,10 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
       const [x, z] = pts[k], nr = near[k]; len += STEP;
       const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)]; let tx = b[0] - a[0], tz = b[1] - a[1]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       // 이 단면의 점들 — 하나라도 코스 길 면 안에 들어가면 그 단면은 그리지 않음(띠의 「가장자리」가 코스 위로 올라오지 않게: 가운데 선만 보고 자르면 비스듬히 만나는 길이 차로를 덮음)
-      const sec = []; let ok = nr.dist >= edgeMin;
-      for (let m = 0; m < M && ok; m++) { const o = -hw + (w * m) / (M - 1), ex = x + tz * o, ez = z - tx * o, d = m === (M - 1) / 2 ? nr : path.nearest(ex, ez); if (d.dist < edgeMin) { ok = false; break; } sec.push([ex, ez, d, o]); }
+      const eMin = car ? edgeMin : edgeMin + walkW(nr.i, sideOf(nr.i, x, z)); /* 걷는 길: 그 자리 인도 폭만큼 더 밖에서 끊음(벽돌 인도 턱 위에 조각이 걸쳤음) */
+      const sec = []; let ok = nr.dist >= eMin;
+      for (let m = 0; m < M && ok; m++) { const o = -hw + (w * m) / (M - 1), ex = x + tz * o, ez = z - tx * o, d = m === (M - 1) / 2 ? nr : path.nearest(ex, ez); if (d.dist < eMin) { ok = false; break; } sec.push([ex, ez, d, o]); }
+      let top = car && ok ? surfAt(x, z) : 0; /* 찻길은 가로로 수평(가운데 땅 높이 — 산 쪽은 땅에 묻히고 골짜기 쪽은 옆 비탈면이 받침. 가장 높은 땅에 맞추면 길이 단처럼 솟았음): 점마다 땅을 따라가면 비탈에서 가장자리가 땅에 묻혀 들쭉날쭉했음 */
       if (!ok) { if (prev !== null || was) { /* 방금까지 그리다가 코스에 닿음 = 만나는 자리 */ } prev = null;
         if (k > 0 && near[k - 1].dist >= edgeMin && nr.dist < roadHalf + hw + 1.5 || k + 1 < pts.length && near[k + 1].dist >= edgeMin && nr.dist < roadHalf + hw + 1.5) {
           const i0 = Math.max(0, nr.i - 1), i1 = Math.min(path.n, nr.i + 1), px = path.x[i1] - path.x[i0], pz = path.z[i1] - path.z[i0];
@@ -37,10 +39,13 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
       const lv = (q) => { const j = Math.max(0, Math.min(pts.length - 1, q)); return Math.abs(surfAt(pts[j][0], pts[j][1]) - path.y[near[j].i]) < 1.5; }, level = car && lv(k - 7) && lv(k + 7); /* 앞뒤 9 m 도 코스와 높이가 비슷해야 「이어지는 길」 — 비탈 아래를 지나가는 길은 잇지 않음 */
       const base = B.P.length / 3;
       if (!car) { col.setHex(COL[kind]); if (kind === 3) col.multiplyScalar(Math.floor(len / 0.5) % 2 ? 0.82 : 1.05); else col.multiplyScalar(0.94 + 0.12 * Math.abs(Math.sin(len * 0.37))); } // 계단: 디딤판 줄무늬 · 흙길: 살짝 얼룩
-      for (const [ex, ez, d, o] of sec) { const ry = path.y[d.i] + 0.1, sy = surfAt(ex, ez) + (car ? 0.14 : LIFT), t = car && level && Math.abs(sy - ry) < 0.9 ? smooth(roadHalf, roadHalf + 3, d.dist) : 1, y = ry + (sy - ry) * t; /* 찻길만, 땅 높이가 코스와 0.9 m 안으로 비슷할 때만 코스 높이로 이어 줌(높이가 다른 길을 억지로 이으면 울타리 옆에 판이 떴음). 걷는 길은 늘 땅 높이 */ // 코스에 붙은 3 m 는 코스 높이에서 땅 높이로
+      for (const [ex, ez, d, o] of sec) { const ry = path.y[d.i] + 0.1, sy = (car ? top : surfAt(ex, ez)) + (car ? 0.2 : LIFT), t = car && level && Math.abs(sy - ry) < 0.9 ? smooth(roadHalf, roadHalf + 3, d.dist) : 1, y = ry + (sy - ry) * t; /* 찻길만, 땅 높이가 코스와 0.9 m 안으로 비슷할 때만 코스 높이로 이어 줌(높이가 다른 길을 억지로 이으면 울타리 옆에 판이 떴음). 걷는 길은 늘 땅 높이 */ // 코스에 붙은 3 m 는 코스 높이에서 땅 높이로
         if (d.dist < roadHalf - 0.2) inside++;
         B.P.push(ex, y, ez); if (car) B.U.push((o + hw) / 8, len / 8); else B.C.push(col.r, col.g, col.b); }
-      if (prev !== null) for (let m = 0; m < M - 1; m++) B.I.push(prev + m, base + m, prev + m + 1, prev + m + 1, base + m, base + m + 1);
+      if (car) for (const q of [sec[0], sec[M - 1]]) { B.P.push(q[0] + tz * Math.sign(q[3]) * 1.2, B.P[(base + (q === sec[0] ? 0 : M - 1)) * 3 + 1] - 2.2, q[1] - tx * Math.sign(q[3]) * 1.2); B.U.push((q[3] + hw) / 8 + 0.3, len / 8); } /* 길 옆 비탈면(아래로 2.2 m): 수평으로 올린 쪽이 공중에 뜨지 않게 */
+      const NV = car ? M + 2 : M;
+      if (prev !== null) { for (let m = 0; m < M - 1; m++) B.I.push(prev + m, base + m, prev + m + 1, prev + m + 1, base + m, base + m + 1);
+        if (car) { B.I.push(prev + M, base + M, prev, prev, base + M, base, prev + M - 1, base + M - 1, prev + M + 1, prev + M + 1, base + M - 1, base + M + 1); } }
       if (kind === 0) { const lb = LP.length / 3, cy = B.P[(base + (M - 1) / 2) * 3 + 1]; for (const o of [-0.12, 0.12]) LP.push(x + tz * o, cy + 0.03, z - tx * o); if (prev !== null && lb >= 2) li.push(lb - 2, lb, lb - 1, lb - 1, lb, lb + 1); } // 큰 찻길 가운데 노란 선
       mark(x, z, hw + 1.2); prev = base; was = true;
     }

@@ -3,6 +3,7 @@
 // 받지 못하면(오프라인·키 만료 등) 아무것도 바꾸지 않음 → 지금의 상자 건물이 그대로 남음.
 // 높이(Claude 판단): height 값이 있으면 그 값, 없으면 지상 층수 × 3.2 m, 층수도 0이면 2층(6.4 m).
 import * as THREE from 'three';
+import { NIGHT } from './daylight.js';
 import { VWORLD_KEY } from './keys.js';
 
 export const BLDG_CREDIT = '건물: 브이월드(국토교통부) 공공저작물 출처표시';
@@ -117,15 +118,16 @@ export const KR_FAKE = {
 
 function wallMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (sh) => {
+  mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = NIGHT;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 wuv; varying vec2 vW; varying float vUp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wuv; vUp = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying float vUp;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying float vUp; uniform float uNight;')
       .replace('#include <map_fragment>', `
         if (vUp < 0.5) {
           vec2 cell = fract(vec2(vW.x / 3.0, vW.y / ${BLDG.storey.toFixed(2)}));
           float win = step(0.24, cell.x) * step(cell.x, 0.76) * step(0.34, cell.y) * step(cell.y, 0.78) * step(2.8, vW.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.43, 0.5), win * 0.6); /* 창문을 작고 옅게: 벽 색이 살아 보이게 */
+          { vec2 ci = floor(vec2(vW.x / 3.0, vW.y / ${BLDG.storey.toFixed(2)})); float lit = step(0.6, fract(sin(dot(ci, vec2(12.9898, 78.233))) * 43758.5453)); totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * win * lit * uNight * 0.8; } /* 밤: 창 열에 넷쯤 불 켜짐 */
           diffuseColor.rgb *= 0.93 + 0.07 * step(0.5, fract(vW.y / ${BLDG.storey.toFixed(2)}));
         }`);
   };

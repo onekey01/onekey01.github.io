@@ -11,6 +11,7 @@ import { hiresPainter } from './hires.js';
 import { buildStreet, STREET, STYLES } from './street.js';
 import { buildParkedCars } from './cars.js';
 import { buildSideRoads } from './sideroads.js';
+import { NIGHT } from './daylight.js';
 import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE, cellKey } from './bldg.js';
 import { VWORLD_KEY } from './keys.js';
 
@@ -416,7 +417,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
-  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
+  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
@@ -825,7 +826,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     street?.setNight?.(f);
   };
   const setWeather = (kind) => { wxNow = kind; applyLight(); };
-  const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; applyLight(); };
+  const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; NIGHT.value = 1 - Math.min(1, Math.max(0, (d.f - 0.1) / 0.45)); applyLight(); };
   return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
 }
 
@@ -952,11 +953,11 @@ function satMaterial(sat, patchU) {
 /** 건물 재질: 창문 무늬를 미터 단위로 그림 (층 높이 storey m) */
 function buildingMaterial(storey, kr) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
-  mat.onBeforeCompile = (sh) => {
+  mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = NIGHT;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vONormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 bsc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vLoc = position * bsc; vONormal = normal; vRoofK = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) + step(18.0, bsc.y);')
       .replace('varying vec3 vONormal;', 'varying vec3 vONormal; varying float vRoofK;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vONormal; varying float vRoofK;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vONormal; varying float vRoofK; uniform float uNight;')
       .replace('#include <map_fragment>', `
         if (vONormal.y < 0.5) {
           float bu = abs(vONormal.x) > 0.5 ? vLoc.z : vLoc.x;
@@ -964,6 +965,7 @@ function buildingMaterial(storey, kr) {
           float win = step(0.2, cell.x) * step(cell.x, 0.8) * step(0.28, cell.y) * step(cell.y, 0.82) * step(3.5, vLoc.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, ${kr ? 'vec3(0.36, 0.43, 0.5), win * 0.6' : 'vec3(0.22, 0.27, 0.33), win * 0.8'});
           diffuseColor.rgb *= 0.92 + 0.08 * step(0.5, fract(vLoc.y / ${storey.toFixed(2)}));
+          { vec2 ci = floor(vec2(bu / 3.0, vLoc.y / ${storey.toFixed(2)})) + floor(vLoc.xz * 0.01); float lit = step(0.6, fract(sin(dot(ci, vec2(12.9898, 78.233))) * 43758.5453)); totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * win * lit * uNight * 0.8; }
         } else { ${kr ? 'if (vRoofK < 0.45) diffuseColor.rgb = vec3(0.43, 0.6, 0.47); else ' : ''}diffuseColor.rgb *= 0.62; }`); // 국내: 낮은 건물 옥상 초록 방수칠
   };
   return mat;

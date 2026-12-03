@@ -46,6 +46,11 @@ const saveProf = () => { store.set('bike2.profile', prof); cloud?.push(localData
    앱을 켤 때와 클라우드 자료를 합친 뒤에 돌림(다른 기기·클라우드에 남은 것이 되살아나지 않게). 경험치는 건드리지 않음 — 따로 정할 일 */
 function purgeTestRides() { const h = store.get('bike2.history', []), bad = h.filter((r) => r.test); if (!bad.length) return 0; store.set('bike2.history', h.filter((r) => !r.test)); for (const r of bad) cloud?.removeRide(r.id); return bad.length; }
 purgeTestRides();
+/* 시험 모드로 얻은 경험치 빼기(무무 님 2026-12-03 「시험모드는 경험치를 빼는게 맞아」): 시험 기록이 이미 지워진 기기가 있어 「뺄 값」을 알 수 없음
+   → 남아 있는 진짜 주행 기록의 경험치를 다시 합산해 그 값으로 맞춤(늘리지는 않음). 한 번만 하고 prof.xpFix 로 표시.
+   계정 합칠 때: 양쪽 다 고친 상태면 큰 값, 아니면 합친 기록으로 다시 셈(cloud.js 가 xpFix 를 그렇게 넘김). 산 물건은 그대로 둠(쓸 수 있는 경험치는 0 아래로 안 내려감) */
+function recountXp() { const sum = store.get('bike2.history', []).filter((r) => !r.test).reduce((a, r) => a + (Number.isFinite(r.xp) ? r.xp : xpFromKcal(r.kcal || 0)), 0); const was = prof.xp || 0; prof.xp = Math.min(was, Math.round(sum)); prof.xpFix = 1; store.set('bike2.profile', prof); return was - prof.xp; }
+if (!prof.xpFix && !window.__recTest) recountXp(); /* __recTest: 경험치 규칙을 보는 자동 시험은 기록 없이 경험치만 넣고 시작하므로 건너뜀 */
 // 가진 물건(prof.items = { 물건 id: 낸 값 }). 상점이 생기기 전에 예전 레벨 보상으로 이미 풀어 둔 자전거 색은 값 0으로 가진 것으로 둠(한 번만 옮김)
 prof.items = prof.items || {};
 if (!prof.shopV) { let L = 1, x = prof.xp || 0; while (x >= 100 + 40 * (L - 1)) { x -= 100 + 40 * (L - 1); L++; } // 예전 레벨 기준(100, +40)
@@ -942,7 +947,7 @@ function boot() {
       Object.assign(prof, m.prof); store.set('bike2.profile', prof);
       const q = cfg.quality; Object.assign(cfg, m.cfg); store.set('bike2.cfg', cfg);
       store.set('bike2.history', m.history);
-      purgeTestRides();
+      purgeTestRides(); if (!prof.xpFix) { recountXp(); cloud?.push(localData()); }
       applyLook(); if (q !== cfg.quality) applyQuality(); if (mode === 'menu') renderMenu();
       applyAvatar(); applyPet(); showName();
       maybeOnboard(); // 계정 자료를 맞춘 뒤에 물음 (다른 기기에서 이미 답했으면 묻지 않음)

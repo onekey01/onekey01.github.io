@@ -59,7 +59,7 @@ export function initCloud(hooks) {
 }
 
 import { LOOK, clean, lookDoc } from './clouddoc.js';
-const profileDoc = (local) => ({ xp: local.prof.xp ?? 0, best: clean(local.prof.best ?? {}), done: clean(local.prof.done ?? {}), items: clean(local.prof.items ?? {}), shopV: local.prof.shopV ?? 1, petGift: local.prof.petGift ?? null, look: lookDoc(local.cfg), updatedAt: serverTimestamp() });
+const profileDoc = (local) => ({ xp: local.prof.xp ?? 0, xpFix: local.prof.xpFix ? 1 : 0, best: clean(local.prof.best ?? {}), done: clean(local.prof.done ?? {}), items: clean(local.prof.items ?? {}), shopV: local.prof.shopV ?? 1, petGift: local.prof.petGift ?? null, look: lookDoc(local.cfg), updatedAt: serverTimestamp() });
 
 /** 이 기기 자료와 계정 자료를 합침: 경험치는 큰 쪽, 최고 기록은 빠른 쪽, 완주 표시·산 물건은 둘 다, 운동 기록은 합집합 */
 async function sync(hooks) {
@@ -71,6 +71,7 @@ async function sync(hooks) {
   const cfg = { ...local.cfg };
   if (remote) {
     prof.xp = Math.max(local.prof.xp || 0, remote.xp || 0);
+    prof.xpFix = local.prof.xpFix && remote.xpFix ? 1 : 0; // 시험 경험치 정리: 양쪽 다 정리된 값일 때만 그대로 믿음 — 아니면 앱이 합친 기록으로 다시 셈
     prof.best = { ...(remote.best || {}) };
     for (const [k, v] of Object.entries(local.prof.best || {})) if (!prof.best[k] || v < prof.best[k]) prof.best[k] = v;
     prof.done = { ...(remote.done || {}), ...(local.prof.done || {}) };

@@ -17,3 +17,6 @@ export function daylight(mode, date, lat, lon) {
   if (mode === 'night') return { f: 0, warm: 0, elev: -30 };
   return fromElevation(sunElevation(date, lat, lon));
 }
+
+/** 밤 정도(0 낮 ~ 1 밤): 건물 창 불빛 셰이더가 함께 봄 — world.setDaylight 가 맞춤 */
+export const NIGHT = { value: 0 };

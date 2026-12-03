@@ -49,7 +49,7 @@ const GROUND_BY = { // a·b·c = 활엽수 덩어리 세 가지 색 (참나무·
   summer: { a: [0.14, 0.34, 0.09], b: [0.17, 0.38, 0.1], c: [0.15, 0.36, 0.1], amt: 0.35 },
   spring: { a: [0.42, 0.58, 0.2], b: [0.95, 0.78, 0.84], c: [0.5, 0.62, 0.22], amt: 0.7 },
   autumn: { a: [0.6, 0.33, 0.08], b: [0.9, 0.66, 0.08], c: [0.72, 0.13, 0.05], amt: 0.8 },
-  winter: { a: [0.42, 0.29, 0.16], b: [0.46, 0.31, 0.17], c: [0.38, 0.26, 0.14], /* 낙엽 갈색 — 전엔 회색에 가까워 흐린 날 「회색 맨바닥」으로 보였음(무무 님 2026-12-02) */ amt: 0.92, pineAmt: 0.3, snow: 0 } /* 눈 얼룩 0: 띄엄띄엄 깔린 눈이 달릴 때 「회색 맨바닥」으로 보였음(무무 님 2026-12-02). 눈은 날씨가 눈일 때만 쓰도록 남겨 둠 */,
+  winter: { a: [0.42, 0.29, 0.16], b: [0.46, 0.31, 0.17], c: [0.38, 0.26, 0.14], /* 낙엽 갈색 — 전엔 회색에 가까워 흐린 날 「회색 맨바닥」으로 보였음(무무 님 2026-12-02) */ amt: 0.92, pineAmt: 0.8, pine: [0.3, 0.3, 0.15], snow: 0 } /* 겨울 소나무 얼룩은 솔잎 깔린 누런 풀색 — 전엔 사진의 선명한 초록이 그대로 남아 겨울 비탈에 초록 얼룩이 졌음 */ /* 눈 얼룩 0: 띄엄띄엄 깔린 눈이 달릴 때 「회색 맨바닥」으로 보였음(무무 님 2026-12-02). 눈은 날씨가 눈일 때만 쓰도록 남겨 둠 */,
 };
 /** 길가 풀잎 색 곱하기 (grass.js 가 씀): 가을 누런 기, 겨울 마른 풀 */
 export const GRASS_TINT = { value: new THREE.Vector3(1, 1, 1) };
@@ -62,7 +62,7 @@ export function setSeason(name) {
       u.bloom.value[k].set(...((v.bloom && v.bloom[k]) || [1, 1, 1])); u.bloomAmt.value[k] = v.bloomAmt?.[k] ?? 0; }
     u.vary.value = v.vary ?? 0; u.twig.value = v.twig ?? 0; }
   GRASS_TINT.value.set(...GRASS_BY[SEASON]);
-  const gb = GROUND_BY[SEASON]; GROUND_U.a.value.set(...gb.a); GROUND_U.b.value.set(...gb.b); GROUND_U.c.value.set(...gb.c); GROUND_U.amt.value = gb.amt; GROUND_U.pineAmt.value = gb.pineAmt || 0; GROUND_U.snow.value = gb.snow || 0; GROUND_U.floor.value.set(...FLOOR_BY[SEASON]);
+  const gb = GROUND_BY[SEASON]; GROUND_U.a.value.set(...gb.a); GROUND_U.b.value.set(...gb.b); GROUND_U.c.value.set(...gb.c); GROUND_U.amt.value = gb.amt; GROUND_U.pineAmt.value = gb.pineAmt || 0; GROUND_U.pine.value.set(...(gb.pine || [0.1, 0.22, 0.1])); GROUND_U.snow.value = gb.snow || 0; GROUND_U.floor.value.set(...FLOOR_BY[SEASON]);
   for (const f of SEASON_HOOKS) f(SEASON);
   return SEASON;
 }
