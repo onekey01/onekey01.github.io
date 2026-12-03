@@ -42,7 +42,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
       for (const [ex, ez, d, o] of sec) { const ry = path.y[d.i] + 0.1, sy = (car ? top : surfAt(ex, ez)) + (car ? 0.2 : LIFT), t = car && level && Math.abs(sy - ry) < 0.9 ? smooth(roadHalf, roadHalf + 3, d.dist) : 1, y = ry + (sy - ry) * t; /* 찻길만, 땅 높이가 코스와 0.9 m 안으로 비슷할 때만 코스 높이로 이어 줌(높이가 다른 길을 억지로 이으면 울타리 옆에 판이 떴음). 걷는 길은 늘 땅 높이 */ // 코스에 붙은 3 m 는 코스 높이에서 땅 높이로
         if (d.dist < roadHalf - 0.2) inside++;
         B.P.push(ex, y, ez); if (car) B.U.push((o + hw) / 8, len / 8); else B.C.push(col.r, col.g, col.b); }
-      if (car) for (const q of [sec[0], sec[M - 1]]) { B.P.push(q[0] + tz * Math.sign(q[3]) * 1.2, B.P[(base + (q === sec[0] ? 0 : M - 1)) * 3 + 1] - 2.2, q[1] - tx * Math.sign(q[3]) * 1.2); B.U.push((q[3] + hw) / 8 + 0.3, len / 8); } /* 길 옆 비탈면(아래로 2.2 m): 수평으로 올린 쪽이 공중에 뜨지 않게 */
+      if (car) for (const q of [sec[0], sec[M - 1]]) { let kx = q[0] + tz * Math.sign(q[3]) * 1.2, kz = q[1] - tx * Math.sign(q[3]) * 1.2; if (path.nearest(kx, kz).dist < roadHalf + 0.2) { kx = q[0]; kz = q[1]; } /* 코스 쪽으로는 벌리지 않음(곧게 내림) */ B.P.push(kx, B.P[(base + (q === sec[0] ? 0 : M - 1)) * 3 + 1] - 2.2, kz); B.U.push((q[3] + hw) / 8 + 0.3, len / 8); } /* 길 옆 비탈면(아래로 2.2 m): 수평으로 올린 쪽이 공중에 뜨지 않게 */
       const NV = car ? M + 2 : M;
       if (prev !== null) { for (let m = 0; m < M - 1; m++) B.I.push(prev + m, base + m, prev + m + 1, prev + m + 1, base + m, base + m + 1);
         if (car) { B.I.push(prev + M, base + M, prev, prev, base + M, base, prev + M - 1, base + M - 1, prev + M + 1, prev + M + 1, base + M - 1, base + M + 1); } }
