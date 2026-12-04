@@ -12,7 +12,7 @@ import { buildStreet, STREET, STYLES } from './street.js';
 import { buildParkedCars } from './cars.js';
 import { buildSideRoads } from './sideroads.js';
 import { NIGHT } from './daylight.js';
-import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE, cellKey } from './bldg.js';
+import { fetchBuildings, buildBuildings, BLDG, osmFeatures, footprintGrid, KR_FAKE, cellKey, applyBldgFix } from './bldg.js';
 import { VWORLD_KEY } from './keys.js';
 
 const DEFAULT_SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
@@ -371,13 +371,15 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 길가 세밀 굴곡 (실제 지형 코스): 풀밭은 잔잔한 둔덕, 숲은 조금 더, 가파른 비탈은 바위가 튀어나온 능선. 길 바로 옆은 평평 + 얕은 도랑
   // ※ 실제 측량이 아니라 경사·위성사진 색에 맞춰 그럴듯하게 만든 굴곡
   let srY = null;
+  const pEnds = [[0, 1], [path.n, path.n - 1]].map(([e, j]) => { const ox = path.x[e] - path.x[j], oz = path.z[e] - path.z[j], l = Math.hypot(ox, oz) || 1; return [path.x[e], path.z[e], ox / l, oz / l]; });
+  const endBeh = (x, z) => pEnds.some(([ex, ez, ox, oz]) => (x - ex) * ox + (z - ez) * oz > 0.5 && Math.hypot(x - ex, z - ez) < 40); /* 코스 끝 너머(삼거리) — sideroads.js 의 beh 와 같은 뜻 */
   const groundAt = bankOn ? (x, z) => { const g = groundAt0(x, z), near = path.nearest(x, z); if (near.dist < blend1W && near.dist > blend0N - 1) { const w = heightAt(x, z, blend0W, blend1W, near), nw = narrowAt(x, z, w, near); g.y += nw - Math.min(w, nw); }
     /* 갓길 올리기(무무 님 2026-12-04: 낙엽이 뜨고 옹벽과 길 사이에 틈): 길 옆 땅은 길 면보다 0.45 m 낮게 깔리는데 낙엽·옹벽·울타리는 길 높이에 맞춰 놓아 그 사이가 도랑처럼 비었음 → 갓길(길 가장자리 + shelf) 안은 길 면 바로 아래(−0.07 m)까지 올리고 그 밖 4 m 에 걸쳐 원래 땅으로 */
     /* 갓길 높이. 길 면 아래는 0.45 m 낮게 그대로 두고(땅이 길 위로 솟지 않게), 길 가장자리 바깥 1.3 m 에 걸쳐 「길 높이 − 0.07」까지 올림 → 갓길 끝(sh)까지 유지 → 그 밖 4 m 에 걸쳐 원래 땅.
        (2026-12-04 저녁: 길 면 아래까지 올렸다가 출발부 오르막에서 흙이 길 위로 솟았음 — 무무 님 사진. 길 가장자리 틈은 길 옆 비탈면(roadSkirt)이 가림) */
     const RH = course.roadHalf || 4, sh = lotFlat(near, x, z) || blend0N;
     if (near.dist < sh + 4) { const tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + 1.3, near.dist); g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
-    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1] * smoothstep(RH + 0.6, RH + 3, near.dist); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
+    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
     if (near.dist < RH + 0.3) g.y = Math.min(g.y, near.y - 0.3); /* 마지막 안전판: 길 면 아래 땅은 늘 길보다 0.3 m 넘게 낮음 */
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return q ? d * (1 - q[1]) : d; }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
@@ -450,7 +452,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
-  let osmFeats = kr && osmB ? osmFeatures(osmB) : null;
+  let osmFeats = kr && osmB ? osmFeatures(osmB) : null; applyBldgFix(osmFeats, course.bldgFix);
   /* 눈에 띄는 건물(코스에서 정함): 그 자리의 상자 건물을 빼고 모양을 따로 지음. landmarks: [{ at: [경도, 위도], kind: 'colonnade', h }]
      colonnade = 기둥이 둘러선 넓은 지붕 건물(국립극장 해오름극장 — 출발점 정면, 로드뷰). 건물 자리·크기는 OSM 바닥 모양에서 가져옴 */
   const marks = [], cen = (f) => { let x = 0, z = 0; for (const [lo, la] of f.rings[0]) { const q = path.ll(lo, la); x += q[0]; z += q[1]; } return [x / f.rings[0].length, z / f.rings[0].length]; };
@@ -585,12 +587,15 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
      왕복 코스의 양 끝 바깥 반원(반지름 230 m)에 나무를 채움 — 건물·갈림길·주차장 자리는 피함. 내려올 때는 이쪽이 정면 */
   if (kr && path.outback) for (const [ie, dir] of [[0, -1], [path.n, 1]]) {
     const j = ie === 0 ? 1 : path.n - 1; let tx = (path.x[ie] - path.x[j]), tz = (path.z[ie] - path.z[j]); const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl; /* 코스 바깥쪽 방향 */
-    for (let k = 0, put = 0; k < 900 && put < 300; k++) {
-      const a = (rand() - 0.5) * Math.PI * 1.15, r = 9 + Math.sqrt(rand()) * 220, cx = Math.cos(a), sn = Math.sin(a), x = path.x[ie] + (tx * cx - tz * sn) * r, z = path.z[ie] + (tz * cx + tx * sn) * r;
+    for (let k = 0, put = 0; k < 4000 && put < 1000; k++) { /* 1000그루(약 9 m 간격): 300그루로는 18 m 에 한 그루라 건너편이 민둥 흙바닥으로 보였음(무무 님 2026-12-04) */
+      const a = (rand() - 0.5) * Math.PI * 1.15, r = 9 + Math.pow(rand(), 0.62) * 220, cx = Math.cos(a), sn = Math.sin(a), x = path.x[ie] + (tx * cx - tz * sn) * r, z = path.z[ie] + (tz * cx + tx * sn) * r;
       if (path.nearest(x, z).dist < 9 || (taken && taken(x, z, 2)) || (parked && parked.inLot(x, z))) continue;
       putTree(x, z, 0.8 + rand() * 0.7, undefined, rand() < 0.6); put++;
     }
   }
+  /* 큰 찻길 인도의 가로수(9 m 간격) — 찻길만 덩그러니 놓여 길로 안 읽혔음(무무 님 2026-12-04) */
+  const takenT = osmAll && sideRoads?.trees?.length ? footprintGrid(osmAll, path, 1.5) : null; /* 나무 띠는 건물 벽 바로 앞까지 */
+  if (kr) for (const [x, z, y, row] of sideRoads?.trees || []) { if (row && ((takenT && takenT(x, z, 0)) || (parked && parked.inLot(x, z)))) continue; putTree(x, z, row ? 0.9 + rand() * 0.5 : 0.8 + rand() * 0.25, row ? undefined : y, row ? rand() < 0.5 : true); } /* row 1 = 인도 뒤 나무 띠(6 m 간격, 소나무 섞음): 로드뷰에서 큰길 건너편은 나무에 가려 건물 윗부분만 보임 */
   // 길가 덤불 (실사 사진판)
   const SHR = ['shrub_b', 'shrub_c'].filter((k) => IMP[k]);
   const BUSH = ['bush_a', 'bush_b'].filter((k) => IMP[k]); // 코드로 만든 개나리 꼴 덤불
@@ -719,6 +724,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const flush = () => { // 받아 둔 칸들을 한꺼번에 바꿔 끼움 (그물 수를 줄이려고 약 1.5초마다)
       timer = 0; if (gone || !keys.length) return;
       const feats = marks.length || course.bldgClear ? pend.filter((f) => !inMark(f)) : pend, ks = new Set(keys); pend = []; keys = []; /* 따로 지은 눈에 띄는 건물 자리는 건너뜀 */
+      applyBldgFix(feats, course.bldgFix);
       const mesh = feats.length ? buildBuildings(feats, path, groundAt, rb) : null;
       if (mesh) { group.add(mesh); realB.count += mesh.userData.count; if (realB.state !== 'ok') { realB.state = 'ok'; realB.onReady?.(); } }
       for (const k of ks) { const m = osmCells.get(k); if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); osmCells.delete(k); } } // 그 칸의 OSM 건물 빼기

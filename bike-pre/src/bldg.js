@@ -89,12 +89,29 @@ export async function loadOsmBuildings(id) {
 }
 
 /** 실제 건물이 차지한 자리 (가짜 상자가 겹쳐 서지 않게): taken(x, z, 반지름) */
+/** 로드뷰에서 직접 본 건물의 높이·색을 덮어씀(무무 님 2026-12-04: 「건물 높이를 짐작할 땐 로드뷰를 참고해」). fix = [[경도, 위도, 높이 m, 색]] — 그 점을 품은 건물 */
+export function applyBldgFix(feats, fix) {
+  if (!feats || !fix) return feats;
+  for (const [lo, la, h, colr] of fix) for (const f of feats) { const R = f.rings[0]; let inn = false;
+    for (let i = 0, j = R.length - 1; i < R.length; j = i++) if ((R[i][1] > la) !== (R[j][1] > la) && lo < (R[j][0] - R[i][0]) * (la - R[i][1]) / (R[j][1] - R[i][1]) + R[i][0]) inn = !inn;
+    if (!inn) { let ax = 0, ay = 0; for (const q of R) { ax += q[0]; ay += q[1]; } inn = Math.hypot((ax / R.length - lo) * 88000, (ay / R.length - la) * 111000) < 5; } /* 꼭짓점 평균점으로 적어 둔 좌표(오목한 건물은 그 점이 바닥 밖일 수 있음) */
+    if (inn) { if (!f.h) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; } }
+  return feats;
+}
+
 export function footprintGrid(feats, path, pad) {
   const G = 8, cells = new Set();
   for (const f of feats) {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const [lo, la] of f.rings[0]) { const [x, z] = path.ll(lo, la); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    for (let gx = Math.floor((x0 - pad) / G); gx <= Math.floor((x1 + pad) / G); gx++) for (let gz = Math.floor((z0 - pad) / G); gz <= Math.floor((z1 + pad) / G); gz++) cells.add(gx * 100003 + gz);
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; const R = [];
+    for (const [lo, la] of f.rings[0]) { const [x, z] = path.ll(lo, la); R.push([x, z]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    /* 건물 「바닥 모양」에 닿는 칸만 표시. 전엔 바닥을 둘러싼 네모 전체를 막아, 비스듬히 놓인 긴 건물(출발점 건너편 호텔) 앞마당이 통째로 나무 없는 흙바닥이 됐음(무무 님 2026-12-04) */
+    const reach = pad + G * 0.71;
+    for (let gx = Math.floor((x0 - pad) / G); gx <= Math.floor((x1 + pad) / G); gx++) for (let gz = Math.floor((z0 - pad) / G); gz <= Math.floor((z1 + pad) / G); gz++) {
+      const cx = (gx + 0.5) * G, cz = (gz + 0.5) * G; let inn = false, near = false;
+      for (let i = 0, j = R.length - 1; i < R.length && !near; j = i++) { const [ax, az] = R[i], [bx, bz] = R[j];
+        if ((az > cz) !== (bz > cz) && cx < (bx - ax) * (cz - az) / (bz - az) + ax) inn = !inn;
+        const dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / L)); if (Math.hypot(cx - ax - t * dx, cz - az - t * dz) < reach) near = true; }
+      if (inn || near) cells.add(gx * 100003 + gz); }
   }
   return (x, z, r) => {
     for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) if (cells.has(gx * 100003 + gz)) return true;
@@ -156,6 +173,7 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
     const h = (f.h || fl * BLDG.storey) * (path.scale || 1), y0 = gmin - 1.2, y1 = gmax + h;
     const pal = fl >= 10 ? COL.apt : fl >= 4 ? COL.mid : COL.low;
     col.setHex(pal[Math.floor(rand() * pal.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.06);
+    if (f.col) col.setHex(f.col); /* 로드뷰에서 본 색(코스의 bldgFix) */
     roof.copy(col).multiplyScalar(0.62); if (fl <= 5 && rand() < 0.45) roof.setHex(0x6e9a78); // 낮은 건물 옥상 초록 방수칠
     // 벽
     let u = 0;
@@ -166,6 +184,10 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
       for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(col.r, col.g, col.b); }
       W.push(u, y0 - gmin, u + len, y0 - gmin, u, y1 - gmin, u + len, y1 - gmin); u += len;
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      if (fl >= 3) { /* 옥상 난간 턱(0.9 m, 한 톤 어둡게): 벽이 지붕과 칼같이 만나 상자처럼 보였음(무무 님 2026-12-04) */
+        const pb = P.length / 3, pk = 0.74; P.push(ax, y1, az, bx, y1, bz, ax, y1 + 0.9, az, bx, y1 + 0.9, bz);
+        for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(col.r * pk, col.g * pk, col.b * pk); W.push(0, 0); }
+        idx.push(pb, pb + 1, pb + 2, pb + 1, pb + 3, pb + 2); }
     }
     // 지붕
     const tri = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []), base = P.length / 3;
