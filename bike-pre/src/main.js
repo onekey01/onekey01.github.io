@@ -884,7 +884,7 @@ function pause(on) {
   ride.paused = on; $('mPause').classList.toggle('show', on); $('pQuitYes').style.display = 'none'; $('pQuit').style.display = 'block';
   if (on) { $('pauseInfo').textContent = `${course.name} · ${fmtTime(ride.moving)} · ${(ride.d / 1000).toFixed(2)} km · 경험치 +${rideXp()}`; ride.v = 0; }
 }
-$('btnPause').onclick = () => pause(true);
+$('btnCredits').onclick = () => $('mCredits').classList.add('show'); /* 일시정지 단추는 없앰(무무 님 2026-12-04: 그만하기와 같은 창이 떠서 필요 없음). 출처는 설정 → 「자료 출처 보기」 창에서 크게 */
 /* 시점: 지금 시점(뒤에서 따라감) ↔ 바이커 시선(1인칭). 버튼 또는 V 키 */
 const viewLabel = () => { $('btnView').textContent = cfg.view === 'fp' ? '🎥 뒤에서 보기' : '🚴 바이커 시선'; };
 function toggleView() { cfg.view = cfg.view === 'fp' ? 'chase' : 'fp'; saveCfg(); viewLabel(); P.cam.set(0, 0, 0); toast(cfg.view === 'fp' ? '바이커 시선으로 바꿨어요' : '뒤에서 따라가는 시점으로 바꿨어요', 1500); }
