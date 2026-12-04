@@ -603,19 +603,19 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const cleared = (i, key) => { const d = i * path.step; return (course.streetExtras?.clear || []).some(([a, b, k]) => d >= a && d <= b && (k === key || k === 'B')); };
   const parkShrub = useImp && SHR.length && street?.mask.park; // 공원길: 산 쪽 길가 덤불 줄(개나리 — 로드뷰 남산공원길)
   if (useImp && SHR.length && (!th.city || parkShrub)) {
-    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3) + (parkShrub ? Math.ceil(n * path.step * 1.6) : 0), TIME); impN[k] = 0; }
+    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3) + (parkShrub ? Math.ceil(n * path.step * 3.2) : 0), TIME); impN[k] = 0; }
     if (parkShrub) {
       // 숲 아래층: 늘푸른 덤불로 나무 밑 빈 땅을 메움 (2.2 m 마다 양쪽 2개씩, 길에서 5.6~32 m, 가까울수록 빽빽)
-      const EV = SHR.filter((k) => k.startsWith('shrub'));
+      const EV = BUSH.length ? BUSH : SHR.filter((k) => k.startsWith('shrub')); /* 사진판 덤불(shrub_b·c)은 비탈 위에서 올려다보면 검은 잔가지 조각으로만 나와 숲 아래층이 사실상 안 보였음(옆에서 찍어 확인, 2026-12-04) → 코드로 만든 덤불(bush_a·b)로 */
       if (EV.length) for (let dd = 0; dd < n * path.step; dd += 2.2) {
         const i = Math.min(n, Math.round(dd / path.step)); if (!street.mask.park[i]) continue;
         const i1 = Math.min(n, i + 1), i0 = Math.max(0, i - 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
-        for (const [key, sg] of [['L', 1], ['R', -1]]) for (let q = 0; q < 2; q++) {
+        for (const [key, sg] of [['L', 1], ['R', -1]]) for (let q = 0; q < 5; q++) { /* 한쪽 2 → 5개: 로드뷰의 비탈은 잡목 덤불로 덮여 있는데 우리는 맨땅에 드문드문했음(겨울 비교 2026-12-04) */
           const st = street.mask[key][i], lat = STREET.roadHalf + (st ? 0.2 + STYLES[st].w + 1.1 : 1.6) + Math.pow(rand(), 1.5) * 26, fw = (rand() - 0.5) * 2.2, x = path.x[i] + sx * sg * lat - sz * fw, z = path.z[i] + sz * sg * lat + sx * fw;
           if (cleared(i, key) || path.nearest(x, z).dist < STREET.roadHalf + 1.3 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
-          const k = EV[Math.floor(rand() * EV.length)], f = (1.1 + rand() * 1.3) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28);
-          s.set(f * 1.25, f, f * 1.25); m.compose(new THREE.Vector3(x, groundObj(x, z) - 0.1, z), quat, s); tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.12);
-          if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impMesh[k].geometry.attributes.aKind.setX(impN[k], KIND.evergreen); impN[k]++; }
+          const k = EV[Math.floor(rand() * EV.length)], br = q >= 1 || rand() < 0.7, f = (br ? 0.8 + rand() * 1.0 : 1.1 + rand() * 1.3) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28); /* q 0 = 늘푸른 덤불, 나머지 = 잎 지는 잡목 */
+          s.set(f * (br ? 1.7 : 1.25), f, f * (br ? 1.7 : 1.25)); m.compose(new THREE.Vector3(x, groundObj(x, z) - 0.1, z), quat, s); tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.12);
+          if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impMesh[k].geometry.attributes.aKind.setX(impN[k], br ? KIND.brush : KIND.evergreen); impN[k]++; }
         }
       }
       for (let dd = 0, last = -1; dd < n * path.step; dd += 1.8 + rand() * 1.4) {
@@ -878,7 +878,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const moon = new THREE.Color(0x8fa6e6), dusk = new THREE.Color(0xff9a5c), nightSky = new THREE.Color(0x5c6ea8), nightGnd = new THREE.Color(0x1c2236), lerp = (a, b, t) => a + (b - a) * t;
   const applyLight = () => {
     const kind = wxNow, f = day.f, w = day.warm * (kind === 'clear' || kind === 'cloudy' ? 1 : 0.3);
-    const L = { clear: [2.8, 0.5, 0.9], cloudy: [2.0, 0.6, 1.0], overcast: [0.55, 0.9, 1.25], fog: [0.45, 0.9, 1.2], rain: [0.4, 0.85, 1.15], snow: [0.6, 1.0, 1.3] }[kind] || [2.8, 0.5, 0.9];
+    const L = { clear: [3.05, 0.45, 0.72], cloudy: [2.1, 0.55, 0.9], /* 맑음·구름 조금: 해는 조금 세게, 둘러싼 빛은 약하게 → 길 위 나무 그림자가 또렷(로드뷰는 그림자가 길을 덮음, 2026-12-04). 전 값 2.8/0.5/0.9 · 2.0/0.6/1.0 */ overcast: [0.55, 0.9, 1.25], fog: [0.45, 0.9, 1.2], rain: [0.4, 0.85, 1.15], snow: [0.6, 1.0, 1.3] }[kind] || [2.8, 0.5, 0.9];
     sun.intensity = lerp(0.42, L[0] * lerp(1, 0.7, w), f); sun.color.copy(moon).lerp(sunCol0, f).lerp(dusk, w * 0.85);
     hemi.intensity = lerp(0.55, L[1], f); hemi.color.copy(nightSky).lerp(hemiSky0, f).lerp(dusk, w * 0.25); hemi.groundColor.copy(nightGnd).lerp(hemiGnd0, f);
     scene.environmentIntensity = L[2] * lerp(0.2, 1, f); scene.backgroundIntensity = lerp(0.06, 1, f) * lerp(1, 0.8, w);

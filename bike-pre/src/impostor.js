@@ -12,25 +12,25 @@ const N = 16, COLS = 8, ROWS = N / COLS;
  *  나무마다 종류(aKind)를 주고, 계절표가 종류별로 잎 색(col, 섞는 양 amt)·잎 남김(keep)·꽃(bloom, bloomAmt)을 정함.
  *  활엽수 종류: 0 참나무, 1 은행나무(가로수), 2 벚나무, 3 단풍나무 / 덤불: 0 개나리, 1 진달래, 2 늘푸른 덤불 / 침엽수: 0
  *  지금은 여름으로 고정(setSeason 을 부르면 바뀜). 색·비율은 Claude 판단으로 잡은 값 */
-export const KIND = { oak: 0, ginkgo: 1, cherry: 2, maple: 3, forsythia: 0, azalea: 1, evergreen: 2 };
+export const KIND = { oak: 0, ginkgo: 1, cherry: 2, maple: 3, forsythia: 0, azalea: 1, evergreen: 2, brush: 3 }; /* brush = 숲 아래 잎 지는 잡목 덤불(꽃 없음, 겨울엔 빽빽한 갈색 잔가지 — 로드뷰 남산 비탈) */
 const GROUP = (name) => (name.startsWith('broad') ? 'broad' : name.startsWith('shrub') || name.startsWith('bush') ? 'shrub' : 'conif');
 const V = (a) => new THREE.Vector3(...a), G = [0.2, 0.4, 0.12];
-const U = () => ({ col: { value: [0, 1, 2, 3].map(() => V(G)) }, amt: { value: [0, 0, 0, 0] }, keep: { value: [1, 1, 1, 1] }, bloom: { value: [0, 1, 2, 3].map(() => V([1, 1, 1])) }, bloomAmt: { value: [0, 0, 0, 0] }, vary: { value: 0 }, twig: { value: 0 } });
+const U = () => ({ col: { value: [0, 1, 2, 3].map(() => V(G)) }, amt: { value: [0, 0, 0, 0] }, keep: { value: [1, 1, 1, 1] }, bloom: { value: [0, 1, 2, 3].map(() => V([1, 1, 1])) }, bloomAmt: { value: [0, 0, 0, 0] }, vary: { value: 0 }, twig: { value: 0 }, bark: { value: 1 }, cover: { value: 0.35 } });
 export const SEASON_U = { broad: U(), conif: U(), shrub: U() };
 const k4 = (v) => (Array.isArray(v) && !Array.isArray(v[0]) && v.length !== 4 ? [v, v, v, v] : v); // 색 하나만 쓰면 네 종류 모두
 export const SEASONS = {
   summer: { // 짙은 녹음: 모든 잎을 짙은 녹색 쪽으로
     broad: { col: [[0.16, 0.4, 0.1], [0.24, 0.5, 0.12], [0.17, 0.41, 0.12], [0.19, 0.43, 0.11]], amt: [0.6, 0.6, 0.6, 0.6] },
-    shrub: { col: [[0.16, 0.4, 0.1], [0.14, 0.34, 0.12], [0.12, 0.3, 0.1]], amt: [0.4, 0.4, 0.3, 0] } },
+    shrub: { col: [[0.16, 0.4, 0.1], [0.14, 0.34, 0.12], [0.12, 0.3, 0.1], [0.15, 0.36, 0.11]], amt: [0.4, 0.4, 0.3, 0.4] } },
   spring: { // 벚꽃·개나리·진달래, 나머지는 연두 새잎(아직 덜 찬 잎)
     broad: { col: [[0.5, 0.66, 0.22], [0.55, 0.7, 0.25], [0.6, 0.62, 0.35], [0.62, 0.5, 0.25]], amt: [0.75, 0.75, 0.6, 0.7], keep: [0.8, 0.75, 0.95, 0.8], bloom: [[1, 1, 1], [1, 1, 1], [1.0, 0.79, 0.87], [1, 1, 1]], bloomAmt: [0, 0, 0.88, 0], vary: 0.2 },
-    shrub: { col: [[0.5, 0.62, 0.2], [0.4, 0.55, 0.22], [0.14, 0.34, 0.12]], amt: [0.6, 0.6, 0.3, 0], bloom: [[1.0, 0.85, 0.1], [0.93, 0.38, 0.62], [1, 1, 1]], bloomAmt: [0.85, 0.7, 0, 0] } },
+    shrub: { col: [[0.5, 0.62, 0.2], [0.4, 0.55, 0.22], [0.14, 0.34, 0.12], [0.42, 0.56, 0.2]], amt: [0.6, 0.6, 0.3, 0.6], keep: [1, 1, 1, 0.75], bloom: [[1.0, 0.85, 0.1], [0.93, 0.38, 0.62], [1, 1, 1]], bloomAmt: [0.85, 0.7, 0, 0] } },
   autumn: { // 은행 노랑·단풍 빨강·벚나무 주황·참나무 갈색, 나무마다 물든 정도가 다름
     broad: { col: [[0.66, 0.34, 0.08], [1.1, 0.85, 0.05], [1.05, 0.33, 0.04], [1.25, 0.05, 0.03]], amt: [0.9, 1.15, 1.0, 1.2], keep: [0.9, 0.92, 0.85, 0.96], vary: 0.3 /* 단풍 빨강을 강하게(무무 님 2026-12-02): 단풍나무는 덜 물든 나무 없이 전부 새빨갛게 */ },
-    shrub: { col: [[0.7, 0.55, 0.15], [0.7, 0.2, 0.1], [0.14, 0.32, 0.12]], amt: [0.8, 0.8, 0.3, 0], keep: [0.8, 0.8, 1, 1], vary: 0.4 } },
+    shrub: { col: [[0.7, 0.55, 0.15], [0.7, 0.2, 0.1], [0.14, 0.32, 0.12], [0.6, 0.42, 0.14]], amt: [0.8, 0.8, 0.3, 0.85], keep: [0.8, 0.8, 1, 0.8], vary: 0.4 } },
   winter: { // 활엽수는 잔가지만(참나무는 마른 잎 조금), 소나무는 푸름
-    broad: { col: [[0.3, 0.2, 0.09], [0.3, 0.22, 0.1], [0.3, 0.22, 0.1], [0.32, 0.14, 0.07]], amt: [1, 1, 1, 1], keep: [1, 1, 1, 1] }, /* 겨울 활엽수는 잎 진 나무 사진판으로 바뀌므로 지울 잎이 없음 */
-    shrub: { col: [[0.4, 0.3, 0.15], [0.4, 0.3, 0.15], [0.12, 0.27, 0.1]], amt: [1, 1, 0.5, 0], keep: [0, 0.03, 1, 1], twig: 1 },
+    broad: { col: [[0.3, 0.2, 0.09], [0.3, 0.22, 0.1], [0.3, 0.22, 0.1], [0.32, 0.14, 0.07]], amt: [1, 1, 1, 1], keep: [1, 1, 1, 1], bark: 0.6, cover: 1.1 }, /* 겨울 활엽수는 잎 진 나무 사진판으로 바뀌므로 지울 잎이 없음. bark: 줄기·가지를 어둡게(로드뷰는 검은 갈색, 우리는 밝은 회색이라 하늘에 묻혔음), cover: 멀리서 가는 가지가 사라지지 않게 */
+    shrub: { col: [[0.4, 0.3, 0.15], [0.4, 0.3, 0.15], [0.12, 0.19, 0.08], [0.25, 0.2, 0.15]], amt: [1, 1, 0.9, 1], keep: [0, 0.03, 1, 0.6], twig: 1 }, /* 잡목(3): 잎 자리의 60 % 를 갈색 잔가지 얼룩으로 남겨 빽빽한 겨울 덤불처럼 */
     conif: { col: [[0.1, 0.24, 0.12]], amt: [0.35, 0.35, 0.35, 0.35] } },
 };
 export let SEASON = 'summer';
@@ -62,7 +62,7 @@ export function setSeason(name) {
     for (let k = 0; k < 4; k++) {
       u.col.value[k].set(...((v.col && (v.col[k] || v.col[0])) || G)); u.amt.value[k] = v.amt?.[k] ?? 0; u.keep.value[k] = v.keep?.[k] ?? 1;
       u.bloom.value[k].set(...((v.bloom && v.bloom[k]) || [1, 1, 1])); u.bloomAmt.value[k] = v.bloomAmt?.[k] ?? 0; }
-    u.vary.value = v.vary ?? 0; u.twig.value = v.twig ?? 0; }
+    u.vary.value = v.vary ?? 0; u.twig.value = v.twig ?? 0; u.bark.value = v.bark ?? 1; u.cover.value = v.cover ?? 0.35; }
   GRASS_TINT.value.set(...GRASS_BY[SEASON]); GRASS_DRY.value = DRY_BY[SEASON];
   const gb = GROUND_BY[SEASON]; GROUND_U.a.value.set(...gb.a); GROUND_U.b.value.set(...gb.b); GROUND_U.c.value.set(...gb.c); GROUND_U.amt.value = gb.amt; GROUND_U.pineAmt.value = gb.pineAmt || 0; GROUND_U.pine.value.set(...(gb.pine || [0.1, 0.22, 0.1])); GROUND_U.snow.value = gb.snow || 0; GROUND_U.floor.value.set(...FLOOR_BY[SEASON]);
   for (const f of SEASON_HOOKS) f(SEASON);
@@ -92,10 +92,10 @@ const SEASON_FRAG = `{ float leaf = smoothstep(0.0, 0.05, diffuseColor.g - diffu
       diffuseColor.rgb = mix(diffuseColor.rgb, sCol[kd] * clamp(0.45 + lum * 1.1, 0.62, 1.0) /* 너무 밝으면 바래고, 너무 어두우면 단풍이 갈색으로 죽음 */, prog);
       diffuseColor.rgb = mix(diffuseColor.rgb, sBloom[kd] * (0.72 + 0.4 * hs), step(1.0 - sBloomAmt[kd], hc));
     }
-  } }
+  } else diffuseColor.rgb *= sBark; }
 `;
-const SEASON_HEAD = 'uniform vec3 sCol[4]; uniform float sAmt[4]; uniform float sKeep[4]; uniform vec3 sBloom[4]; uniform float sBloomAmt[4]; uniform float sVary, sTwig; varying float vKind, vHash;\n';
-const seasonUniforms = (name) => { const u = SEASON_U[GROUP(name)]; return { sCol: u.col, sAmt: u.amt, sKeep: u.keep, sBloom: u.bloom, sBloomAmt: u.bloomAmt, sVary: u.vary, sTwig: u.twig }; };
+const SEASON_HEAD = 'uniform vec3 sCol[4]; uniform float sAmt[4]; uniform float sKeep[4]; uniform vec3 sBloom[4]; uniform float sBloomAmt[4]; uniform float sVary, sTwig, sBark, sCover; varying float vKind, vHash;\n';
+const seasonUniforms = (name) => { const u = SEASON_U[GROUP(name)]; return { sCol: u.col, sAmt: u.amt, sKeep: u.keep, sBloom: u.bloom, sBloomAmt: u.bloomAmt, sVary: u.vary, sTwig: u.twig, sBark: u.bark, sCover: u.cover }; };
 export const TIME = { value: 0 }; // 바람 흔들림용 시계 (main 루프에서 올림) // 이름 → { map, nmap, w, h, H }
 
 export function loadImpostors(renderer) {
@@ -137,7 +137,7 @@ const MIXMAP = `#ifdef USE_MAP
 `;
 const COVER = `{ vec2 ts = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv * ts), dy = dFdy(vMapUv * ts);
   float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
-  diffuseColor.a = clamp(diffuseColor.a * (1.0 + lod * 0.35), 0.0, 1.0); }
+  diffuseColor.a = clamp(diffuseColor.a * (1.0 + lod * sCover), 0.0, 1.0); }
 `;
 function patchVertex(sh, imp, time, dims) {
   Object.assign(sh.uniforms, { uW: dims?.w || { value: imp.w }, uH: dims?.h || { value: imp.h }, uTime: time, uWind: WIND });
@@ -165,10 +165,10 @@ export function impostorTrees(name, count, time) {
         nw = normalize(mix(nw, normalize(vec3(0.0, 0.7, 0.0) + vToCam * 0.7), 0.3)); // 잎 뭉치는 빛이 비쳐 부드럽게 밝아짐
         normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>');
   };
-  mat.customProgramCacheKey = () => 'imp-' + name;
+  mat.customProgramCacheKey = () => 'imp2-' + name;
   const depth = new THREE.MeshDepthMaterial({ map: imp.map, alphaTest: 0.45, side: THREE.DoubleSide });
   depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time, dims); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + 'varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
-  depth.customProgramCacheKey = () => 'impd-' + name;
+  depth.customProgramCacheKey = () => 'impd2-' + name;
   if (bare) {
     const k = imp.H / bare.H; // 키를 잎 달린 나무와 맞춤
     const swap = (se) => { const B = se === 'winter' ? bare : imp, f = B === bare ? k : 1; mat.map = depth.map = B.map; normU.value = B.nmap; dims.w.value = B.w * f; dims.h.value = B.h * f; };
