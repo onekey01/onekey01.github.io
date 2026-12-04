@@ -321,7 +321,7 @@ function placeRider() {
 }
 // 1인칭 시선 방향: 몸 앞쪽(+z)을 보도록 뒤로 돌리고 28° 숙임 (손이 아래 수치 칸에 가리지 않게)
 const FP_LOOK = new THREE.Quaternion().setFromEuler(new THREE.Euler(-THREE.MathUtils.degToRad(28), Math.PI, 0, 'YXZ'));
-let fpAvg = null; const FP_SHAKE = 0.5; /* 바이커 시선 흔들림 세기: 1 = 몸 그대로, 0 = 흔들림 없음 */
+const CHASE_H = 2.4; let fpAvg = null; const FP_SHAKE = 0.5; /* 바이커 시선 흔들림 세기: 1 = 몸 그대로, 0 = 흔들림 없음 */
 function updateCamera(dt, menu) {
   const fp = !menu && cfg.view === 'fp'; rider.setFP(fp); rider.avatar?.fpClipUpdate(); if (headlamp) headlamp.userData.bulb.visible = !fp && headlamp.userData.spot.intensity > 0; /* 전구 모양: 낮에는 없음, 바이커 시선에서는 밤에도 안 보임(눈앞에 검은 공이 떠 보였음 — 무무 님 2026-12-03). 불빛은 그대로 */
   if (fp) { // 바이커 시선: 헬멧 카메라 위치에서 달리는 쪽을 보고, 고개를 살짝 숙여 손·핸들이 화면 아래에 보이게
@@ -366,12 +366,12 @@ function updateCamera(dt, menu) {
   }
   const rp = rider.root.position;
   if (P.inTurn) { // 유턴 중: 길 기준점이 반환점에서 뒤집히므로 라이더가 향한 쪽 뒤에서 천천히 따라 돎
-    const h = P.head, want = new THREE.Vector3(rp.x - h.x * 7.5, rp.y + 3.0, rp.z - h.z * 7.5), k = Math.min(1, dt * 2.2);
+    const h = P.head, want = new THREE.Vector3(rp.x - h.x * 7.5, rp.y + CHASE_H, rp.z - h.z * 7.5), k = Math.min(1, dt * 2.2);
     P.cam.lerp(want, k); P.look.lerp(new THREE.Vector3(rp.x + h.x * 14, rp.y + 1.2, rp.z + h.z * 14), k);
     camera.position.copy(P.cam); camera.lookAt(P.look); return;
   }
   const back = world.path.at(ride.d - 7.5), ahead = world.path.at(ride.d + 14);
-  const want = back.clone(); want.y += 3.0;
+  const want = back.clone(); want.y += CHASE_H; /* 뒤에서 보기 높이 = 로드뷰 카메라 높이(차 지붕 위 약 2.4 m) — 2026-12-04 무무 님: 로드뷰와 같은 높이여야 실제 보이는 만큼만 보임. 전엔 3.0 m */
   want.x += rp.x - P.pos.x; want.z += rp.z - P.pos.z;
   const k = P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 4); // 순간 이동(출발·코스 바꿈)이면 바로 따라붙음
   P.cam.lerp(want, P.cam.lengthSq() === 0 ? 1 : k);

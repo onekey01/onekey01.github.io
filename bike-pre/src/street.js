@@ -56,6 +56,20 @@ const parkPathTexture = () => canvasTex((g) => {
 });
 /** 나무 데크 (길 방향과 직각인 널) */
 const deckTexture = () => canvasTex((g) => { for (let y = 0; y < 16; y++) { const v = 118 + ((y * 37) % 5) * 7; g.fillStyle = `rgb(${v + 14},${v - 4},${v - 26})`; g.fillRect(0, y * 16, 256, 15); g.fillStyle = '#4a3c30'; g.fillRect(0, y * 16 + 15, 256, 1); } });
+/** 성곽 돌(한양도성): 다듬은 네모 돌을 줄 맞춰 쌓음 — 줄마다 높이가 다르고 돌 너비·색이 제각각, 이끼·물때 얼룩. 한 장 = 4.8 m */
+let fortTex = null;
+const fortressTexture = () => fortTex || (fortTex = canvasTex((g) => {
+  const R = (() => { let s = 20261204; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  g.fillStyle = '#2f2c28'; g.fillRect(0, 0, 256, 256);
+  const PAL = [[118, 112, 100], [104, 99, 90], [132, 124, 108], [92, 88, 82], [124, 114, 96], [110, 108, 102]];
+  let y = 0; while (y < 256) { const h = Math.min(256 - y, 15 + R() * 13); let x = -R() * 20;
+    while (x < 256) { const w = 20 + R() * 34, c = PAL[Math.floor(R() * PAL.length)], k = 0.85 + R() * 0.3;
+      g.fillStyle = `rgb(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k | 0})`; g.fillRect(x + 1, y + 1, w - 2, h - 2);
+      g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(x + 1, y + 1, w - 2, 1.5); g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x + 1, y + h - 3, w - 2, 2); /* 윗모서리 밝게·아랫모서리 어둡게 */
+      if (R() < 0.3) { g.fillStyle = `rgba(${70 + R() * 20 | 0},${84 + R() * 20 | 0},${58 + R() * 10 | 0},0.3)`; g.fillRect(x + 2 + R() * w * 0.4, y + 2, w * (0.3 + R() * 0.4), h - 4); } /* 이끼 */
+      x += w; } y += h; }
+  for (let k = 0; k < 1800; k++) { g.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,250,235'},${0.04 + R() * 0.07})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2); }
+}));
 /** 자연석 쌓기 옹벽 */
 const stoneTexture = () => canvasTex((g) => {
   g.fillStyle = '#4c4842'; g.fillRect(0, 0, 256, 256);
@@ -350,20 +364,29 @@ function cityExtras(group, path, mask, side, mk, extras) {
       g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.1, path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(path.x[i + 1] - path.x[i - 1], path.z[i + 1] - path.z[i - 1]); group.add(g);
     }
   }
-  // 성곽 돌담 (높이 2.6 m, 두께 1 m, 위가 살짝 들쭉날쭉한 대신 반듯하게)
+  /* 성곽 돌담(한양도성 남산 구간): 높이 1.9 m·두께 1 m 몸체 + 살짝 내민 덮개돌. 로드뷰 1800 m — 크기가 제각각인 어두운 회갈색 다듬은 돌을 줄 맞춰 쌓음, 길에서 보이는 높이는 차 지붕 남짓.
+     전엔 옹벽과 같은 무늬·WH m 라 성곽으로 안 읽혔음(무무 님 2026-12-04) */
+  const WH = 1.9;
   for (const [d0, d1, off, key, up0] of extras.wall || []) {
-    const W = [], wi = [], uv = [];
-    for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) for (const [o0, o1, h0, h1] of [[off, off, -5, 2.6], [off, off + 1, 2.6, 2.6], [off + 1, off + 1, -5, 2.6]]) { /* 앞면·윗면·뒷면 — 뒷면이 없어 뒤에서 보면 속이 비어 보였음(무무 님 2026-12-02). 바닥은 5 m 아래까지 내려 비탈에서도 뜨지 않게 */
+    const W = [], wi = [], uv = [], CP = [], ci = [];
+    for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) for (const [o0, o1, h0, h1] of [[off, off, -5, WH], [off, off + 1, WH, WH], [off + 1, off + 1, -5, WH]]) { /* 앞면·윗면·뒷면 — 뒷면이 없어 뒤에서 보면 속이 비어 보였음(무무 님 2026-12-02). 바닥은 5 m 아래까지 내려 비탈에서도 뜨지 않게 */
       const sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[i] === 3 ? 1 : -1; // 'W' = 보행로 쪽
       const base = W.length / 3;
-      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12 + (up0 || 0); W.push(path.x[j] + sx * sg * o0, y + h0 - (up0 || 0), path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); uv.push((j * path.step) / 2.4, h0 / 2.4, (j * path.step) / 2.4, h1 / 2.4 + (o1 - o0) / 2.4); }
+      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12 + (up0 || 0); W.push(path.x[j] + sx * sg * o0, y + h0 - (up0 || 0), path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); uv.push((j * path.step) / 4.8, h0 / 4.8, (j * path.step) / 4.8, h1 / 4.8 + (o1 - o0) / 4.8); }
       wi.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     }
     for (const j of [Math.round(d0 / path.step), Math.min(n, Math.round(d1 / path.step))]) { /* 양 끝 마구리(옆이 열려 있었음 — 무무 님 2026-12-02) */
       const sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[Math.min(j, n - 1)] === 3 ? 1 : -1, [sx, sz] = side(j), y = path.y[j] + 0.12 + (up0 || 0), base = W.length / 3;
-      for (const [o, hh] of [[off, -5], [off + 1, -5], [off, 2.6], [off + 1, 2.6]]) { W.push(path.x[j] + sx * sg * o, y + hh - (hh < 0 ? (up0 || 0) : 0), path.z[j] + sz * sg * o); uv.push((o - off) / 2.4, hh / 2.4); }
+      for (const [o, hh] of [[off, -5], [off + 1, -5], [off, WH], [off + 1, WH]]) { W.push(path.x[j] + sx * sg * o, y + hh - (hh < 0 ? (up0 || 0) : 0), path.z[j] + sz * sg * o); uv.push((o - off) / 4.8, hh / 4.8); }
       wi.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
-    mk(W, wi, new THREE.MeshStandardMaterial({ map: stoneTexture(), color: 0xd8d2c4, roughness: 1, side: THREE.DoubleSide }), uv);
+    { /* 덮개돌: 앞뒤로 0.14 m 내밀고 0.22 m 두께 */
+      const a0 = Math.round(d0 / path.step), a1 = Math.min(n, Math.round(d1 / path.step));
+      for (let i = a0; i <= a1; i++) { const sg = key === 'R' ? -1 : key === 'L' ? 1 : mask.L[Math.min(i, n - 1)] === 3 ? 1 : -1, [sx, sz] = side(Math.min(i, n)), y = path.y[i] + 0.12 + (up0 || 0);
+        for (const [o, hh] of [[off - 0.14, WH], [off - 0.14, WH + 0.22], [off + 1.14, WH + 0.22], [off + 1.14, WH]]) CP.push(path.x[i] + sx * sg * o, y + hh, path.z[i] + sz * sg * o);
+        if (i < a1) { const q = (i - a0) * 4; for (const m of [0, 1, 2]) ci.push(q + m, q + 4 + m, q + m + 1, q + m + 1, q + 4 + m, q + 5 + m); } }
+      mk(CP, ci, new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 1, side: THREE.DoubleSide }));
+    }
+    mk(W, wi, new THREE.MeshStandardMaterial({ map: fortressTexture(), roughness: 1, side: THREE.DoubleSide }), uv);
   }
 }
