@@ -129,11 +129,11 @@ function bikeLight(f) {
   const on = 1 - Math.min(1, Math.max(0, (f - 0.15) / 0.4));
   if (!rider?.root) return;
   if (!headlamp || headlamp.parent !== rider.root) {
-    headlamp = new THREE.Group(); const spot = new THREE.SpotLight(0xfff4dc, 0, 46, 0.5, 0.75, 1.3); spot.position.set(0, 0, 0); spot.target.position.set(0, -0.95, 13); headlamp.add(spot, spot.target);
+    headlamp = new THREE.Group(); const spot = new THREE.SpotLight(0xfff4dc, 0, 34, 0.6, 0.8, 1.3); spot.position.set(0, 0, 0); spot.target.position.set(0, -0.93, 6); /* 6 m 앞 바닥(전엔 13 m — 뒤에서 보면 빛이 너무 높이 맺혔음, 무무 님 2026-12-04) */ headlamp.add(spot, spot.target);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff4dc, emissiveIntensity: 0 })); headlamp.add(bulb);
     headlamp.position.set(0, 0.93, 0.56); headlamp.userData = { spot, bulb }; rider.root.add(headlamp);
   }
-  headlamp.userData.spot.intensity = on * 260; headlamp.userData.bulb.material.emissiveIntensity = on * 6; /* 끌 때도 조명은 남겨 둠(세기 0) — 켜고 끌 때마다 화면 전체를 다시 준비하느라 멈칫하지 않게 */
+  headlamp.userData.spot.intensity = on * 150; headlamp.userData.bulb.material.emissiveIntensity = on * 6; /* 끌 때도 조명은 남겨 둠(세기 0) — 켜고 끌 때마다 화면 전체를 다시 준비하느라 멈칫하지 않게 */
 }
 function applyDaylight() { dayAt = performance.now(); if (!world?.setDaylight || course.indoor) { bikeLight(1); return; } const d = window.__day || daylight(cfg.daytime || 'auto', new Date(), dayGeo.lat, dayGeo.lon); world.setDaylight(d); bikeLight(d.f); }
 function applyWeather() {
@@ -143,7 +143,9 @@ function applyWeather() {
   if (precip) { scene.remove(precip.obj); precip.dispose(); precip = null; }
   if (wxKind === 'rain' || wxKind === 'snow') { precip = makePrecip(wxKind, (WX?.precip || 0.5) / 4); scene.add(precip.obj); }
 }
-const wxSkyName = (c, kind) => (kind === 'clear' ? skyFor(c) : kind === 'cloudy' ? 'cloudy' : 'overcast');
+/* 하늘 사진 고르기: 실제 날씨를 쓰는 중이면 날씨 그대로 — 맑음 = 구름 거의 없는 하늘, 구름 조금 = 뭉게구름, 그 밖(흐림·비·눈·안개) = 잿빛 하늘.
+   전엔 맑은 날에도 코스 기본 하늘(뭉게구름)을 써서 맑음과 구름 조금이 똑같이 보였음(무무 님 2026-12-04). 날씨를 안 쓰면 코스 기본 하늘 */
+const wxSkyName = (c, kind) => (cfg.realWeather === false || !WX ? skyFor(c) : kind === 'clear' ? 'clear' : kind === 'cloudy' ? 'cloudy' : 'overcast');
 function wxText() {
   if (course?.indoor) return '🏟️ 실내 · 날씨·바람 없음';
   if (!cfg.realWeather) return '☀️ 맑음 (실제 날씨 꺼짐)';
@@ -321,7 +323,7 @@ function placeRider() {
 }
 // 1인칭 시선 방향: 몸 앞쪽(+z)을 보도록 뒤로 돌리고 28° 숙임 (손이 아래 수치 칸에 가리지 않게)
 const FP_LOOK = new THREE.Quaternion().setFromEuler(new THREE.Euler(-THREE.MathUtils.degToRad(28), Math.PI, 0, 'YXZ'));
-const CHASE_H = 2.4; let fpAvg = null; const FP_SHAKE = 0.5; /* 바이커 시선 흔들림 세기: 1 = 몸 그대로, 0 = 흔들림 없음 */
+const CHASE_H = 2.4, CHASE_BACK = 4.1; /* 뒤 4.1 m: 높이 2.4 m·세로 시야 60°에서 뒷바퀴 바닥이 화면 맨 아래에 닿는 거리(무무 님 2026-12-04 — 전엔 7.5 m 라 너무 멀었음) */ let fpAvg = null; const FP_SHAKE = 0.5; /* 바이커 시선 흔들림 세기: 1 = 몸 그대로, 0 = 흔들림 없음 */
 function updateCamera(dt, menu) {
   const fp = !menu && cfg.view === 'fp'; rider.setFP(fp); rider.avatar?.fpClipUpdate(); if (headlamp) headlamp.userData.bulb.visible = !fp && headlamp.userData.spot.intensity > 0; /* 전구 모양: 낮에는 없음, 바이커 시선에서는 밤에도 안 보임(눈앞에 검은 공이 떠 보였음 — 무무 님 2026-12-03). 불빛은 그대로 */
   if (fp) { // 바이커 시선: 헬멧 카메라 위치에서 달리는 쪽을 보고, 고개를 살짝 숙여 손·핸들이 화면 아래에 보이게
@@ -366,11 +368,11 @@ function updateCamera(dt, menu) {
   }
   const rp = rider.root.position;
   if (P.inTurn) { // 유턴 중: 길 기준점이 반환점에서 뒤집히므로 라이더가 향한 쪽 뒤에서 천천히 따라 돎
-    const h = P.head, want = new THREE.Vector3(rp.x - h.x * 7.5, rp.y + CHASE_H, rp.z - h.z * 7.5), k = Math.min(1, dt * 2.2);
+    const h = P.head, want = new THREE.Vector3(rp.x - h.x * CHASE_BACK, rp.y + CHASE_H, rp.z - h.z * CHASE_BACK), k = Math.min(1, dt * 2.2);
     P.cam.lerp(want, k); P.look.lerp(new THREE.Vector3(rp.x + h.x * 14, rp.y + 1.2, rp.z + h.z * 14), k);
     camera.position.copy(P.cam); camera.lookAt(P.look); return;
   }
-  const back = world.path.at(ride.d - 7.5), ahead = world.path.at(ride.d + 14);
+  const back = world.path.at(ride.d - CHASE_BACK), ahead = world.path.at(ride.d + 14);
   const want = back.clone(); want.y += CHASE_H; /* 뒤에서 보기 높이 = 로드뷰 카메라 높이(차 지붕 위 약 2.4 m) — 2026-12-04 무무 님: 로드뷰와 같은 높이여야 실제 보이는 만큼만 보임. 전엔 3.0 m */
   want.x += rp.x - P.pos.x; want.z += rp.z - P.pos.z;
   const k = P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 4); // 순간 이동(출발·코스 바꿈)이면 바로 따라붙음
