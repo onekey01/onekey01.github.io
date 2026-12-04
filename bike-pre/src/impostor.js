@@ -44,7 +44,7 @@ export const SEASON_HOOKS = new Set();
 /** 바닥 항공사진 계절 칠(world.js satMaterial 이 씀): 사진에서 초록인 곳(숲·풀밭)만, 덩어리마다 수종을 달리해 칠함. 소나무 덩어리는 녹색 유지 */
 export const GROUND_U = { a: { value: V(G) }, b: { value: V(G) }, c: { value: V(G) }, amt: { value: 0 }, pine: { value: V([0.1, 0.22, 0.1]) }, pineAmt: { value: 0 }, snow: { value: 0 }, bare: { value: 0 }, test: { value: 0 }, floor: { value: V([0.4, 0.28, 0.14]) } };
 /* 숲 바닥 색(잎 진 계절에 찍힌 항공사진의 회갈색 바닥에 입힘): 여름 짙은 풀색 · 봄 연두 · 가을 주황 낙엽 · 겨울 갈색 낙엽 — 회색으로 보이지 않게 채도를 높게 잡음(Claude 판단) */
-const FLOOR_BY = { summer: [0.17, 0.3, 0.1], spring: [0.36, 0.42, 0.17], autumn: [0.58, 0.31, 0.09], winter: [0.4, 0.25, 0.115] };
+const FLOOR_BY = { summer: [0.17, 0.3, 0.1], spring: [0.36, 0.42, 0.17], autumn: [0.58, 0.31, 0.09], winter: [0.105, 0.064, 0.034] }; /* 겨울 숲 바닥: 로드뷰(이른 봄, 잎 없는 숲)는 어두운 갈색 낙엽 — 전 값(0.4,0.25,0.115)은 밝은 모래색이라 사막처럼 보였음(같은 자리 비교 2026-12-04) */
 const GROUND_BY = { // a·b·c = 활엽수 덩어리 세 가지 색 (참나무·은행/벚·단풍)
   summer: { a: [0.14, 0.34, 0.09], b: [0.17, 0.38, 0.1], c: [0.15, 0.36, 0.1], amt: 0.35 },
   spring: { a: [0.42, 0.58, 0.2], b: [0.95, 0.78, 0.84], c: [0.5, 0.62, 0.22], amt: 0.7 },
@@ -53,6 +53,8 @@ const GROUND_BY = { // a·b·c = 활엽수 덩어리 세 가지 색 (참나무·
 };
 /** 길가 풀잎 색 곱하기 (grass.js 가 씀): 가을 누런 기, 겨울 마른 풀 */
 export const GRASS_TINT = { value: new THREE.Vector3(1, 1, 1) };
+export const GRASS_DRY = { value: 0 }; /* 마른 풀 정도(0 푸름 ~ 1 짚색): 겨울에도 항공사진이 푸르면 풀포기가 새파랗게 나왔음 */
+const DRY_BY = { summer: 0, spring: 0.25, autumn: 0.5, winter: 0.9 };
 const GRASS_BY = { summer: [1, 1, 1], spring: [1.05, 1.12, 0.8], autumn: [1.3, 0.98, 0.55], winter: [1.25, 0.98, 0.62] };
 export function setSeason(name) {
   const S = SEASONS[name] || SEASONS.summer; SEASON = SEASONS[name] ? name : 'summer';
@@ -61,7 +63,7 @@ export function setSeason(name) {
       u.col.value[k].set(...((v.col && (v.col[k] || v.col[0])) || G)); u.amt.value[k] = v.amt?.[k] ?? 0; u.keep.value[k] = v.keep?.[k] ?? 1;
       u.bloom.value[k].set(...((v.bloom && v.bloom[k]) || [1, 1, 1])); u.bloomAmt.value[k] = v.bloomAmt?.[k] ?? 0; }
     u.vary.value = v.vary ?? 0; u.twig.value = v.twig ?? 0; }
-  GRASS_TINT.value.set(...GRASS_BY[SEASON]);
+  GRASS_TINT.value.set(...GRASS_BY[SEASON]); GRASS_DRY.value = DRY_BY[SEASON];
   const gb = GROUND_BY[SEASON]; GROUND_U.a.value.set(...gb.a); GROUND_U.b.value.set(...gb.b); GROUND_U.c.value.set(...gb.c); GROUND_U.amt.value = gb.amt; GROUND_U.pineAmt.value = gb.pineAmt || 0; GROUND_U.pine.value.set(...(gb.pine || [0.1, 0.22, 0.1])); GROUND_U.snow.value = gb.snow || 0; GROUND_U.floor.value.set(...FLOOR_BY[SEASON]);
   for (const f of SEASON_HOOKS) f(SEASON);
   return SEASON;
