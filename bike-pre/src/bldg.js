@@ -95,7 +95,9 @@ export function applyBldgFix(feats, fix) {
   for (const [lo, la, h, colr, look] of fix) for (const f of feats) { const R = f.rings[0]; let inn = false;
     for (let i = 0, j = R.length - 1; i < R.length; j = i++) if ((R[i][1] > la) !== (R[j][1] > la) && lo < (R[j][0] - R[i][0]) * (la - R[i][1]) / (R[j][1] - R[i][1]) + R[i][0]) inn = !inn;
     if (!inn) { let ax = 0, ay = 0; for (const q of R) { ax += q[0]; ay += q[1]; } inn = Math.hypot((ax / R.length - lo) * 88000, (ay / R.length - la) * 111000) < 5; } /* 꼭짓점 평균점으로 적어 둔 좌표(오목한 건물은 그 점이 바닥 밖일 수 있음) */
+    if (inn && h <= 0) { f.gone = true; continue; }
     if (inn) { if (!f.h) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; if (look) f.look = look; } }
+  for (let q = feats.length - 1; q >= 0; q--) if (feats[q].gone) feats.splice(q, 1); /* 높이 0 = 로드뷰에 없는 건물 → 뺌 */
   return feats;
 }
 

@@ -71,10 +71,15 @@ const fortressTexture = () => fortTex || (fortTex = canvasTex((g) => {
   for (let k = 0; k < 1800; k++) { g.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,250,235'},${0.04 + R() * 0.07})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2); }
 }));
 /** 자연석 쌓기 옹벽 */
-const stoneTexture = () => canvasTex((g) => {
-  g.fillStyle = '#4c4842'; g.fillRect(0, 0, 256, 256);
-  let y = 0; while (y < 256) { const h = 26 + Math.random() * 22; let x = -Math.random() * 30; while (x < 256) { const w = 34 + Math.random() * 40, v = 110 + Math.random() * 60;
-    g.fillStyle = `rgb(${v},${v - 6},${v - 14})`; g.beginPath(); g.moveTo(x + 4, y + 3); g.lineTo(x + w - 3, y + 2 + Math.random() * 4); g.lineTo(x + w - 2, y + h - 3); g.lineTo(x + 3, y + h - 2 - Math.random() * 4); g.closePath(); g.fill(); x += w; } y += h; }
+const stoneTexture = () => canvasTex((g) => { /* 로드뷰(남산공원길 800~1600 m): 어둡고 누런 막돌을 불규칙하게 쌓은 벽, 틈은 검고 이끼·흙때. 전엔 밝은 회색 큰 네모라 새 블록 담처럼 보였음(양방향 비교 2026-12-04) */
+  const R = (() => { let s = 7741; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  g.fillStyle = '#1f1c18'; g.fillRect(0, 0, 256, 256);
+  let y = 0; while (y < 256) { const h = 15 + R() * 15; let x = -R() * 24; while (x < 256) { const w = 18 + R() * 30, v = 70 + R() * 52, j = () => (R() - 0.5) * 5;
+    g.fillStyle = `rgb(${v | 0},${v - 5 | 0},${v - 16 | 0})`; g.beginPath(); g.moveTo(x + 3 + j(), y + 3 + j()); g.lineTo(x + w * 0.5, y + 1.5 + j()); g.lineTo(x + w - 3 + j(), y + 3 + j()); g.lineTo(x + w - 2 + j(), y + h - 3 + j()); g.lineTo(x + w * 0.45, y + h - 1.5 + j()); g.lineTo(x + 3 + j(), y + h - 3 + j()); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,245,225,0.08)'; g.fillRect(x + 4, y + 3, w - 8, 2);
+    if (R() < 0.28) { g.fillStyle = `rgba(${62 + R() * 20 | 0},${78 + R() * 22 | 0},${48 + R() * 10 | 0},0.35)`; g.fillRect(x + 3, y + h * 0.45, w - 6, h * 0.5); }
+    x += w; } y += h; }
+  for (let k = 0; k < 1600; k++) { g.fillStyle = `rgba(${R() < 0.6 ? '0,0,0' : '230,215,180'},${0.05 + R() * 0.08})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2.5, 1 + R() * 2.5); }
 });
 
 /** 길가 모양 종류 (코스마다 course.street 로 구간을 정함, 없으면 위성사진으로 시가지만 1) */
