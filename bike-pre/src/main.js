@@ -319,17 +319,22 @@ function placeRider() {
 }
 // 1인칭 시선 방향: 몸 앞쪽(+z)을 보도록 뒤로 돌리고 28° 숙임 (손이 아래 수치 칸에 가리지 않게)
 const FP_LOOK = new THREE.Quaternion().setFromEuler(new THREE.Euler(-THREE.MathUtils.degToRad(28), Math.PI, 0, 'YXZ'));
+let fpAvg = null; const FP_SHAKE = 0.5; /* 바이커 시선 흔들림 세기: 1 = 몸 그대로, 0 = 흔들림 없음 */
 function updateCamera(dt, menu) {
   const fp = !menu && cfg.view === 'fp'; rider.setFP(fp); rider.avatar?.fpClipUpdate(); if (headlamp) headlamp.userData.bulb.visible = !fp && headlamp.userData.spot.intensity > 0; /* 전구 모양: 낮에는 없음, 바이커 시선에서는 밤에도 안 보임(눈앞에 검은 공이 떠 보였음 — 무무 님 2026-12-03). 불빛은 그대로 */
   if (fp) { // 바이커 시선: 헬멧 카메라 위치에서 달리는 쪽을 보고, 고개를 살짝 숙여 손·핸들이 화면 아래에 보이게
     rider.body.updateWorldMatrix(true, false);
     const e = (rider.avatar ? rider.avatar.eye() : rider.eye).clone(); e.y += Math.sin(rider.crank * 2) * 0.006; // 페달 밟을 때 살짝 흔들림
-    camera.position.copy(rider.body.localToWorld(e));
     const q = new THREE.Quaternion(); rider.body.getWorldQuaternion(q);
-    camera.quaternion.copy(q).multiply(rider.avatar ? rider.avatar.fpLook() : FP_LOOK);
+    /* 흔들림 절반(무무 님 2026-12-04): 몸이 페달질로 좌우·위아래로 흔들리는 것을 카메라가 그대로 따라가던 것을, 자전거 기준 자리에서 느리게 따라가는 평균(0.5초)과 반반 섞음 */
+    const rq = new THREE.Quaternion(); rider.root.getWorldQuaternion(rq); const lp = rider.root.worldToLocal(rider.body.localToWorld(e)), lq = rq.clone().invert().multiply(q), k = 1 - Math.exp(-dt / 0.5);
+    if (!fpAvg) fpAvg = { p: lp.clone(), q: lq.clone() }; fpAvg.p.lerp(lp, k); fpAvg.q.slerp(lq, k);
+    camera.position.copy(rider.root.localToWorld(fpAvg.p.clone().lerp(lp, FP_SHAKE)));
+    camera.quaternion.copy(rq).multiply(fpAvg.q.clone().slerp(lq, FP_SHAKE)).multiply(rider.avatar ? rider.avatar.fpLook() : FP_LOOK);
     if (camera.fov !== 105) { camera.fov = 105; camera.updateProjectionMatrix(); } /* 2026-12-01 무무 님 「시야가 너무 낮고 좁아」 — 84→96°, 숙임 34→23°: 앞이 넓게 보이면서 손·핸들은 아래 숫자 칸 위에 남게 */
     P.cam.copy(camera.position); return;
   }
+  fpAvg = null;
   if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
   const sc = window.__shotCam; // 시험용: 라이더를 정해진 각도에서 가까이 찍기
   if (sc) { if (sc.cr !== null) { rider.crank = sc.cr; rider.updateLegs(); } const a = THREE.MathUtils.degToRad(sc.ang) + rider.root.rotation.y, rp = rider.root.position;

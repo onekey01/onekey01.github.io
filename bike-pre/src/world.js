@@ -252,6 +252,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const bankOn = !!(terr && course.bank), blend0N = (course.roadHalf || 4) + (course.shelf ?? 4.5), blend1N = blend0N + 18; /* 갓길 4.5 m: 울타리·가로등·불빛이 평지에 서게(2.5 m 일 땐 난간 밑이 떴음 — 무무 님 2026-12-02) */
   /* 길 옆 포장 광장(주차장·정류장)은 땅을 평평하게: 그 구간·그 쪽은 광장 폭 + 7 m 까지 길 높이 (정류장이 비탈 위에 떠 있었음) */
   const lots = (course.streetExtras?.lot || []).map(([d0, d1, key, wd]) => [d0 - 12, d1 + 12, key === 'R' ? -1 : 1, (course.roadHalf || 4) + wd + 7]);
+  for (const [key, sg] of [['L', 1], ['R', -1]]) { let from = 0; for (const [end, st] of (Array.isArray(course.street?.[key]) ? course.street[key] : [])) { const w = [0, 2.6, 3.6, 0, 5.5][st] || 0; if (w > 3) lots.push([from - 6, Math.min(end, 1e7) + 6, sg, (course.roadHalf || 4) + w + 3]); from = end; } } /* 넓은 인도(3.6 m)·데크(5.5 m) 밑도 평평하게 — 바깥 가장자리가 비탈 위에 떠 있었음(전수 점검) */
   const lotFlat = (near, x, z) => { if (!lots.length) return 0; const d = near.i * path.step; for (const [a, b, sg, w] of lots) if (d >= a && d <= b) { const i0 = Math.max(0, near.i - 1), i1 = Math.min(path.n, near.i + 1); if (((x - path.x[near.i]) * (path.z[i1] - path.z[i0]) - (z - path.z[near.i]) * (path.x[i1] - path.x[i0])) * sg > 0) return w; } return 0; };
   const bankK = (i) => { const d = i * path.step; let k = 1; for (const [a, b] of course.bankOff || []) k = Math.min(k, d < a ? Math.min(1, (a - d) / 30) : d > b ? Math.min(1, (d - b) / 30) : 0); return k; }; /* bankOff: [[시작, 끝]] — 주차장·광장처럼 길 옆이 실제로 평평한 구간(앞뒤 30 m 에 걸쳐 이어 줌) */
   const narrowAt = (x, z, w, near) => { const k = bankK(near.i); return k <= 0 ? w : w + (heightAt(x, z, blend0N, blend1N, near) - w) * k; };
@@ -362,13 +363,21 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   };
   // 길가 세밀 굴곡 (실제 지형 코스): 풀밭은 잔잔한 둔덕, 숲은 조금 더, 가파른 비탈은 바위가 튀어나온 능선. 길 바로 옆은 평평 + 얕은 도랑
   // ※ 실제 측량이 아니라 경사·위성사진 색에 맞춰 그럴듯하게 만든 굴곡
-  const groundAt = bankOn ? (x, z) => { const g = groundAt0(x, z), near = path.nearest(x, z); if (near.dist < blend1W && near.dist > blend0N - 1) { const w = heightAt(x, z, blend0W, blend1W, near), nw = narrowAt(x, z, w, near); g.y += nw - Math.min(w, nw); } return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
-  const detailAt = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
+  let srY = null;
+  const groundAt = bankOn ? (x, z) => { const g = groundAt0(x, z), near = path.nearest(x, z); if (near.dist < blend1W && near.dist > blend0N - 1) { const w = heightAt(x, z, blend0W, blend1W, near), nw = narrowAt(x, z, w, near); g.y += nw - Math.min(w, nw); }
+    /* 갓길 올리기(무무 님 2026-12-04: 낙엽이 뜨고 옹벽과 길 사이에 틈): 길 옆 땅은 길 면보다 0.45 m 낮게 깔리는데 낙엽·옹벽·울타리는 길 높이에 맞춰 놓아 그 사이가 도랑처럼 비었음 → 갓길(길 가장자리 + shelf) 안은 길 면 바로 아래(−0.07 m)까지 올리고 그 밖 4 m 에 걸쳐 원래 땅으로 */
+    const sh = lotFlat(near, x, z) || blend0N; if (near.dist < sh + 4) g.y += (path.y[near.i] - 0.07 - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); /* 갓길 안은 「길 높이 − 0.07」로 정확히(거친 지형 칸 13 m 를 이어 붙인 값은 비탈에서 0.5 m 넘게 어긋났음 — 전수 점검으로 확인) */
+    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1]; } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) */
+    return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
+  const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return q ? d * (1 - q[1]) : d; }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
+  const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
     if (!terr) return 0;
-    const steep = 1 - smoothstep(0.62, 0.9, g.ny), mask = smoothstep(5.2, 16, dist);
+    if (lots.length) { const nr = path.nearest(x, z), lf = lotFlat(nr, x, z); if (lf && nr.dist < lf - 1) return 0; } /* 주차장·정류장 바닥 밑은 잔굴곡 없음 */
+    const dOff = bankOn ? Math.max(0, blend0N + 1.2 - 5.2) : 0; /* 갓길이 넓은 코스는 잔굴곡·도랑도 그만큼 바깥에서 시작(인도·낙엽 띠 밑이 도랑으로 꺼져 떠 보였음 — 전수 점검) */
+    const steep = 1 - smoothstep(0.62, 0.9, g.ny), mask = smoothstep(5.2 + dOff, 16 + dOff, dist);
     const meadow = fbm(x / 18, z / 18) * (0.8 + g.forest * 0.5) + vnoise(x / 5, z / 5) * 0.22;
     const rock = ((ridged(x / 11, z / 11) - 0.45) * 6 + fbm(x / 7, z / 7) * 1.8) * steep; // 비탈 높이 수십 m에 맞춘 바위 굴곡 (±1 m로는 안 보였음)
-    const ditch = -0.28 * Math.exp(-(((dist - 6.4) / 1.1) ** 2)) * (1 - steep);
+    const ditch = -0.28 * Math.exp(-(((dist - 6.4 - dOff) / 1.1) ** 2)) * (1 - steep);
     return (meadow * (1 - steep * 0.5) + rock) * mask + ditch;
   };
   const groundObj = (x, z) => { const g = groundAt(x, z); let y = g.y + Math.min(0, detailAt(x, z, g)); if (bankOn) { for (const [ox, oz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) y = Math.min(y, groundAt(x + ox, z + oz).y); y -= 0.25; } return y; }; /* 비탈에서는 둘레 1.3 m 중 가장 낮은 땅 − 0.25 m (밑동이 떠 보였음) */ // 나무·바위는 굴곡 위로 뜨지 않게
@@ -418,6 +427,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
   const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
+  if (sideRoads && bankOn) srY = sideRoads.yAt; /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
@@ -717,7 +727,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const base = LP.length / 3;
       for (const j of [i, i + 1]) { const j0 = Math.max(0, j - 1), j1 = Math.min(n, j + 1); let sx = path.z[j1] - path.z[j0], sz = -(path.x[j1] - path.x[j0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         const onW = street && street.mask[sg > 0 ? 'L' : 'R'][j], y = path.y[j] + 0.135;
-        for (const [o, dy, u] of [[2.9, 0, 0], [3.98, 0, 0.47], [4.22, onW ? 0.16 : 0, 0.53], [5.3, onW ? 0.16 : -0.05, 1]]) { LP.push(path.x[j] + sx * sg * o, y + dy, path.z[j] + sz * sg * o); LUV.push(u, (j * path.step) / 2.4); } }
+        for (const [o0, dy, u] of [[2.9, 0, 0], [3.98, 0, 0.47], [4.22, onW ? 0.16 : 0, 0.53], [5.3, onW ? 0.16 : -0.05, 1]]) { const o = o0 - 4 + STREET.roadHalf; /* 길 폭에 맞춤(전엔 반폭 4 m 로 고정) */ const gx = path.x[j] + sx * sg * o, gz = path.z[j] + sz * sg * o; LP.push(gx, !onW && o > STREET.roadHalf ? groundAt(gx, gz).y + 0.05 : y + dy, gz); /* 인도 없는 쪽 바깥 띠는 그 자리 땅 높이에(공중에 떠 있었음 — 무무 님 2026-12-04) */ LUV.push(u, (j * path.step) / 2.4); } }
       for (const q of [0, 2]) LI.push(base + q, base + 4 + q, base + 1 + q, base + 1 + q, base + 4 + q, base + 5 + q); // 차도 쪽 띠와 바깥 띠 (연석 옆면은 건너뜀)
     }
     const lgeo = new THREE.BufferGeometry(); lgeo.setAttribute('position', new THREE.Float32BufferAttribute(LP, 3)); lgeo.setAttribute('uv', new THREE.Float32BufferAttribute(LUV, 2)); lgeo.setIndex(LI); lgeo.computeVertexNormals();
@@ -803,7 +813,32 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       },
     };
   }
-  const followSun = (p) => { sun.target.position.copy(p); sun.position.copy(p).addScaledVector(SUN_DIR, 300); patch?.update(p); grass.update(p); };
+  /* 별·달·노을 (무무 님 2026-12-04). 하늘 사진은 낮 사진이라 밤엔 어둡게만 했음 → 그 위에 덧그림. 라이더를 따라다님(followSun)
+     별: 점 900개(윗반구), 밤에만.  달: 둥근 판 + 달무리, 해 반대쪽 하늘.  노을: 해 쪽 지평선이 주황, 위로 갈수록 분홍 → 투명한 둥근 지붕 */
+  const skyFx = new THREE.Group(); skyFx.renderOrder = -5; scene.add(skyFx);
+  const sunAz = Math.atan2(SUN_DIR.x, SUN_DIR.z), srng = rng(4242), SP = [], SC = [];
+  for (let k = 0; k < 900; k++) { const u = srng(), az = srng() * Math.PI * 2, el = Math.asin(0.06 + u * 0.94), r = 2600, b = 0.45 + srng() ** 3 * 0.9, t = srng(); SP.push(Math.sin(az) * Math.cos(el) * r, Math.sin(el) * r, Math.cos(az) * Math.cos(el) * r); SC.push(b * (0.85 + t * 0.15), b * 0.92, b * (1 - t * 0.2)); }
+  const sgeo = new THREE.BufferGeometry(); sgeo.setAttribute('position', new THREE.Float32BufferAttribute(SP, 3)); sgeo.setAttribute('color', new THREE.Float32BufferAttribute(SC, 3));
+  const stars = new THREE.Points(sgeo, new THREE.PointsMaterial({ size: 2.1, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false })); stars.frustumCulled = false; skyFx.add(stars);
+  const mcv = document.createElement('canvas'); mcv.width = mcv.height = 256; { const c = mcv.getContext('2d'), g1 = c.createRadialGradient(128, 128, 30, 128, 128, 128); g1.addColorStop(0, 'rgba(215,225,255,0.55)'); g1.addColorStop(0.32, 'rgba(190,205,255,0.16)'); g1.addColorStop(1, 'rgba(180,200,255,0)'); c.fillStyle = g1; c.fillRect(0, 0, 256, 256);
+    c.fillStyle = '#f4f1e6'; c.beginPath(); c.arc(128, 128, 40, 0, 7); c.fill(); c.fillStyle = 'rgba(150,150,150,0.28)'; for (const [x, y, r] of [[116, 116, 11], [140, 124, 8], [124, 142, 9], [144, 146, 5], [108, 134, 5]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } }
+  const mtex = new THREE.CanvasTexture(mcv); mtex.colorSpace = THREE.SRGBColorSpace;
+  const moonS = new THREE.Sprite(new THREE.SpriteMaterial({ map: mtex, transparent: true, opacity: 0, fog: false, depthWrite: false })); moonS.scale.setScalar(560); { const az = sunAz + Math.PI * 0.82, el = 0.62, r = 2500; moonS.position.set(Math.sin(az) * Math.cos(el) * r, Math.sin(el) * r, Math.cos(az) * Math.cos(el) * r); } skyFx.add(moonS);
+  const duskMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide, fog: false, uniforms: { uK: { value: 0 }, uAz: { value: sunAz } },
+    vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uK, uAz; varying vec3 vD;
+      void main(){ float h = clamp(vD.y, 0.0, 1.0), az = atan(vD.x, vD.z), dAz = abs(atan(sin(az - uAz), cos(az - uAz))) / 3.14159;
+        float toSun = 1.0 - smoothstep(0.0, 0.75, dAz);                       /* 해 쪽 1 → 반대쪽 0 */
+        vec3 low = mix(vec3(0.95, 0.5, 0.42), vec3(1.0, 0.52, 0.16), toSun);  /* 지평선: 해 쪽 주황, 반대쪽 분홍 */
+        vec3 hi = mix(vec3(0.42, 0.34, 0.6), vec3(0.95, 0.45, 0.5), toSun);   /* 위: 보라~분홍 */
+        vec3 col = mix(low, hi, smoothstep(0.0, 0.42, h));
+        float a = min(1.0, (1.0 - smoothstep(0.02, 0.72, h)) * (0.55 + 0.6 * toSun) * uK * 1.2) * step(-0.02, vD.y);
+        gl_FragColor = vec4(col, a); }` });
+  const duskDome = new THREE.Mesh(new THREE.SphereGeometry(2700, 32, 16), duskMat); duskDome.frustumCulled = false; duskDome.visible = false; skyFx.add(duskDome);
+  const skyNight = () => { const nt = 1 - Math.min(1, Math.max(0, (day.f - 0.08) / 0.4)), clear = wxNow === 'clear' ? 1 : wxNow === 'cloudy' ? 0.55 : 0; /* 흐림·비·눈·안개에는 별·달·노을이 안 보임 */
+    stars.material.opacity = nt * clear; stars.visible = stars.material.opacity > 0.01; moonS.material.opacity = nt * (clear * 0.9 + 0.1 * (wxNow === 'overcast' ? 1 : 0)); moonS.visible = moonS.material.opacity > 0.01;
+    duskMat.uniforms.uK.value = Math.min(1, day.warm * 1.25) * clear * 0.85; duskDome.visible = duskMat.uniforms.uK.value > 0.01; };
+  const followSun = (p) => { skyFx.position.copy(p); sun.target.position.copy(p); sun.position.copy(p).addScaledVector(SUN_DIR, 300); patch?.update(p); grass.update(p); };
   followSun(path.at(0));
 
   scene.add(group);
@@ -825,9 +860,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const wet = kind === 'rain'; for (const rm of roadMats) { rm.roughness = wet ? 0.22 : 0.85; rm.color.setScalar(wet ? 0.5 : 1); rm.envMapIntensity = wet ? 1.6 : 1; } // 젖은 길: 어둡고 하늘이 비침
     street?.setNight?.(f);
   };
-  const setWeather = (kind) => { wxNow = kind; applyLight(); };
-  const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; NIGHT.value = 1 - Math.min(1, Math.max(0, (d.f - 0.1) / 0.45)); applyLight(); };
-  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+  const setWeather = (kind) => { wxNow = kind; applyLight(); skyNight(); };
+  const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; NIGHT.value = 1 - Math.min(1, Math.max(0, (d.f - 0.1) / 0.45)); applyLight(); skyNight(); };
+  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
 }
 
 function roadTexture() {
