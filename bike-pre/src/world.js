@@ -195,7 +195,14 @@ export class Path {
     if (bi < 0 || best > this.cell * this.cell) {
       for (const i of this.coarse) { const d = (this.x[i] - x) ** 2 + (this.z[i] - z) ** 2; if (d < best) { best = d; bi = i; } }
     }
-    return { dist: Math.sqrt(best), i: bi };
+    /* 다듬기(2026-12-04): 위 칸에는 표본을 5개마다(10 m) 하나씩만 넣어 둬서 거리가 최대 5 m, 높이가 오르막에서 0.5 m 까지 틀렸음 — 갓길·옹벽·길 위 흙 문제의 숨은 뿌리.
+       찾은 표본 앞뒤 6칸의 「선분」까지의 거리로 다시 재고, 그 자리 길 높이(y)도 사이값으로 돌려줌 */
+    let fy = this.y[bi], fi = bi;
+    for (let j = Math.max(0, bi - 6); j < Math.min(this.n, bi + 6); j++) {
+      const ax = this.x[j], az = this.z[j], dx = this.x[j + 1] - ax, dz = this.z[j + 1] - az, L = dx * dx + dz * dz || 1, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / L)), ex = x - ax - dx * t, ez = z - az - dz * t, d = ex * ex + ez * ez;
+      if (d <= best) { best = d; fi = t < 0.5 ? j : j + 1; fy = this.y[j] + (this.y[j + 1] - this.y[j]) * t; }
+    }
+    return { dist: Math.sqrt(best), i: fi, y: fy };
   }
   /** 주변 길 높이를 거리 가중으로 섞은 값 — 헤어핀처럼 높이가 다른 길이 가까이 있을 때 지형이 계단처럼 끊기지 않게 함 */
   smoothY(x, z, near) {
@@ -366,8 +373,12 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let srY = null;
   const groundAt = bankOn ? (x, z) => { const g = groundAt0(x, z), near = path.nearest(x, z); if (near.dist < blend1W && near.dist > blend0N - 1) { const w = heightAt(x, z, blend0W, blend1W, near), nw = narrowAt(x, z, w, near); g.y += nw - Math.min(w, nw); }
     /* 갓길 올리기(무무 님 2026-12-04: 낙엽이 뜨고 옹벽과 길 사이에 틈): 길 옆 땅은 길 면보다 0.45 m 낮게 깔리는데 낙엽·옹벽·울타리는 길 높이에 맞춰 놓아 그 사이가 도랑처럼 비었음 → 갓길(길 가장자리 + shelf) 안은 길 면 바로 아래(−0.07 m)까지 올리고 그 밖 4 m 에 걸쳐 원래 땅으로 */
-    const sh = lotFlat(near, x, z) || blend0N; if (near.dist < sh + 4) g.y += (path.y[near.i] - 0.07 - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); /* 갓길 안은 「길 높이 − 0.07」로 정확히(거친 지형 칸 13 m 를 이어 붙인 값은 비탈에서 0.5 m 넘게 어긋났음 — 전수 점검으로 확인) */
-    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1]; } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) */
+    /* 갓길 높이. 길 면 아래는 0.45 m 낮게 그대로 두고(땅이 길 위로 솟지 않게), 길 가장자리 바깥 1.3 m 에 걸쳐 「길 높이 − 0.07」까지 올림 → 갓길 끝(sh)까지 유지 → 그 밖 4 m 에 걸쳐 원래 땅.
+       (2026-12-04 저녁: 길 면 아래까지 올렸다가 출발부 오르막에서 흙이 길 위로 솟았음 — 무무 님 사진. 길 가장자리 틈은 길 옆 비탈면(roadSkirt)이 가림) */
+    const RH = course.roadHalf || 4, sh = lotFlat(near, x, z) || blend0N;
+    if (near.dist < sh + 4) { const tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + 1.3, near.dist); g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
+    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1] * smoothstep(RH + 0.6, RH + 3, near.dist); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
+    if (near.dist < RH + 0.3) g.y = Math.min(g.y, near.y - 0.3); /* 마지막 안전판: 길 면 아래 땅은 늘 길보다 0.3 m 넘게 낮음 */
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return q ? d * (1 - q[1]) : d; }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
@@ -420,6 +431,14 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     if (pl.length && at < n) rg.addGroup(at * 6, (n - at) * 6, 0);
   }
   const road = new THREE.Mesh(rg, roadMats.length > 1 ? roadMats : roadMat); road.receiveShadow = true; group.add(road);
+  if (bankOn) { /* 길 옆 비탈면: 길 가장자리에서 0.9 m 밖·0.2 m 아래 갓길까지 잇는 자갈빛 띠 + 그 아래 0.5 m 치마. 길과 갓길 사이 틈이 보이지 않게 */
+    const kp = [], ki = [];
+    for (const sg of [1, -1]) { const b0 = kp.length / 3; for (let i = 0; i <= n; i++) { const a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1); let sx = path.z[a1] - path.z[a0], sz = -(path.x[a1] - path.x[a0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+        for (const [o, dy] of [[half - 0.02, 0.115], [half + 0.9, -0.08], [half + 0.9, -0.6]]) kp.push(path.x[i] + sx * sg * o, path.y[i] + dy, path.z[i] + sz * sg * o);
+        if (i < n) { const q = b0 + i * 3; ki.push(q, q + 3, q + 1, q + 1, q + 3, q + 4, q + 1, q + 4, q + 2, q + 2, q + 4, q + 5); } } }
+    const kg = new THREE.BufferGeometry(); kg.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3)); kg.setIndex(ki); kg.computeVertexNormals();
+    const km = new THREE.Mesh(kg, new THREE.MeshStandardMaterial({ color: 0x6a6157, roughness: 1, side: THREE.DoubleSide })); km.receiveShadow = true; km.name = 'roadSkirt'; group.add(km);
+  }
   const rand = rng(course.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7));
   const up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), s = new THREE.Vector3(), quat = new THREE.Quaternion(), tint = new THREE.Color();
   const spanX = b.maxX - b.minX + 600, spanZ = b.maxZ - b.minZ + 600;

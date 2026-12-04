@@ -185,6 +185,8 @@ let crankSeen = 0, cadence = 0, power = 0, grade = 0, tPrev = performance.now(),
 
 // 노브(저항 단계)는 없앰 (2026-11-28 무무 님 결정: 「노브 강도 조절은 추상적이어서 빼기로」) → 화면 속 힘은 회전수에만 비례, 속도는 그 힘 + 코스 경사로 정해짐
 //  1.8 W/rpm = 예전 가운데 단계(5단계)와 같은 값(Claude 판단). 85 rpm이면 153 W — 평지 약 30 km/h, 10% 오르막 약 7 km/h (체중 70 kg 기준 계산)
+/* 칼로리 추정용 힘(심박계 없을 때): 회전수 × 1.2 W — 2026-12-04 무무 님 결정 「보통 강도로 낮추기」(85rpm ≈ 102 W ≈ 시간당 370 kcal). 화면 속 속도를 만드는 힘(W_PER_RPM 1.8)은 그대로 — 달리는 느낌은 바꾸지 않음(Claude 판단) */
+const KCAL_W_PER_RPM = 1.2;
 const W_PER_RPM = 1.8, powerFrom = (cad) => (cad <= 0 ? 0 : cad * W_PER_RPM);
 
 /** 힘(W)과 경사로 가상 속도 계산 */
@@ -224,7 +226,7 @@ function step(dt) {
     ride.moving += dt; ride.cadSum += cadence * dt; ride.spdMax = Math.max(ride.spdMax, ride.v);
     if (hrLive()) { ride.hrSum += HR.value * dt; ride.hrN += dt; ride.hrMax = Math.max(ride.hrMax, HR.value); }
     // 소모 칼로리: 심박이 있으면 심박으로, 없으면 회전수 힘으로 추정 (ride.kj 는 이름만 kJ — 값은 kcal). 추정이 한 번이라도 섞이면 「추정」 표시
-    const kr = kcalRate(hrLive() ? HR.value : null, power, ride.body); ride.kj += (kr.perMin * dt) / 60; if (kr.est) ride.kcalEst = true;
+    const kr = kcalRate(hrLive() ? HR.value : null, Math.max(0, cadence) * KCAL_W_PER_RPM, ride.body); ride.kj += (kr.perMin * dt) / 60; if (kr.est) ride.kcalEst = true;
   }
   // 왕복 코스: 정상 도착
   const P0 = world.path;
