@@ -107,7 +107,8 @@ body.testing #testPanel{display:flex}
 [data-screen=menu] #hud{display:none}[data-screen=ride] #menu{display:none}
 /* 알림 */
 #credit{position:absolute;right:6px;bottom:1px;font-size:10px;line-height:1.3;color:rgba(255,255,255,.72);text-shadow:0 0 3px #000;pointer-events:none;z-index:45;max-width:60vw;text-align:right}
-[data-screen=ride] #credit{bottom:auto;top:198px;right:18px;text-align:right;max-width:316px;font-size:9px} /* 지도 출처 글도 가운데(앞길)에서 오른쪽 단추 아래로 옮김 (2026-11-29) */
+[data-screen=ride] #credit{display:none} /* 달리는 화면에는 출처 글을 띄우지 않음(무무 님 2026-12-05 「1번」): 코스 고르는 화면에 짧은 한 줄, 자세한 것은 설정 → 자료 출처 */
+#credit{pointer-events:auto;cursor:pointer;font-size:13px;right:12px;bottom:6px;text-decoration:underline} /* 지도 출처 글도 가운데(앞길)에서 오른쪽 단추 아래로 옮김 (2026-11-29) */
 #toast{position:fixed;left:50%;top:175px;transform:translateX(-50%);background:rgba(0,0,0,.85);border:1px solid var(--line);padding:12px 20px;border-radius:12px;font-size:18px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:40;max-width:80vw;text-align:center}
 #toast.show{opacity:1}
 #levelUp{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.8);opacity:0;transition:.35s;pointer-events:none;z-index:45;text-align:center;padding:26px 40px;background:radial-gradient(circle,rgba(255,176,32,.95),rgba(255,122,26,.95));color:#2a1700;border-radius:24px;box-shadow:0 10px 50px rgba(255,140,0,.5)}
@@ -356,6 +357,20 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   <div class="actions"><button class="primary" data-close>메뉴로</button></div>
 </div></div>
 
+<div id="errBox" style="display:none;position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#7a1218;color:#fff;border:2px solid #ff8a8a;border-radius:12px;padding:10px 14px;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-all;max-height:60vh;overflow:auto"></div>
+<script>
+/* 진단 표시(2026-12-05): 기기에서만 나는 오류를 화면에 띄움 — 무무 님이 화면을 찍어 보내 주실 수 있게. 누르면 닫힘 */
+(function(){var seen={},box=document.getElementById('errBox');
+  window.__report=function(tag,msg){try{msg=String(msg||'').slice(0,600);var k=tag+msg.slice(0,80);if(seen[k])return;seen[k]=1;
+    var info='';try{info=(window.__glInfo||'')+'\n'+navigator.userAgent.replace(/Mozilla\/5\.0 |AppleWebKit\/[\d.]+ \(KHTML, like Gecko\) /g,'').slice(0,140);}catch(e){}
+    if(!box.textContent)box.textContent='⚠ 문제가 생겼어요. 이 빨간 상자를 찍어서 보내 주세요. (누르면 닫혀요)\n';
+    box.textContent+='\n['+tag+'] '+msg;box.dataset.info=info;box.style.display='block';
+    var t=box.textContent.split('\n— 기기:')[0];box.textContent=t+'\n— 기기: '+info;}catch(e){}};
+  box.onclick=function(){box.style.display='none';};
+  window.addEventListener('error',function(e){if(e&&e.target&&e.target!==window&&e.target.tagName){return;}window.__report('오류',(e.message||'')+' @'+String(e.filename||'').split('/').pop()+':'+e.lineno+':'+e.colno+(e.error&&e.error.stack?'\n'+String(e.error.stack).split('\n').slice(0,4).join('\n'):''));});
+  window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
+})();
+</script>
 <script src="app.js"></script>
 </body>
 </html>

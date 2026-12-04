@@ -891,7 +891,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   };
   const setWeather = (kind) => { wxNow = kind; applyLight(); skyNight(); };
   const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; NIGHT.value = 1 - Math.min(1, Math.max(0, (d.f - 0.1) / 0.45)); applyLight(); skyNight(); };
-  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); if (o.material && o.material.map && o.material.map !== TEX.road && !o.material.map.userData.keep) o.material.map.dispose(); o.customDepthMaterial?.dispose(); o.material?.dispose?.(); }); } };
+  return { path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) { if (m.map && m.map !== TEX.road && !m.map.userData?.keep) m.map.dispose(); m.dispose?.(); } /* 재질이 여러 개(보행 차로가 있는 길 = 재질 2개)면 배열이라 .map 이 배열 함수로 읽혀 여기서 죽었음 → 코스를 다시 불러올 때마다 세계가 통째로 비었음(S23 Ultra, 2026-12-05) */ o.customDepthMaterial?.dispose(); }); } };
 }
 
 function roadTexture() {

@@ -64,6 +64,11 @@ function toast(msg, ms = 3000) { const t = $('toast'); t.textContent = msg; t.cl
 
 /* ---------------- 3D ---------------- */
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
+/* 진단: 그래픽 정보·셰이더 오류·그래픽 연결 끊김을 화면의 빨간 상자로 알림(index.html 의 __report) */
+try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); window.__glInfo = (renderer.capabilities.isWebGL2 ? 'WebGL2' : 'WebGL1') + ' · ' + (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) + ' · 최대 텍스처 ' + renderer.capabilities.maxTextureSize + ' · 정밀도 ' + renderer.capabilities.precision; } catch (e) { window.__glInfo = '그래픽 정보 못 읽음'; }
+renderer.debug.onShaderError = (gl, program, vs, fs) => { const log = (gl.getProgramInfoLog(program) || '') + ' | ' + (gl.getShaderInfoLog(vs) || '').slice(0, 200) + ' | ' + (gl.getShaderInfoLog(fs) || '').slice(0, 300); window.__report?.('셰이더', log); };
+$('gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); window.__report?.('그래픽 끊김', '그래픽 연결이 끊겼어요(메모리 부족일 수 있음)'); });
+$('gl').addEventListener('webglcontextrestored', () => window.__report?.('그래픽 복구', '그래픽 연결이 돌아왔어요 — 화면이 이상하면 앱을 다시 열어 주세요'));
 renderer.localClippingEnabled = true; /* 1인칭에서 목·머리를 잘라 내는 데 씀 (avatar.fpClipUpdate) */
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 0.82; // AgX: 밝은 하늘·햇빛에서 색이 덜 바래는 톤 매핑
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -153,20 +158,26 @@ function wxText() {
   const [ic, ko] = KIND_KO[wxKind]; return `${ic} ${ko} ${Math.round(WX.temp)}°C · 바람 ${WX.wind.toFixed(1)} m/s`;
 }
 
-async function loadCourse(i) {
-  const c0 = COURSES[i]; WX = await getWeather(c0);
+/* 코스 불러오기는 한 번에 하나씩(겹치면 앞 세계를 두 번 치우거나 세계가 둘 생김) */
+let loadQ = Promise.resolve();
+function loadCourse(i) { const p = loadQ.then(() => loadCourse0(i)); loadQ = p.catch((e) => { window.__report?.('코스 불러오기', (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 4).join('\n')); }); return p; }
+async function loadCourse0(i) {
+  const c0 = COURSES[i]; WX = await getWeather(c0).catch(() => null);
   if (!cfg.dirs) cfg.dirs = {};
   const c = withDir(c0, cfg.dirs[c0.id]), [sky, terr] = c0.indoor ? [null, null] : await Promise.all([loadSky(wxSkyName(c, classify(WX)), renderer), loadTerrain(c.id, cfg.quality !== 'low', renderer, !!c.sea || ['coast', 'jeju', 'lake'].includes(c.theme))]);
-  if (world) world.dispose();
+  if (world) { try { world.dispose(); } catch (e) { window.__report?.('앞 세계 치우기', (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 4).join('\n')); try { scene.remove(world.group); } catch { /* 그래도 계속 */ } } } /* 치우다 죽어도 새 세계는 꼭 지음 */
   course = c; cfg.course = i; cfg.courseId = course.id; saveCfg();
-  const hires = terr ? await loadHiresIndex(c) : null; if (hires) hires.size = cfg.quality !== 'low' ? 2048 : 1024;
+  const hires = terr ? await loadHiresIndex(c).catch((e) => { window.__report?.('항공사진 목록', e?.message || e); return null; }) : null; if (hires) hires.size = cfg.quality !== 'low' ? 2048 : 1024;
   dayGeo = terr?.box ? { lat: (terr.box.n + terr.box.s) / 2, lon: (terr.box.w + terr.box.e) / 2 } : { lat: 37.55, lon: -new Date().getTimezoneOffset() / 4 }; /* 가상 코스는 이 기기 시간대의 한가운데 경도 */
   setSeason(window.__season || seasonOf(new Date(), terr?.box ? terr.box.n : 37)); // 계절은 실제 날짜(남반구 코스는 반대). window.__season 은 시험용
   const osmB = terr && c.real && c.country === 'KR' ? await loadOsmBuildings(c.id) : null; // 인터넷 없이도 나오는 실제 건물 (앱에 들어 있음)
-  world = course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, hires, osmB);
+  /* 세계 짓기가 실패하면 화면이 통째로 비었음(앞 세계는 이미 치운 뒤라 하늘과 자전거만 남음 — S23 Ultra, 2026-12-05). 실패를 알리고, 덜 쓰는 재료로 한 번 더 지음 */
+  const build = (h, o) => (course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, h, o));
+  const fail = (step, e) => window.__report?.('세계 짓기 ' + step, (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 5).join('\n'));
+  try { world = build(hires, osmB); } catch (e) { fail('1차', e); try { world = build(null, osmB); } catch (e2) { fail('2차(항공사진 없이)', e2); world = build(null, null); } }
   minimap.setCourse(world.path, terr);
   const setCredit = () => { $('credit').textContent = (hires ? HIRES_CREDIT + ' · ' : '') + (world.realB?.state === 'ok' ? BLDG_CREDIT + ' · ' : '') + (terr ? SAT_CREDIT + ' · ' : '') + (c.real ? '도로: © OpenStreetMap 기여자 (ODbL) · ' : '') + (cfg.realWeather && WX ? '날씨: MET Norway (CC BY 4.0)' : ''); }; // 출처 표시 (라이선스 조건)
-  setCredit(); if (world.realB) world.realB.onReady = setCredit; // 실제 건물은 늦게 도착하므로 그때 출처를 덧붙임
+  $('credit').textContent = '📜 지도 자료 출처 ▸'; $('credit').onclick = () => $('mCredits').classList.add('show'); void setCredit; /* 긴 출처 글은 설정 → 자료 출처 창으로 옮김 */ if (false) setCredit(); if (world.realB) world.realB.onReady = () => {}; // 실제 건물은 늦게 도착하므로 그때 출처를 덧붙임
   applyWeather();
   applyQuality();
 }
