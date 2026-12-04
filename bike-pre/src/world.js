@@ -17,6 +17,8 @@ import { VWORLD_KEY } from './keys.js';
 
 const DEFAULT_SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
 /** 산·고개 코스는 맑은 하늘, 나머지는 구름 낀 하늘 */
+/* 「낮음」 그래픽: 숲 나무·숲 아래 덤불을 절반만 심음(길가 가로수·로드뷰로 놓은 것은 그대로) — main.js 가 세계를 짓기 전에 정함 */
+let LOW_DETAIL = false; export const setLowDetail = (v) => { LOW_DETAIL = !!v; };
 export const skyFor = (course) => (['alps', 'stelvio', 'ventoux', 'seorak', 'mountain'].includes(course.theme) ? 'clear' : 'cloudy');
 
 // 테마: 지형 모양과 색, 나무·건물 수
@@ -502,7 +504,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let placed = 0, tries = 0;
   const treeRefs = []; // [사진판 종류, 번호, x, z] — 브이월드 건물이 늦게 오면 그 안에 든 나무를 숨기려고
   const kindHash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
+  let treeSeq = 0;
   const putTree = (x, z, sc, yAt, forceBroad, kind) => {
+    if (LOW_DETAIL && yAt === undefined && (treeSeq++ & 1)) return; /* 낮음: 숲 나무는 하나 걸러 하나 */
     const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율
     quat.setFromAxisAngle(up, rand() * 6.28);
     if (useImp) { // 실제 크기: 침엽수 9~17 m(소나무 9~15 m), 활엽수 7~12 m
@@ -610,7 +614,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       if (EV.length) for (let dd = 0; dd < n * path.step; dd += 2.2) {
         const i = Math.min(n, Math.round(dd / path.step)); if (!street.mask.park[i]) continue;
         const i1 = Math.min(n, i + 1), i0 = Math.max(0, i - 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
-        for (const [key, sg] of [['L', 1], ['R', -1]]) for (let q = 0; q < 5; q++) { /* 한쪽 2 → 5개: 로드뷰의 비탈은 잡목 덤불로 덮여 있는데 우리는 맨땅에 드문드문했음(겨울 비교 2026-12-04) */
+        for (const [key, sg] of [['L', 1], ['R', -1]]) for (let q = 0; q < (LOW_DETAIL ? 2 : 5); q++) { /* 한쪽 2 → 5개: 로드뷰의 비탈은 잡목 덤불로 덮여 있는데 우리는 맨땅에 드문드문했음(겨울 비교 2026-12-04) */
           const st = street.mask[key][i], lat = STREET.roadHalf + (st ? 0.2 + STYLES[st].w + 1.1 : 1.6) + Math.pow(rand(), 1.5) * 26, fw = (rand() - 0.5) * 2.2, x = path.x[i] + sx * sg * lat - sz * fw, z = path.z[i] + sz * sg * lat + sx * fw;
           if (cleared(i, key) || path.nearest(x, z).dist < STREET.roadHalf + 1.3 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
           const k = EV[Math.floor(rand() * EV.length)], br = q >= 1 || rand() < 0.7, f = (br ? 0.8 + rand() * 1.0 : 1.1 + rand() * 1.3) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28); /* q 0 = 늘푸른 덤불, 나머지 = 잎 지는 잡목 */

@@ -1,7 +1,7 @@
 // 무무 라이딩 — 앱 본체
 import * as THREE from 'three';
 import { COURSES, courseStats, drawProfile, withDir, dirLabels, REGIONS } from './courses.js';
-import { buildWorld, skyFor } from './world.js';
+import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
@@ -74,10 +74,14 @@ renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 0.82
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 /** 그래픽 품질: 높음 = 그림자 + 선명한 화면, 보통 = 그림자 끔 + 화면 해상도 낮춤 (태블릿이 버벅일 때) */
 function applyQuality() {
-  const hi = cfg.quality !== 'low';
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, hi ? 1.5 : 1));
+  /* 그래픽 세 단계(무무 님 2026-12-05: 사양 범위를 넓히게 높음·보통·낮음). 저장 값: high · low(=보통, 옛 값 그대로) · min(=낮음)
+     높음 = 그림자·화면 효과·선명도 1.5배 / 보통 = 그림자·효과 끔, 선명도 1배 / 낮음 = 보통 + 선명도 0.75배·풀 600·멀리 1.8 km 까지만·나무와 덤불 절반(코스를 불러올 때 적용) */
+  const hi = cfg.quality === 'high', mn = cfg.quality === 'min';
+  renderer.setPixelRatio(hi ? Math.min(window.devicePixelRatio || 1, 1.5) : mn ? 0.75 : 1);
   renderer.shadowMap.enabled = hi;
-  if (world?.grass) { world.grass.cap = hi ? 7000 : 1800; world.grass.update(rider.root.position, true); }
+  camera.far = mn ? 1800 : 5000; camera.updateProjectionMatrix();
+  if (scene.fog) { if (scene.fog.userData0 === undefined || scene.fog.userData0.fog !== scene.fog) scene.fog.userData0 = { fog: scene.fog, near: scene.fog.near, far: scene.fog.far }; scene.fog.near = mn ? Math.min(scene.fog.userData0.near, 350) : scene.fog.userData0.near; scene.fog.far = mn ? Math.min(scene.fog.userData0.far, 1700) : scene.fog.userData0.far; } /* 낮음: 잘리는 먼 곳이 안개에 묻히게 */
+  if (world?.grass) { world.grass.cap = hi ? 7000 : mn ? 600 : 1800; world.grass.update(rider.root.position, true); }
   if (hi && !post) post = makePost(renderer, scene, camera);
   if (!hi && post) { post.dispose(); post = null; }
   scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
@@ -159,19 +163,20 @@ function wxText() {
 }
 
 /* 코스 불러오기는 한 번에 하나씩(겹치면 앞 세계를 두 번 치우거나 세계가 둘 생김) */
-let loadQ = Promise.resolve();
+let loadQ = Promise.resolve(), builtMin = false; /* builtMin: 지금 세계가 「낮음」(나무 절반)으로 지어졌는지 */
 function loadCourse(i) { const p = loadQ.then(() => loadCourse0(i)); loadQ = p.catch((e) => { window.__report?.('코스 불러오기', (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 4).join('\n')); }); return p; }
 async function loadCourse0(i) {
   const c0 = COURSES[i]; WX = await getWeather(c0).catch(() => null);
   if (!cfg.dirs) cfg.dirs = {};
-  const c = withDir(c0, cfg.dirs[c0.id]), [sky, terr] = c0.indoor ? [null, null] : await Promise.all([loadSky(wxSkyName(c, classify(WX)), renderer), loadTerrain(c.id, cfg.quality !== 'low', renderer, !!c.sea || ['coast', 'jeju', 'lake'].includes(c.theme))]);
+  const c = withDir(c0, cfg.dirs[c0.id]), [sky, terr] = c0.indoor ? [null, null] : await Promise.all([loadSky(wxSkyName(c, classify(WX)), renderer), loadTerrain(c.id, cfg.quality === 'high', renderer, !!c.sea || ['coast', 'jeju', 'lake'].includes(c.theme))]);
   if (world) { try { world.dispose(); } catch (e) { window.__report?.('앞 세계 치우기', (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 4).join('\n')); try { scene.remove(world.group); } catch { /* 그래도 계속 */ } } } /* 치우다 죽어도 새 세계는 꼭 지음 */
   course = c; cfg.course = i; cfg.courseId = course.id; saveCfg();
-  const hires = terr ? await loadHiresIndex(c).catch((e) => { window.__report?.('항공사진 목록', e?.message || e); return null; }) : null; if (hires) hires.size = cfg.quality !== 'low' ? 2048 : 1024;
+  const hires = terr ? await loadHiresIndex(c).catch((e) => { window.__report?.('항공사진 목록', e?.message || e); return null; }) : null; if (hires) hires.size = cfg.quality === 'high' ? 2048 : 1024;
   dayGeo = terr?.box ? { lat: (terr.box.n + terr.box.s) / 2, lon: (terr.box.w + terr.box.e) / 2 } : { lat: 37.55, lon: -new Date().getTimezoneOffset() / 4 }; /* 가상 코스는 이 기기 시간대의 한가운데 경도 */
   setSeason(window.__season || seasonOf(new Date(), terr?.box ? terr.box.n : 37)); // 계절은 실제 날짜(남반구 코스는 반대). window.__season 은 시험용
   const osmB = terr && c.real && c.country === 'KR' ? await loadOsmBuildings(c.id) : null; // 인터넷 없이도 나오는 실제 건물 (앱에 들어 있음)
   /* 세계 짓기가 실패하면 화면이 통째로 비었음(앞 세계는 이미 치운 뒤라 하늘과 자전거만 남음 — S23 Ultra, 2026-12-05). 실패를 알리고, 덜 쓰는 재료로 한 번 더 지음 */
+  setLowDetail(cfg.quality === 'min'); builtMin = cfg.quality === 'min';
   const build = (h, o) => (course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, h, o));
   const fail = (step, e) => window.__report?.('세계 짓기 ' + step, (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 5).join('\n'));
   try { world = build(hires, osmB); } catch (e) { fail('1차', e); try { world = build(null, osmB); } catch (e2) { fail('2차(항공사진 없이)', e2); world = build(null, null); } }
@@ -784,7 +789,7 @@ function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
   if ($('sDay').value !== (cfg.daytime || 'auto')) { cfg.daytime = $('sDay').value; saveCfg(); applyDaylight(); }
-  if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = true; applyQuality(); }
+  if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = 2; applyQuality(); if ((cfg.quality === 'min') !== builtMin && mode === 'menu') loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); }); /* 나무 수가 달라지는 단계로 넘나들면 세계를 다시 지음 */ }
   cfg.ratio = num('sRatio', DEF.ratio, 1, 10); // 몸무게는 아래 readBody 가 읽음 (비우면 그대로)
   Object.assign(cfg, readBody('s'));
   const rw = $('sWeather').checked; if (rw !== cfg.realWeather) { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
@@ -924,12 +929,12 @@ addEventListener('beforeunload', (e) => { if (mode === 'ride' && ride.moving > 1
 document.addEventListener('pointerdown', function first() { goLandscape(); document.removeEventListener('pointerdown', first); }, { once: true });
 
 /* 버벅임 감지: 주행 중 5초 평균이 초당 24장 아래면 품질을 「보통」으로 낮춤 (한 번만) */
-let fpsT = 0, fpsN = 0, autoDone = false;
+let fpsT = 0, fpsN = 0, autoDone = 0; /* 자동으로 낮춘 횟수(설정에서 직접 고르면 2 = 더는 안 건드림) */
 function autoQuality(dt) {
-  if (mode !== 'ride' || autoDone || cfg.quality === 'low') return;
+  if (mode !== 'ride' || autoDone >= 2 || cfg.quality === 'min') return;
   fpsT += dt; fpsN++;
   if (fpsT >= 5) { const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
-    if (fps < 24) { autoDone = true; cfg.quality = 'low'; saveCfg(); applyQuality(); toast('화면이 버벅여서 그래픽을 「보통」으로 낮췄어요 (설정에서 바꿀 수 있어요)', 5000); } }
+    if (fps < 24) { autoDone++; const to = cfg.quality === 'high' ? 'low' : 'min'; cfg.quality = to; saveCfg(); applyQuality(); toast(`화면이 버벅여서 그래픽을 「${to === 'low' ? '보통' : '낮음'}」으로 낮췄어요 (설정에서 바꿀 수 있어요)`, 5000); } } /* 높음 → 보통 → 낮음, 한 단계씩. 낮음의 「나무 절반」은 다음에 코스를 열 때부터 */
 }
 
 /* ---------------- 반복 ---------------- */
