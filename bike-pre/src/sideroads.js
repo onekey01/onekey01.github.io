@@ -20,7 +20,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   const endD = (x, z) => Math.min(...ends.map((e) => Math.hypot(x - e.x, z - e.z)));
   /* 코스 끝 4 m 안쪽에 걸치는 찻길 점은 자르지 않음: 출발점이 큰 찻길 가장자리에 붙어 있어, 「코스에 닿는 단면은 통째로 뺀다」는 규칙이 삼거리 한복판을 흙바닥 구멍으로 만들었음. 겹치는 점은 코스 면 아래로 내림 */
   const beh = (x, z) => ends.some((e) => (x - e.x) * e.ox + (z - e.z) * e.oz > 0.5 && Math.hypot(x - e.x, z - e.z) < 40); /* 코스 끝 너머(삼거리 쪽) — 여기는 코스 갓길이 없으니 땅을 찻길 높이로 고름 */
-  const joints = [];
+  const joints = [], lights = [];
   const atEnd = (d) => d.i * path.step <= 4 || (path.n - d.i) * path.step <= 4;
   const bigMark = (x, z, r) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) bigCells.add(gx * 100003 + gz); };
   const STEP = 1.25, LIFT = 0.07; /* 1.25 m 마다 + 폭 방향 3~5점: 세밀 지형(칸 2.4 m)의 잔굴곡까지 따라가게. 전엔 2.5 m·양 끝 2점에 잔굴곡을 빼고 재서 비탈에서 판처럼 떴음(무무 님 2026-12-03 사진) */
@@ -63,6 +63,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
         if (zeb) for (let o = -hw + 0.5; o + 0.45 <= hw - 0.4; o += 0.95) offs.push([o, o + 0.45, 1]);
         else if (!none) { offs.push([-hw + 0.25, -hw + 0.4, 1], [hw - 0.4, hw - 0.25, 1]); for (let q = 1; q < nl; q++) if (q * 2 !== nl) offs.push([-hw + w * q / nl - 0.06, -hw + w * q / nl + 0.06, (len % 8) < 3 ? 1 : 0]); }
         for (const [o0, o1] of offs) { WHT.P.push(x + tz * o0, yO(o0), z - tx * o0, x + tz * o1, yO(o1), z - tx * o1); }
+        if (zeb && !(wprev && wprev.sig[0] === 'z')) lights.push([x, z, tx, tz, B.P[(base + (M - 1) / 2) * 3 + 1], hw]);
         const sig = (zeb ? 'z' : 'l') + offs.length;
         if (wprev && wprev.sig === sig) offs.forEach(([, , on], q) => { if (on && wprev.on[q]) { const a = wprev.b + q * 2, b = wb + q * 2; WHT.I.push(a, b, a + 1, a + 1, b, b + 1); } });
         wprev = { b: wb, sig, on: offs.map((v) => v[2]) };
@@ -70,7 +71,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
         const yy0 = B.P[(base + (M - 1) / 2) * 3 + 1];
         [-1, 1].forEach((sg, si) => { const o0 = sg * hw, o1 = sg * (hw + 2.6), x1 = x + tz * o1, z1 = z - tx * o1;
           if (jd < JR - 1 || path.nearest(x1, z1).dist < roadHalf + 2.2 || path.nearest(x + tz * o0, z - tx * o0).dist < roadHalf + 2.2) { sprev[si] = null; return; }
-          const sb = SWK.P.length / 3, sh = 0.9 + 0.1 * (Math.floor(len / 1.25) % 2); SWK.P.push(x + tz * o0, yy0 - 0.02, z - tx * o0, x + tz * o0, yy0 + 0.13, z - tx * o0, x1, yy0 + 0.13, z1, x1, yy0 - 1.0, z1); SWK.C.push(0.5, 0.5, 0.5, 0.62 * sh, 0.61 * sh, 0.58 * sh, 0.62 * sh, 0.61 * sh, 0.58 * sh, 0.36, 0.34, 0.31); /* 넷째 점 = 바깥 가장자리 아래 1 m 받침면: 땅이 낮은 자리에서 인도 판이 떠 보이지 않게(전수조사 0.52 m) */
+          const sb = SWK.P.length / 3, sh = 0.9 + 0.1 * (Math.floor(len / 1.25) % 2); SWK.P.push(x + tz * o0, yy0 - 0.02, z - tx * o0, x + tz * o0, yy0 + 0.13, z - tx * o0, x1, yy0 + 0.13, z1, x1, yy0 - 1.0, z1); SWK.C.push(0.55, 0.55, 0.53, 0.56 * sh, 0.3 * sh, 0.24 * sh, 0.56 * sh, 0.3 * sh, 0.24 * sh, 0.36, 0.34, 0.31); /* 붉은 벽돌 인도 + 회색 턱(로드뷰: 장충단로 인도는 붉은 벽돌) */ /* 넷째 점 = 바깥 가장자리 아래 1 m 받침면: 땅이 낮은 자리에서 인도 판이 떠 보이지 않게(전수조사 0.52 m) */
           if (sprev[si] !== null) { const a = sprev[si]; SWK.I.push(a, sb, a + 1, a + 1, sb, sb + 1, a + 1, sb + 1, a + 2, a + 2, sb + 1, sb + 2, a + 2, sb + 2, a + 3, a + 3, sb + 2, sb + 3); } sprev[si] = sb;
           if (len >= treeAt && jd > ZR + 2) { const ox = sg * (hw + 0.9); const txx = x + tz * ox, tzz = z - tx * ox; if (path.nearest(txx, tzz).dist > roadHalf + 6) trees.push([txx, tzz, yy0 + 0.13]); } });
         if (Math.floor(len / 6) !== Math.floor((len - STEP) / 6)) for (const sg of [-1, 1]) for (const rw of [0, 1, 2]) { /* 세 줄(5.4·8.2·11 m 밖, 엇갈림): 두 줄로는 건너편 건물이 훤히 보였음 — 로드뷰는 나무 벽 */ const ox = sg * (hw + 5.4 + rw * 2.8 + (Math.floor(len / 6) % 2) * 1.2), al = (rw % 2) * 3, bx = x + tz * ox + tx * al, bz = z - tx * ox + tz * al; if (endD(bx, bz) > JR + 3 && path.nearest(bx, bz).dist > roadHalf + 6) trees.push([bx, bz, 0, 1]); }
@@ -98,7 +99,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   resnap(LP, 0.03); resnap(WHT.P, 0.03);
   for (let i = 0; i < SWK.P.length; i += 12) { const q = flat.get(Math.floor(SWK.P[i]) * 100003 + Math.floor(SWK.P[i + 2])); if (q && q[1] > 0.5) { const dy = (q[0] + 0.07 - 0.02 - SWK.P[i + 1]) * q[1]; SWK.P[i + 1] += dy; SWK.P[i + 4] += dy; SWK.P[i + 7] += dy; SWK.P[i + 10] += dy; } }
   /* 삼거리 노란 빗금 상자(정차 금지 지대 — 로드뷰 2026-07: 출발점 앞 큰길 한가운데): 큰길 방향 10 m × 차로 폭, 테두리 + 빗금 */
-  for (const e of ends) if (e.box) { const [, bx, bz, tx, tz, by, bh] = e.box, L = 5, Wd = bh - 1.2, th = 0.09;
+  for (const e of ends) if (e.box) { const [, bx0, bz0, tx, tz, by, bh] = e.box, L = 4.5, Wd = (bh - 1.0) / 2, th = 0.09, sd = (e.x - bx0) * tz - (e.z - bz0) * tx > 0 ? 1 : -1, bx = bx0 + tz * sd * (Wd + 0.3), bz = bz0 - tx * sd * (Wd + 0.3); /* 로드뷰: 상자는 큰길에서 코스 입구 바로 앞쪽 절반(로드뷰 139°: 횡단보도 바로 너머에서 시작) */
     const seg = (a0, o0, a1, o1) => { const dx = a1 - a0, dz = o1 - o0, l = Math.hypot(dx, dz) || 1, nx = -dz / l * th, nz = dx / l * th, b = LP.length / 3;
       for (const [a, o] of [[a0 + nx, o0 + nz], [a0 - nx, o0 - nz], [a1 + nx, o1 + nz], [a1 - nx, o1 - nz]]) LP.push(bx + tx * a + tz * o, by + 0.035, bz + tz * a - tx * o);
       li.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); };
@@ -110,6 +111,12 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
     for (let o = -roadHalf + 0.45; o + 0.45 <= roadHalf - 0.35; o += 0.95) { const b = WHT.P.length / 3;
       for (const i of [i0, i1]) { const ia = Math.max(0, i - 1), ib = Math.min(path.n, i + 1); let tx = path.x[ib] - path.x[ia], tz = path.z[ib] - path.z[ia]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; for (const q of [o, o + 0.45]) WHT.P.push(path.x[i] + tz * q, path.y[i] + 0.135, path.z[i] - tx * q); }
       WHT.I.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); } }
+  /* 신호등(로드뷰: 삼거리 횡단보도마다 기둥 + 가로 팔 + 신호 상자). 횡단보도가 시작되는 자리의 인도 가장자리에 하나씩 */
+  if (lights.length) { const mp = new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.6, metalness: 0.4 }), mb = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.7 }), ml = [0xd8362c, 0xe0a41c, 0x2fae5a].map((c, q) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: q === 2 ? 1.6 : 0.25 }));
+    const box = (w, h, d, m, x, y, z, ry) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; o.name = 'signal'; group.add(o); };
+    lights.forEach(([x, z, tx, tz, y, hw], q) => { const sg = q % 2 ? -1 : 1, px = x + tz * sg * (hw + 0.7), pz = z - tx * sg * (hw + 0.7), ry = Math.atan2(tx, tz), arm = hw * 0.9, ax = px - tz * sg * arm / 2, az = pz + tx * sg * arm / 2, ex = px - tz * sg * arm, ez = pz + tx * sg * arm;
+      box(0.2, 7.4, 0.2, mp, px, y + 3.2, pz, ry); box(arm, 0.14, 0.14, mp, ax, y + 6.6, az, ry); box(1.5, 0.5, 0.3, mb, ex, y + 6.2, ez, ry);
+      ml.forEach((m, k) => box(0.3, 0.3, 0.34, m, ex + tz * (k - 1) * 0.45, y + 6.2, ez - tx * (k - 1) * 0.45, ry)); }); }
   const OFF = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -2 };
   const add = (B, mat, name) => { if (!B.I.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.P, 3)); if (B.U) g.setAttribute('uv', new THREE.Float32BufferAttribute(B.U, 2)); if (B.C) g.setAttribute('color', new THREE.Float32BufferAttribute(B.C, 3)); g.setIndex(B.I); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.name = name; group.add(m); };
   add(CAR, new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.88, ...OFF }), 'sideRoads'); /* 찻길: 코스 길과 같은 아스팔트 사진 */

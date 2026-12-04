@@ -92,10 +92,10 @@ export async function loadOsmBuildings(id) {
 /** 로드뷰에서 직접 본 건물의 높이·색을 덮어씀(무무 님 2026-12-04: 「건물 높이를 짐작할 땐 로드뷰를 참고해」). fix = [[경도, 위도, 높이 m, 색]] — 그 점을 품은 건물 */
 export function applyBldgFix(feats, fix) {
   if (!feats || !fix) return feats;
-  for (const [lo, la, h, colr] of fix) for (const f of feats) { const R = f.rings[0]; let inn = false;
+  for (const [lo, la, h, colr, look] of fix) for (const f of feats) { const R = f.rings[0]; let inn = false;
     for (let i = 0, j = R.length - 1; i < R.length; j = i++) if ((R[i][1] > la) !== (R[j][1] > la) && lo < (R[j][0] - R[i][0]) * (la - R[i][1]) / (R[j][1] - R[i][1]) + R[i][0]) inn = !inn;
     if (!inn) { let ax = 0, ay = 0; for (const q of R) { ax += q[0]; ay += q[1]; } inn = Math.hypot((ax / R.length - lo) * 88000, (ay / R.length - la) * 111000) < 5; } /* 꼭짓점 평균점으로 적어 둔 좌표(오목한 건물은 그 점이 바닥 밖일 수 있음) */
-    if (inn) { if (!f.h) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; } }
+    if (inn) { if (!f.h) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; if (look) f.look = look; } }
   return feats;
 }
 
@@ -184,6 +184,14 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
       for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(col.r, col.g, col.b); }
       W.push(u, y0 - gmin, u + len, y0 - gmin, u, y1 - gmin, u + len, y1 - gmin); u += len;
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      if (f.look === 'fins' && len > 5) { /* 세로 콘크리트 기둥 날개(로드뷰: 출발 삼거리 건너편 호텔 — 창문 격자 상자가 아니라 기둥이 늘어선 모양) */
+        const n = Math.max(1, Math.round(len / 5.5)), fw = 1.1, fd = 1.6, fk = 0.9, dxu = (bx - ax) / len, dzu = (bz - az) / len;
+        for (let q = 0; q < n; q++) { const t0 = (q + 0.5) / n * len - fw / 2, hTop = y1 + 1.2 + ((q * 7) % 3) * 1.1;
+          const c = [[ax + dxu * t0, az + dzu * t0], [ax + dxu * (t0 + fw), az + dzu * (t0 + fw)]], o = c.map(([x, z]) => [x + nx * fd, z + nz * fd]);
+          for (const [[p0, p1], [qx, qz]] of [[[c[0], o[0]], [-dxu, -dzu]], [[o[0], o[1]], [nx, nz]], [[o[1], c[1]], [dxu, dzu]]]) { const fb = P.length / 3;
+            P.push(p0[0], y0, p0[1], p1[0], y0, p1[1], p0[0], hTop, p0[1], p1[0], hTop, p1[1]);
+            for (let k = 0; k < 4; k++) { N.push(qx, 0, qz); C.push(col.r * fk, col.g * fk, col.b * fk); W.push(0, 0); }
+            idx.push(fb, fb + 1, fb + 2, fb + 1, fb + 3, fb + 2); } } }
       if (fl >= 3) { /* 옥상 난간 턱(0.9 m, 한 톤 어둡게): 벽이 지붕과 칼같이 만나 상자처럼 보였음(무무 님 2026-12-04) */
         const pb = P.length / 3, pk = 0.74; P.push(ax, y1, az, bx, y1, bz, ax, y1 + 0.9, az, bx, y1 + 0.9, bz);
         for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(col.r * pk, col.g * pk, col.b * pk); W.push(0, 0); }
