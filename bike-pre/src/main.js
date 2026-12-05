@@ -55,6 +55,11 @@ purgeTestRides();
    → 남아 있는 진짜 주행 기록의 경험치를 다시 합산해 그 값으로 맞춤(늘리지는 않음). 한 번만 하고 prof.xpFix 로 표시.
    계정 합칠 때: 양쪽 다 고친 상태면 큰 값, 아니면 합친 기록으로 다시 셈(cloud.js 가 xpFix 를 그렇게 넘김). 산 물건은 그대로 둠(쓸 수 있는 경험치는 0 아래로 안 내려감) */
 function recountXp() { const sum = store.get('bike2.history', []).filter((r) => !r.test).reduce((a, r) => a + (Number.isFinite(r.xp) ? r.xp : xpFromKcal(r.kcal || 0)), 0); const was = prof.xp || 0; prof.xp = Math.min(was, Math.round(sum)); prof.xpFix = 1; store.set('bike2.profile', prof); return was - prof.xp; }
+/* 시험용 레벨 올리기 (2026-12-05 무무 님: 「테스트를 위해 레벨 3으로 만들어 줘」): 주소 끝에 ?lv3 을 붙여 열면 경험치를 80(레벨 3)까지 채움 — 이미 그 이상이면 그대로.
+   되돌리기: ?lv3=off 로 열면 진짜 주행 기록으로 경험치를 다시 셈(계정에 합친 뒤에도 한 번 더 세어 올림). 채운 양은 prof.testXp 에 적어 둠 */
+const LV3 = new URLSearchParams(location.search).get('lv3');
+if (LV3 === 'off') { window.__xpOff = 1; delete prof.testXp; recountXp(); }
+else if (LV3 !== null && (prof.xp || 0) < 80) { prof.testXp = 80 - (prof.xp || 0); prof.xp = 80; prof.xpFix = 1; store.set('bike2.profile', prof); }
 if (!prof.xpFix && !window.__recTest) recountXp(); /* __recTest: 경험치 규칙을 보는 자동 시험은 기록 없이 경험치만 넣고 시작하므로 건너뜀 */
 // 가진 물건(prof.items = { 물건 id: 낸 값 }). 상점이 생기기 전에 예전 레벨 보상으로 이미 풀어 둔 자전거 색은 값 0으로 가진 것으로 둠(한 번만 옮김)
 prof.items = prof.items || {};
@@ -978,7 +983,8 @@ function boot() {
       Object.assign(prof, m.prof); store.set('bike2.profile', prof);
       const q = cfg.quality; Object.assign(cfg, m.cfg); store.set('bike2.cfg', cfg);
       store.set('bike2.history', m.history);
-      purgeTestRides(); if (!prof.xpFix) { recountXp(); cloud?.push(localData()); }
+      purgeTestRides(); if (LV3 !== null && LV3 !== 'off' && (prof.xp || 0) < 80) { prof.xp = 80; store.set('bike2.profile', prof); cloud?.push(localData()); } // ?lv3: 계정 값이 덮어써도 다시 채움
+      if (!prof.xpFix || window.__xpOff) { window.__xpOff = 0; recountXp(); cloud?.push(localData()); }
       if (!prof.bestFix) { wipeBests(); cloud?.push(localData()); if (mode === 'menu') renderMenu(); }
       applyLook(); if (q !== cfg.quality) applyQuality(); if (mode === 'menu') renderMenu();
       applyAvatar(); applyPet(); showName();
