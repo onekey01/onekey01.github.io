@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { PET_KEY } from './petkey.js';
 // 종류 목록·값·레벨 규칙은 shop.js (PET_KINDS)
 const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88, metalness: 0 });
 const mesh = (geo, m) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; return o; };
@@ -83,9 +84,18 @@ const MODEL = { cat: ['animal-cat', 0.34], dog: ['animal-dog', 0.38], rabbit: ['
 // 비교 시험용 후보 (2026-11-28 17:13 무무 님: 「다른 모델 더 찾아봐, 이거 이상하잖아」 — 네모난 모양이 아닌 것): Quaternius 저폴리곤 동물(CC0). [파일, 키, 동작 이름(가만히·걷기·달리기)]
 const TRY = { quat: { dog: ['quat/ShibaInu.gltf', 0.42, ['Idle', 'Walk', 'Gallop']], cat: ['quat/Husky.gltf', 0.5, ['Idle', 'Walk', 'Gallop']], rabbit: ['quat/rabbit.glb', 0.34, ['CharacterArmature|Idle', 'CharacterArmature|Walk', 'CharacterArmature|Run']] } };
 const loads = {};
+/* 산 모델(품종별 고양이·개)은 암호화한 묶음(pets/p/<이름>.bin)으로 실음 — 사용 조건: 사용자가 모델 파일을 꺼내 갈 수 없게. 묶는 도구: tools/bike/petpack.mjs */
+async function loadPack(name) {
+  const buf = await (await fetch(`pets/p/${name}.bin`)).arrayBuffer(), raw = new Uint8Array(PET_KEY.match(/../g).map((h) => parseInt(h, 16)));
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12));
+  return new GLTFLoader().parseAsync(plain, 'pets/p/');
+}
+/* 품종 목록(산 묶음이 오면 채움): id → [묶음 이름, 키(m), 동작 이름(가만히·걷기·달리기)] */
+export const BREEDS = {};
 function model(kind, style) {
-  const t = TRY[style]?.[kind], [file, tall] = t ? [t[0], t[1]] : [`${(MODEL[kind] || MODEL.cat)[0]}.glb`, (MODEL[kind] || MODEL.cat)[1]], names = t ? t[2] : ['idle', 'walk', 'run'], g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false;
-  (loads[file] ||= new GLTFLoader().loadAsync(`pets/${file}`)).then((gltf) => { if (dead) return;
+  const br = BREEDS[kind], t = br ? null : TRY[style]?.[kind], [file, tall] = br ? ['p:' + br[0], br[1]] : t ? [t[0], t[1]] : [`${(MODEL[kind] || MODEL.cat)[0]}.glb`, (MODEL[kind] || MODEL.cat)[1]], names = br ? br[2] : t ? t[2] : ['idle', 'walk', 'run'], g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false;
+  (loads[file] ||= br ? loadPack(br[0]) : new GLTFLoader().loadAsync(`pets/${file}`)).then((gltf) => { if (dead) return;
     const sc = cloneSkinned(gltf.scene); sc.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(sc, true), k = tall / (box.max.y - box.min.y);
     sc.scale.multiplyScalar(k); sc.position.y = -box.min.y * k; sc.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } if (/Carrot|Weapon/i.test(o.name)) o.visible = false; }); g.add(sc);
     mixer = new THREE.AnimationMixer(sc); acts = {}; for (const c of gltf.animations) acts[c.name] = mixer.clipAction(c);

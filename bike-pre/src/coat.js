@@ -1,0 +1,55 @@
+// 털 무늬 입히기 — 「내 고양이 만들기」의 바탕 (2026-12-05 무무 님: 고양이는 산책이 거의 안 되니 집사가 「내 고양이와 함께 뛴다」는 느낌을 받으려면 무늬까지 커스텀이 필수, 중요한 구매 포인트)
+// 모델의 그림(텍스처)에 기대지 않고, 가만히 선 자세의 몸 좌표(뼈로 움직이기 전 위치)로 셰이더가 무늬를 그림 → 어떤 모델에도 입힐 수 있고 달릴 때 무늬가 몸에 붙어 움직임.
+// 몸 좌표: l = 꼬리(0)→코(1), h = 발바닥(0)→등·귀(1), s = 왼쪽(-1)~오른쪽(1). applyCoat(재질, 몸 상자, 설정) 으로 털 재질에 입힘.
+import * as THREE from 'three';
+
+/** 무늬 종류 */
+export const PATTERNS = { solid: 0, tabby: 1, spots: 2, cow: 3, calico: 4, tortie: 5, point: 6 };
+export const PATTERN_NAMES = { solid: '민무늬', tabby: '줄무늬', spots: '점박이', cow: '젖소 얼룩', calico: '삼색', tortie: '카오스', point: '포인트' };
+
+const HEAD = /* glsl */`
+uniform vec3 cBase, cPat, cPat2, cWhite, uMin, uSize; uniform int uType; uniform vec4 uWhiteAmt; uniform float uSeed, uFine;
+varying vec3 vP0; varying vec3 vN0;
+float h31(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p){ return vn(p) * 0.55 + vn(p * 2.03 + 7.1) * 0.3 + vn(p * 4.1 + 3.7) * 0.15; }
+vec3 coatColor(){
+  vec3 q = (vP0 - uMin) / uSize; float s = q.x * 2.0 - 1.0, h = q.y, l = q.z; vec3 p = vec3(s * 0.5, h, l * 1.6) * uFine + uSeed;
+  vec3 col = cBase; float back = smoothstep(0.3, 0.62, h);
+  if (uType == 1) { /* 줄무늬: 몸통은 등에서 옆구리로 내려오는 띠, 다리·꼬리는 고리, 이마는 세로 줄 */
+    float body = sin((l * 21.0 + (fbm(p * 3.0) - 0.5) * 2.6 + abs(s) * 1.6) * 3.14159);
+    float legs = sin((h * 26.0 + fbm(p * 5.0) * 2.0) * 3.14159);
+    float m = mix(smoothstep(0.1, 0.5, legs) * 0.85, smoothstep(0.25, 0.6, body), smoothstep(0.34, 0.5, h));
+    m *= mix(0.55, 1.0, back); col = mix(cBase, cPat, m); }
+  else if (uType == 2) { float n = fbm(p * 7.5); col = mix(cBase, cPat, smoothstep(0.56, 0.62, n) * mix(0.5, 1.0, back)); }
+  else if (uType == 3) { float n = fbm(p * 2.3 + 11.0); col = mix(cWhite, cPat, smoothstep(0.5, 0.53, n)); }
+  else if (uType == 4) { float w = fbm(p * 1.9 + 5.0), k = fbm(p * 2.6 + 21.0); col = w < 0.47 ? cWhite : (k < 0.5 ? cBase : cPat); col = mix(col, cWhite, smoothstep(0.42, 0.2, h)); }
+  else if (uType == 5) { float k = fbm(p * 6.5) * 0.6 + fbm(p * 15.0) * 0.4; col = mix(cPat, cBase, smoothstep(0.44, 0.56, k)); }
+  else if (uType == 6) { float e = max(max(smoothstep(0.8, 0.93, l), smoothstep(0.16, 0.04, l)), max(smoothstep(0.3, 0.1, h), smoothstep(0.9, 0.97, h) * step(0.6, l))); col = mix(cBase, cPat, clamp(e + (fbm(p * 4.0) - 0.5) * 0.25, 0.0, 1.0)); }
+  /* 흰 부분: x 양말, y 가슴, z 입 주변, w 배 */
+  float wn = (fbm(p * 5.0 + 40.0) - 0.5) * 0.06;
+  float sock = step(h + wn, 0.02 + uWhiteAmt.x * 0.22) * step(0.001, uWhiteAmt.x);
+  float chest = smoothstep(0.0, 0.05, uWhiteAmt.y) * step(0.56 - uWhiteAmt.y * 0.12, l) * step(l, 0.86) * step(h + wn, 0.3 + uWhiteAmt.y * 0.32) * step(abs(s), 0.5 + uWhiteAmt.y * 0.4);
+  float muz = smoothstep(0.0, 0.05, uWhiteAmt.z) * step(0.955 - uWhiteAmt.z * 0.1, l + wn) * step(h, 0.74 + uWhiteAmt.z * 0.1);
+  float belly = smoothstep(0.0, 0.05, uWhiteAmt.w) * step(vN0.y, -0.35 + uWhiteAmt.w * 0.5) * step(0.2, l) * step(h, 0.6);
+  col = mix(col, cWhite, clamp(sock + chest + muz + belly, 0.0, 1.0));
+  return col;
+}`;
+
+/** 털 재질에 무늬 입히기. box = 가만히 선 자세의 몸 상자(Box3, 모델 좌표), cfg = { type, base, pat, pat2, white:[양말,가슴,입,배], seed, fine } */
+export function applyCoat(material, box, cfg) {
+  const U = material.userData.coat || (material.userData.coat = {
+    cBase: { value: new THREE.Color() }, cPat: { value: new THREE.Color() }, cPat2: { value: new THREE.Color() }, cWhite: { value: new THREE.Color(0xf4f1ea) },
+    uMin: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(1, 1, 1) }, uType: { value: 0 }, uWhiteAmt: { value: new THREE.Vector4() }, uSeed: { value: 0 }, uFine: { value: 1 } });
+  U.cBase.value.set(cfg.base ?? 0xd9903d); U.cPat.value.set(cfg.pat ?? 0x8a4a14); U.cPat2.value.set(cfg.pat2 ?? 0x222222);
+  U.uMin.value.copy(box.min); U.uSize.value.copy(box.max).sub(box.min); U.uType.value = PATTERNS[cfg.type] ?? 0;
+  U.uWhiteAmt.value.set(...(cfg.white || [0, 0, 0, 0])); U.uSeed.value = cfg.seed ?? 0; U.uFine.value = cfg.fine ?? 1;
+  if (!material.userData.coatOn) { material.userData.coatOn = true; material.color.set(0xffffff);
+    material.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'varying vec3 vP0; varying vec3 vN0;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vP0 = position; vN0 = normal;');
+      sh.fragmentShader = HEAD + '\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = coatColor();'); };
+    material.customProgramCacheKey = () => 'coat1'; material.needsUpdate = true; }
+  return material;
+}

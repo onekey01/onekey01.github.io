@@ -41,6 +41,11 @@ const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profi
 // 코스 자료가 바뀐 코스는 예전 최고 기록을 비교할 수 없으므로 지움 (길이·높이가 달라짐)
 const COURSE_VER = { namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
 for (const [id, v] of Object.entries(COURSE_VER)) if ((prof.ver[id] || 1) < v) { delete prof.best[id]; prof.ver[id] = v; }
+/* 시험 주행으로 남은 최고 기록·완주 표시 지우기(무무 님 결정 2026-12-05: 「전부 지우기」 — 기록에 시험 표시가 없어 골라낼 수 없음). 한 번만 하고 prof.bestFix 로 표시.
+   실제로 완주했던 코스도 「첫 완주 보너스」를 한 번 더 받을 수 있게 됨(무무 님이 아시고 고름). 경험치·주행 기록 목록은 그대로.
+   계정 합칠 때: 양쪽 다 지운 상태일 때만 합친 값을 믿고, 아니면 다시 지움(cloud.js) — 다른 기기·클라우드의 옛 표시가 되살아나지 않게 */
+function wipeBests() { prof.best = {}; prof.done = {}; prof.bestFix = 1; store.set('bike2.profile', prof); }
+if (!prof.bestFix && !window.__recTest) wipeBests();
 const saveProf = () => { store.set('bike2.profile', prof); cloud?.push(localData()); };
 /* 예전에 쌓인 시험 모드 기록 지우기(무무 님 2026-12-02 「쌓인 시험기록 지워줘」): 기록의 test 표시가 붙은 것만 이 기기와 클라우드에서 지움.
    앱을 켤 때와 클라우드 자료를 합친 뒤에 돌림(다른 기기·클라우드에 남은 것이 되살아나지 않게). 경험치는 건드리지 않음 — 따로 정할 일 */
@@ -973,6 +978,7 @@ function boot() {
       const q = cfg.quality; Object.assign(cfg, m.cfg); store.set('bike2.cfg', cfg);
       store.set('bike2.history', m.history);
       purgeTestRides(); if (!prof.xpFix) { recountXp(); cloud?.push(localData()); }
+      if (!prof.bestFix) { wipeBests(); cloud?.push(localData()); if (mode === 'menu') renderMenu(); }
       applyLook(); if (q !== cfg.quality) applyQuality(); if (mode === 'menu') renderMenu();
       applyAvatar(); applyPet(); showName();
       maybeOnboard(); // 계정 자료를 맞춘 뒤에 물음 (다른 기기에서 이미 답했으면 묻지 않음)

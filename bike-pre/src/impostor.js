@@ -34,10 +34,16 @@ export const SEASONS = {
     conif: { col: [[0.1, 0.24, 0.12]], amt: [0.35, 0.35, 0.35, 0.35] } },
 };
 export let SEASON = 'summer';
-/** 날짜로 계절 정하기 (무무 님 결정 2026-12-02: 「실제 날짜를 따라가기」). 기준(Claude 판단, 기상청 구분): 봄 3~5월, 여름 6~8월, 가을 9~11월, 겨울 12~2월. 남반구는 반대 */
+/** 날짜로 계절 정하기 — **절기 기준**(무무 님 결정 2026-12-05: 「계절이 바뀌는 기준은 절기」, 고른 것 = 풍경에 맞는 절기).
+ *  봄 = 춘분(3/20쯤, 태양 황경 0°) · 여름 = 입하(5/5쯤, 45°) · 가을 = 한로(10/8쯤, 195°) · 겨울 = 소설(11/22쯤, 240°). 남반구는 반대(황경 +180°).
+ *  날짜가 해마다 하루쯤 달라지므로 달력 날짜가 아니라 그날의 태양 황경으로 셈. (전 기준: 3~5 봄 · 6~8 여름 · 9~11 가을 · 12~2 겨울) */
+export function sunLongitude(date = new Date()) {
+  const n = date.getTime() / 86400000 - 10957.5, r = Math.PI / 180, g = (357.528 + 0.9856003 * n) * r; /* 2000-01-01 12:00(UT)부터 센 날 수 */
+  return (((280.46 + 0.9856474 * n + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) % 360) + 360) % 360;
+}
 export function seasonOf(date = new Date(), lat = 37) {
-  const m = (date.getMonth() + (lat < 0 ? 6 : 0)) % 12; // 0 = 1월
-  return m >= 2 && m <= 4 ? 'spring' : m >= 5 && m <= 7 ? 'summer' : m >= 8 && m <= 10 ? 'autumn' : 'winter';
+  const L = (sunLongitude(date) + (lat < 0 ? 180 : 0)) % 360;
+  return L < 45 ? 'spring' : L < 195 ? 'summer' : L < 240 ? 'autumn' : 'winter';
 }
 /** 계절이 바뀔 때 부를 것들 (낙엽 띠 등) */
 export const SEASON_HOOKS = new Set();
