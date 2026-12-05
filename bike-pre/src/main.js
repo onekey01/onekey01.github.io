@@ -5,7 +5,7 @@ import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
-import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL } from './shop.js';
+import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS } from './shop.js';
 import { makePet } from './pets.js';
 import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
@@ -622,8 +622,9 @@ function showName() { const u = cloud?.user; $('acctName').textContent = u ? (cf
    함께하는 동물 = cfg.pet (없으면 ''), 지어 준 이름 = cfg.petNames[종류]. 모양·동작은 pets.js */
 let pet = null; // { id, obj }
 function applyPet(id = shop?.pet ?? cfg.pet ?? '') {
+  if (id && !PET_KINDS.some((k) => k.id === id)) id = ''; // 없어진 동물(옛 네모난 것)을 데리고 있던 경우
   if (pet && pet.id !== id) { scene.remove(pet.obj.group); pet.obj.dispose(); pet = null; }
-  if (id && !pet) { const obj = makePet(id, cfg.petStyle || 'model'); scene.add(obj.group); pet = { id, obj }; } // cfg.petStyle = 'code' 는 비교 시험용
+  if (id && !pet) { const obj = makePet(id); scene.add(obj.group); pet = { id, obj }; }
   pet?.obj.setName((cfg.petNames || {})[id] || '');
 }
 function placePet(dt) {
@@ -653,10 +654,10 @@ function shopWear() { cfg.look = JSON.parse(JSON.stringify({ ...lookOf(), ...sho
 function renderShop() {
   const list = shopList(), w = walletOf(prof.xp, prof.items), hex = (c) => '#' + c.toString(16).padStart(6, '0'), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift);
   $('shWallet').textContent = `쓸 수 있는 경험치 ${w}`;
-  const sec = (title, kind, note = '') => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid">` + list.filter((i) => i.kind === kind).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
+  const sec = (title, kind, note = '', type) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid${kind === 'pet' ? ' pets' : ''}">` + list.filter((i) => i.kind === kind && (kind !== 'pet' || (i.type || 'cat') === type)).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
     const petLock = it.level && lv < it.level, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' && !it.value ? '' : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>`;
-    return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === it.id ? ' try' : ''}" data-id="${it.id}"><i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i><span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
-  $('shBody').innerHTML = sec('🐾 동물 친구', 'pet', lv < PET_LEVEL ? ` 레벨 ${PET_LEVEL}이 되면 한 마리를 선물로 받아요` : gift ? ' 🎁 레벨 3 선물 — 한 마리를 골라 받으세요' : ' 한 번에 한 마리가 함께해요')
+    return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === it.id ? ' try' : ''}" data-id="${it.id}">${it.thumb ? `<i class="th" style="background-image:url(${it.thumb})"></i>` : `<i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i>`}<span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
+  $('shBody').innerHTML = sec('🐱 고양이', 'pet', lv < PET_LEVEL ? ` 레벨 ${PET_LEVEL}이 되면 고양이나 강아지 한 마리를 선물로 받아요` : gift ? ' 🎁 레벨 3 선물 — 고양이나 강아지 한 마리를 골라 받으세요' : ' 여러 마리를 살 수 있고, 한 번에 한 마리가 함께 달려요', 'cat') + sec('🐶 강아지', 'pet', '', 'dog')
     + sec('👕 티셔츠 색', 'shirt') + sec('🩳 반바지 색', 'shorts') + sec('🚲 자전거 색', 'bike') + sec('⛑️ 헬멧', 'helmet') + sec('🎨 자전거 헬멧 색', 'hcolor', ' 자전거 헬멧을 사면 고를 수 있어요');
   const it = shop.pick && list.find((i) => i.id === shop.pick), asGift = it && it.kind === 'pet' && gift, r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
   $('shInfo').innerHTML = !it ? '가진 것은 누르면 바로 입어요. 없는 것은 눌러서 입어 본 뒤 살 수 있어요.' : asGift ? `「${it.name}」을 ${see} — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 ${see} — <b>${it.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - it.price} 남음)` : `「${it.name}」을 ${see} — ${r.why}`;

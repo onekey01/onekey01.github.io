@@ -3,8 +3,14 @@
 //  가진 물건은 prof.items = { 물건 id: 낸 값 } 으로 저장 → 쓴 경험치 = 낸 값의 합 (기기끼리 합칠 때 물건을 합집합으로 합치면 쓴 경험치도 저절로 맞음)
 import { SHIRTS, SHORTS } from './looks.js';
 export const PRICE = { color: 50, helmet: 200, pet: 300 };
-// 애완동물 (2026-11-28 무무 님 결정): 고양이·강아지·토끼·병아리. 레벨 3이 되면 한 마리를 선물로 고르고, 나머지는 300. 함께 다니는 것은 한 번에 한 마리
-export const PET_LEVEL = 3, PET_KINDS = [{ id: 'cat', name: '고양이', emoji: '🐱' }, { id: 'dog', name: '강아지', emoji: '🐶' }, { id: 'rabbit', name: '토끼', emoji: '🐰' }, { id: 'chick', name: '병아리', emoji: '🐥' }];
+// 애완동물 (2026-11-28 무무 님 결정): 레벨 3이 되면 한 마리를 선물로 고르고, 나머지는 300. 함께 다니는 것은 한 번에 한 마리
+// 2026-12-05 무무 님: 「팻을 여러마리 구매할 수 있어야 하고, 라이딩 시 함께 달릴 팻 한마리를 선택」, 레벨 3 선물은 강아지·고양이 중 선택, 네모난 동물은 없앰. → 품종마다 한 물건(고양이 15 · 강아지 7)
+// type: cat·dog / pack: 모델 묶음(pets/p/<pack>.bin) / tall: 키(m) / 작은 그림: pets/t/<id>.webp
+const CAT = (id, name, pack) => ({ id: 'cat-' + id, name, type: 'cat', pack: 'cat_' + (pack || id), tall: 0.34 }), DOG = (id, name, tall) => ({ id: 'dog-' + id, name, type: 'dog', pack: 'dog_' + id, tall });
+export const PET_LEVEL = 3, PET_KINDS = [
+  CAT('Simple', '고등어 줄무늬'), CAT('Red', '치즈 줄무늬'), CAT('RedWhite', '치즈 흰 양말'), CAT('BlackWhite', '턱시도'), CAT('Black', '검은 고양이'), CAT('White', '회색 흰 양말'), CAT('Cream', '갈색 고양이'), CAT('Abyssian', '아비시니안'),
+  CAT('Siamese', '샴'), CAT('Blue', '러시안 블루'), CAT('British', '브리티시 쇼트헤어'), CAT('Maine', '메인쿤'), CAT('Persian', '페르시안'), CAT('Bobtail', '밥테일'), CAT('Sphynx', '스핑크스'),
+  DOG('Retriever', '리트리버', 0.6), DOG('Corgi', '코기', 0.31), DOG('Husky', '허스키', 0.62), DOG('Akita', '아키타', 0.62), DOG('JR_Terrier', '잭 러셀 테리어', 0.32), DOG('Shepherd', '셰퍼드', 0.66), DOG('Doberman', '도베르만', 0.7)];
 const hex = (c) => c.toString(16).padStart(6, '0');
 export const BIKE_COLORS = [ // 자전거 색 (예전 레벨 보상 → 상점으로 옮김). free: 처음부터 가진 것
   { id: 'white', name: '흰색', color: 0xf2f2f2, free: true }, { id: 'black', name: '무광 검정', color: 0x2a2a2a, matte: true, free: true }, { id: 'red', name: '레이싱 빨강', color: 0xd8262b },
@@ -19,12 +25,13 @@ export const ITEMS = [
   { id: 'helmet:gourd', kind: 'helmet', name: '박 바가지', color: 0xc97a31, value: 'gourd', price: 0 },
   { id: 'helmet:road', kind: 'helmet', name: '자전거 헬멧', color: 0xf4f4f4, value: 'road', price: PRICE.helmet },
   ...HELMET_COLORS.map((h) => ({ id: 'hcolor:' + hex(h.c), kind: 'hcolor', name: h.name, color: h.c, value: h.c, price: h.free ? 0 : PRICE.color, needs: 'helmet:road' })),  { id: 'pet:none', kind: 'pet', name: '혼자 다니기', color: 0x2a3340, value: '', price: 0, emoji: '🚲' },
-  ...PET_KINDS.map((k) => ({ id: 'pet:' + k.id, kind: 'pet', name: k.name, color: 0x2a3340, value: k.id, price: PRICE.pet, emoji: k.emoji, level: PET_LEVEL })),
+  ...PET_KINDS.map((k) => ({ id: 'pet:' + k.id, kind: 'pet', name: k.name, color: 0x2a3340, value: k.id, price: PRICE.pet, type: k.type, thumb: `pets/t/${k.id}.webp`, level: PET_LEVEL })),
 ];
 export const itemById = (id) => ITEMS.find((i) => i.id === id);
 /** 가졌는가: 값이 0인 것은 누구나 가짐(단, needs 가 있으면 그 물건을 가져야 함), 나머지는 산 것만 */
 export function owns(items, id) { const it = itemById(id); if (!it) return false; if (it.needs && !owns(items, it.needs)) return false; return it.price === 0 || (items || {})[id] !== undefined; }
-export const spentOf = (items) => Object.values(items || {}).reduce((a, b) => a + (+b || 0), 0);
+/** 쓴 경험치. 지금은 없는 물건(2026-12-05 없앤 네모난 동물 등)은 치지 않음 → 그 값은 저절로 돌아옴 */
+export const spentOf = (items) => Object.entries(items || {}).reduce((a, [id, v]) => a + (itemById(id) ? +v || 0 : 0), 0);
 export const walletOf = (xp, items) => Math.max(0, Math.floor(xp || 0) - spentOf(items));
 /** 사기. 되면 { ok: true, items: 새 목록 }, 안 되면 { ok: false, why } — 원래 목록은 건드리지 않음 */
 export function buy(xp, items, id) {
@@ -41,7 +48,7 @@ export const mergeItems = (a, b) => ({ ...(b || {}), ...(a || {}) });
 export const needFor = (L) => 25 + 30 * (L - 1);
 export function levelOf(xp) { let L = 1; xp = Math.max(0, xp || 0); while (xp >= needFor(L)) { xp -= needFor(L); L++; } return { level: L, into: xp, need: needFor(L) }; }
 /** 레벨 3 선물: 레벨 3 이상이고 아직 안 받았으면 동물 한 마리를 값 없이 받을 수 있음 */
-export const giftOpen = (xp, petGift) => levelOf(xp).level >= PET_LEVEL && !petGift;
+export const giftOpen = (xp, petGift) => levelOf(xp).level >= PET_LEVEL && !(petGift && itemById(petGift)); // 없어진 동물을 선물로 받았던 사람은 다시 고름
 export function claimGift(xp, items, petGift, id) {
   const it = itemById(id); if (!it || it.kind !== 'pet' || !it.value) return { ok: false, why: '선물로 받을 수 없는 물건이에요' };
   if (!giftOpen(xp, petGift)) return { ok: false, why: petGift ? '선물은 이미 받았어요' : `레벨 ${PET_LEVEL}이 되면 받을 수 있어요` };
