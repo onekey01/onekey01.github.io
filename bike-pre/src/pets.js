@@ -33,16 +33,19 @@ function strideSpeeds(sc, clips, names, tall) {
     for (const t of track) { const ys = t.map((p) => p.y), lo = Math.min(...ys), hi = Math.max(...ys), lim = lo + (hi - lo) * 0.2; let sum = 0, n = 0;
       for (let i = 0; i < N; i++) if (t[i].y <= lim && t[i + 1].y <= lim) { sum += (t[i].z - t[i + 1].z) / dt; n++; } // 땅에 닿은 동안 뒤로(-z) 가는 빠르기
       if (n > 2 && sum / n > 0.05) sp.push(sum / n); }
-    if (sp.length) { sp.sort((x, y) => x - y); out[name] = sp[sp.length >> 1]; } }
+    if (sp.length) { sp.sort((x, y) => x - y); out[name] = sp[sp.length >> 1]; }
+    /* 네 발이 다 뜬 구간(체공): 발마다 「땅에 닿음」 = 그 발이 내려가는 가장 낮은 곳에서 20% 안. 어느 발도 닿지 않은 표본이 체공 */
+    if (name === names[3]) { const lim = track.map((t) => { const ys = t.map((q) => q.y), lo = Math.min(...ys), hi = Math.max(...ys); return lo + (hi - lo) * 0.2; });
+      out.air = []; for (let i = 0; i < N; i++) out.air.push(track.every((t, j) => t[i].y > lim[j]) ? 1 : 0); out.airFrac = out.air.reduce((a, b) => a + b, 0) / N; } }
   out.dur = names.map((n) => clips.find((c) => c.name === n)?.duration || 1);
   mixer.stopAllAction(); mixer.uncacheRoot(sc); return out;
 }
 const gaitCache = {};
 function model(kind) {
-  const K = PET_KINDS.find((k) => k.id === kind), cat = K.type === 'cat', tall = K.tall, names = cat ? CAT_CLIPS : DOG_CLIPS, g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false, gait = 0, nat = null, cut = null, lim = 3, rate = 1;
+  const K = PET_KINDS.find((k) => k.id === kind), cat = K.type === 'cat', tall = K.tall, names = cat ? CAT_CLIPS : DOG_CLIPS, g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false, gait = 0, nat = null, cut = null, lim = 3, rate = 1, hang = 0, inner = null, baseY = 0, dur3 = 1, ph3 = 0, air = { n: 60, start: 0, len: 0 };
   Promise.all([pack(K.pack), cat ? pack('cat_anim') : null]).then(([gltf, anim]) => { if (dead) return;
     const sc = cloneSkinned(gltf.scene); sc.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(sc, true), k = tall / (box.max.y - box.min.y);
-    sc.scale.multiplyScalar(k); sc.position.y = -box.min.y * k; sc.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); g.add(sc);
+    sc.scale.multiplyScalar(k); sc.position.y = -box.min.y * k; inner = sc; baseY = sc.position.y; sc.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); g.add(sc);
     const clips = (anim || gltf).animations;
     /* 걸음 기준 (2026-12-07 무무 님: 「달리기 모션 적용 속도를 훨씬 낮춰야」, 「구간별로 나눠서」, 「동물의 크기에 따라 다르게」)
        nat[i] = 그 걸음 동작이 어울리는 속도(잰 값, 크기에 비례 — 고양이 걷기 0.29 · 빠른 걸음 0.71 · 달리기 1.21 m/s / 리트리버 0.45 · 0.62 · 1.34).
@@ -53,14 +56,17 @@ function model(kind) {
     nat = [0, sp[names[1]] || fr(0.06), sp[names[2]] || fr(0.2), sp[names[3]] || fr(0.7)];
     cut = [0.3, Math.min(fr(0.5), nat[1] * 1.7), Math.min(fr(2.5), nat[2] * 1.7)];
     lim = THREE.MathUtils.clamp(5.2 - (tall - 0.34) / 0.36, 4.2, 5.2) * sp.dur[3];
-    (window.__petGait ||= {})[kind] = { nat: nat.map((x) => +x.toFixed(2)), cut: cut.map((x) => +x.toFixed(2)), lim: +lim.toFixed(2), measured: Object.keys(sp).length - 1 };
+    dur3 = sp.dur[3]; { const A = sp.air || []; let best = 0, s0 = 0; for (let i = 0; i < A.length; i++) if (A[i]) { let j = i; while (j < A.length && A[j]) j++; if (j - i > best) { best = j - i; s0 = i; } i = j; } air = { n: A.length || 60, start: s0, len: best }; } /* 가장 긴 체공 구간 하나 */
+    (window.__petGait ||= {})[kind] = { nat: nat.map((x) => +x.toFixed(2)), cut: cut.map((x) => +x.toFixed(2)), lim: +lim.toFixed(2), measured: Object.keys(sp).length - 1, airFrac: sp.airFrac, air: (sp.air || []).join('') };
     mixer = new THREE.AnimationMixer(sc); acts = {}; for (const c of clips) acts[c.name] = mixer.clipAction(c);
   }).catch((e) => { console.warn('[pet]', e); window.__report?.('동물', e); });
   const play = (name, speed) => { const a = acts[name] || acts[names[0]]; if (!a) return; a.timeScale = speed; if (cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, 0.3, false); cur = a; };
   /* 속도 → 걸음(0 서 있기 · 1 걷기 · 2 빠른 걸음 · 3 달리기). 경계에서 왔다 갔다 하지 않게 내려갈 때는 12% 낮은 속도에서 바뀜.
      동작 빠르기 = 속도 ÷ 그 동작이 어울리는 속도 → 발이 땅을 미는 빠르기가 이동 속도와 같아져 미끄러지지 않음.
-     달리기는 lim 의 80% 까지는 그대로 따라가고, 그 위로는 천천히만 빨라지다 lim 에서 멈춤 — 자전거 속도(시속 20~40 km)를 발 구름만으로 맞추려면 초당 8~12번을 굴러야 해 떨림처럼 보이므로,
-     그 구간에서는 「빨라질수록 더 빨리 구르되 자연스러운 한계까지만」으로 함(발이 조금 미끄러지는 것은 받아들임, Claude 판단) */
+     달리기가 한계(lim: 초당 발 구름 4.2~5.2번)를 넘는 속도일 때 — 2026-12-07 무무 님: 「더 빠르게 하지 말고 대신 한계를 넘을 시 양발이 다 떠있는 시간(체공시간)을 늘려 정말로 달리는듯한 느낌을」:
+       땅을 딛는 구간은 속도에 맞는 빠르기(r)로 돌려 발이 미끄러지지 않게 하고, 네 발이 다 뜬 구간(동작의 7~10%, strideSpeeds 가 잼)은 천천히(x) 돌려 한 바퀴 시간이 한계에 머물게 함.
+       (1−a)/r + a/x = 1/lim → x = a ÷ (1/lim − (1−a)/r). 뜬 시간이 길어진 만큼 몸도 더 높이 뜸: 높이 = 1.5 × 중력 × 뜬 시간² ÷ 8 (던진 물체의 꼭대기 높이에 조금 과장), 키의 1/4 까지.
+       예) 고양이 시속 25 km: 딛는 구간 5.7배·뜬 구간 0.5배 → 뜬 시간 0.05 → 0.10초. 그 전(lim 에서 묶고 발이 미끄러지게 둠)과 달리 발이 미끄러지지 않음 */
   /* 뒤돌아보기: 산 묶음에 그런 동작이 없어(68개 중 없음) 달리는 동작 위에 가슴·목·머리 뼈를 덧돌림 — 가슴 25° + 목 50° + 머리 55° = 130°, 자전거 쪽(동물의 왼쪽 = +x)으로.
      0.35초에 돌리고 1.1초 보고 0.45초에 되돌림. 뼈 이름은 고양이(spine_05)·강아지(Spine_05) 모두 같음(대소문자만 다름) */
   const LOOK = [[/^spine_05$/i, 25], [/^neck$/i, 50], [/^head$/i, 55]], qp = new THREE.Quaternion(), qy = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0); let lookT = -1, lookBones = null;
@@ -68,10 +74,17 @@ function model(kind) {
     const e = lookT < 0.35 ? lookT / 0.35 : lookT < 1.45 ? 1 : (T - lookT) / 0.45, k = e * e * (3 - 2 * e);
     lookBones ||= LOOK.map(([re, deg]) => { let b = null; g.traverse((o) => { if (o.isBone && re.test(o.name)) b = o; }); return b && [b, deg * Math.PI / 180]; }).filter(Boolean);
     for (const [b, a] of lookBones) { b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(qp); qy.setFromAxisAngle(UP, a * k); b.quaternion.premultiply(qp.clone().invert().multiply(qy).multiply(qp)); } };
-  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, update(dt, v) { if (!mixer) return;
+  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get hang() { return hang; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, update(dt, v) { if (!mixer) return;
       let up = gait; while (up < 3 && v >= cut[up]) up++; while (up > 0 && v < cut[up - 1] * 0.88) up--; gait = up;
-      const r = gait ? v / nat[gait] : 1, knee = lim * 0.8; rate = !gait ? 1 : gait < 3 ? THREE.MathUtils.clamp(r, 0.55, 1.9) : r <= knee ? Math.max(r, 0.6) : Math.min(lim, knee + (r - knee) * 0.25);
-      play(names[gait], rate); mixer.update(dt); applyLook(dt); },
+      const r = gait ? v / nat[gait] : 1; let lift = 0; hang = 0;
+      if (gait < 3) { rate = gait ? THREE.MathUtils.clamp(r, 0.55, 1.9) : 1; play(names[gait], rate); }
+      else { /* 달리기는 동작 시각(ph3)을 직접 넘김 — 딛는 구간과 뜬 구간의 빠르기가 크게 달라, 한 장면(1/30초)을 한 빠르기로 넘기면 짧은 뜬 구간을 통째로 건너뛰기 때문. 구간 경계에서 끊어 가며 넘김 */
+        const A = acts[names[3]], warp = r > lim && air.len > 0, N = air.n, a = air.len / N, x = warp ? THREE.MathUtils.clamp(a / (1 / lim - (1 - a) / r), 0.12, r) : r, t0 = air.start / N * dur3, t1 = (air.start + air.len) / N * dur3;
+        if (cur !== A) ph3 = 0; play(names[3], 0); let rem = dt; rate = Math.max(r, 0.6);
+        for (let i = 0; i < 24 && rem > 1e-5; i++) { const inAir = warp && ph3 >= t0 && ph3 < t1, k = inAir ? x : rate, edge = inAir ? t1 : ph3 < t0 && warp ? t0 : dur3, need = (edge - ph3) / k;
+          if (need > rem) { ph3 += rem * k; rem = 0; } else { ph3 = edge >= dur3 ? 0 : edge; rem -= need; } }
+        A.time = ph3; if (warp) { hang = a * dur3 / x; const u = (ph3 - t0) / (t1 - t0); if (u >= 0 && u < 1) lift = Math.min(tall * 0.25, 1.5 * 9.8 * hang * hang / 8) * 4 * u * (1 - u); } }
+      mixer.update(dt); if (inner) inner.position.y = baseY + lift; applyLook(dt); },
     kill() { dead = true; mixer?.stopAllAction(); } };
 }
 
@@ -84,7 +97,7 @@ export function makePet(kind) {
   /* 말풍선(「3 km!」「20분!」): 울음 알림 때 머리 위에 3초. 달리는 중에도 보임(이름표는 서 있을 때만) */
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 112; const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace;
   const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: btex, transparent: true, depthWrite: false, depthTest: false, fog: false, sizeAttenuation: false })); bubble.scale.set(0.2, 0.0875, 1); bubble.position.y = p.top + 0.3; /* sizeAttenuation 끔: 멀리 있어도(바이커 시선 2.6 m 앞, 뒤에서 보기 4 m 앞) 화면에서 같은 크기로 읽히게 */ bubble.visible = false; bubble.renderOrder = 20; p.group.add(bubble);
-  return { group: p.group, kind, get gait() { return p.gait; }, get rate() { return p.rate; }, get looking() { return p.looking; }, get saying() { return bubble.visible; }, lookBack: () => p.lookBack(), /* 말풍선 크기를 화면 시야각에 맞춤(바이커 시선은 105°로 넓어 같은 값이면 2.3배 작게 보였음): k = tan(시야각/2) ÷ tan(30°) */ setView(k) { bubble.scale.set(0.2 * k, 0.0875 * k, 1); },
+  return { group: p.group, kind, get gait() { return p.gait; }, get rate() { return p.rate; }, get hang() { return p.hang; }, get looking() { return p.looking; }, get saying() { return bubble.visible; }, lookBack: () => p.lookBack(), /* 말풍선 크기를 화면 시야각에 맞춤(바이커 시선은 105°로 넓어 같은 값이면 2.3배 작게 보였음): k = tan(시야각/2) ÷ tan(30°) */ setView(k) { bubble.scale.set(0.2 * k, 0.0875 * k, 1); },
     update(dt, v) { p.update(dt, v); label.visible = named && v < 0.4 && sayT <= 0; if (sayT > 0) { sayT -= dt; bubble.visible = sayT > 0; bubble.material.opacity = Math.min(1, sayT / 0.3); } },
     say(text, sec = 3) { const x = bc.getContext('2d'); x.clearRect(0, 0, 256, 112); x.font = '800 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = Math.min(248, x.measureText(text).width + 44);
       x.fillStyle = '#fff'; x.strokeStyle = 'rgba(15,20,28,.85)'; x.lineWidth = 5; x.beginPath(); x.roundRect(128 - w / 2, 6, w, 72, 30); x.fill(); x.stroke();

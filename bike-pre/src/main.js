@@ -15,7 +15,8 @@ import { makePost } from './post.js';
 import { loadImpostors, TIME, setSeason, seasonOf } from './impostor.js';
 import { loadRocks } from './rocks.js';
 import { loadTerrain, SAT_CREDIT } from './terrain.js';
-import { sfxStart, sfxUpdate } from './sfx.js';
+import { sfxStart, sfxUpdate, sfxThunder, sfxBlip } from './sfx.js';
+import { makeThunder } from './thunder.js';
 addEventListener('pointerdown', () => { sfxStart(); }, { passive: true }); /* 소리는 화면을 한 번 누른 뒤에야 낼 수 있음(브라우저 규칙) */
 import { loadHiresIndex, HIRES_CREDIT } from './hires.js';
 import { BLDG_CREDIT, loadOsmBuildings } from './bldg.js';
@@ -135,7 +136,7 @@ function applyLook() {
   rider.setLook(j, b);
 }
 /* 날씨: 실제 날씨 연동(기본) 또는 늘 맑음. 가상 코스는 실제 장소가 없어 서울 날씨를 씀 */
-let WX = null, wxKind = 'clear', windV = new THREE.Vector2(), precip = null;
+let WX = null, wxKind = 'clear', windV = new THREE.Vector2(), precip = null, thunder = null;
 async function getWeather(c) {
   if (!cfg.realWeather || c.indoor) return null; // 실내 코스(벨로드롬)는 날씨 없음
   if (window.__wx) return window.__wx; // 시험용: 날씨 흉내
@@ -661,7 +662,7 @@ function placePet(dt) {
     let py = (fore.y + back.y) / 2 + 0.12; if (turnShape(ride.d + lz)) { const wy = walkY(here.x, here.z, py); pet.up = THREE.MathUtils.lerp(pet.up || 0, wy - py, Math.min(1, dt * 12)); } else pet.up = THREE.MathUtils.lerp(pet.up || 0, 0, Math.min(1, dt * 12));
     g.position.set(here.x, py + (pet.up || 0), here.z); g.rotation.set(-Math.atan2(fore.y - back.y, fl), Math.atan2(dx, dz), 0, 'YXZ');
     const moved = pet.last && dt ? Math.hypot(here.x - pet.last.x, here.z - pet.last.z) / dt : ride.v; (pet.last ||= new THREE.Vector3()).copy(here);
-    pet.spd = moved > 30 ? ride.v : THREE.MathUtils.lerp(pet.spd ?? ride.v, moved, Math.min(1, dt * 8)); // 순간 이동(코스 바꿈)은 버리고, 프레임 떨림은 고르게
+    pet.spd = moved > 30 ? ride.v : THREE.MathUtils.lerp(pet.spd ?? ride.v, Math.min(moved, ride.v * 1.6 + 2), Math.min(1, dt * 8)); /* 자전거보다 1.6배+2 m/s 넘게 빠를 수는 없음(장면이 끊길 때 튀는 값 막음) */ // 순간 이동(코스 바꿈)은 버리고, 프레임 떨림은 고르게
     pet.obj.update(dt, ride.paused ? 0 : pet.spd); return; }
   pet.last = null; pet.spd = undefined;
   g.position.set(rp.x + lx * c + lz * s, rp.y, rp.z - lx * s + lz * c); g.rotation.set(0, yaw + Math.PI / 2 - 0.25, 0, 'YXZ');
@@ -692,7 +693,7 @@ const SND = {};
 function petAlert(text) {
   if (!pet || !pet.obj.group.visible) return; pet.obj.say(text); pet.obj.lookBack();
   const K = PET_KINDS.find((k) => k.id === pet.id), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
-  try { const a = (SND[f] ||= new Audio(`snd/${f}.mp3`)); a.currentTime = 0; a.volume = 0.9; a.play()?.catch(() => {}); (window.__petSnd ||= []).push(f); } catch (e) { /* 소리가 안 나도 달리기는 계속 */ }
+  try { const a = (SND[f] ||= new Audio(`snd/${f}.mp3`)); a.currentTime = 0; a.volume = Math.min(1, (cfg.vol ?? 0.8) * 1.12); a.play()?.catch(() => {}); (window.__petSnd ||= []).push(f); } catch (e) { /* 소리가 안 나도 달리기는 계속 */ }
 }
 /* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
    값·가진 것·사기 규칙은 shop.js. 입는 값은 cfg.look.shirt / shorts / helmet / helmetColor 와 cfg.bike 에 저장
@@ -847,7 +848,11 @@ function maybeOnboard() {
 }
 
 /* ---------------- 설정 ---------------- */
-function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
+/* 라이딩 중에도 설정을 엶 (2026-12-07 무무 님: 「"■그만하기" 버튼의 크기를 절반으로 줄인 후 "설정"버튼을 넣자」). 여는 동안은 주행을 멈추고 닫으면 이어 달림(Claude 판단).
+   달리는 중에는 「실제 날씨 연동」을 못 바꾸게 잠금 — 바꾸면 코스를 통째로 다시 짓기 때문(대기실에서 바꿈) */
+let setPaused = false;
+const settingsClosed = () => { if (setPaused) { setPaused = false; ride.paused = false; } };
+function openSettings() { if (mode === 'ride' && !ride.paused) { ride.paused = true; setPaused = true; } $('sWeather').disabled = mode === 'ride'; volWas = cfg.vol ?? 0.8; $('sVol').value = Math.round(volWas * 100); $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -857,20 +862,13 @@ $('btnSaveSettings').onclick = () => {
   Object.assign(cfg, readBody('s'));
   /* 효과음·동물 울음소리 선택은 없앰(2026-12-07 무무 님: 「기본값이 적용이어야 맞아」) — 늘 켜짐. 전에 꺼 둔 값이 남아 있어도 켬 */
   delete cfg.petSound; delete cfg.sfx;
-  const rw = $('sWeather').checked; if (rw !== cfg.realWeather) { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
+  cfg.vol = (+$('sVol').value || 0) / 100; volWas = cfg.vol;
+  const rw = $('sWeather').checked; if (rw !== cfg.realWeather && mode !== 'ride') { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
   saveCfg();
-  $('mSettings').classList.remove('show'); toast('설정을 저장했어요');
+  $('mSettings').classList.remove('show'); settingsClosed(); toast('설정을 저장했어요');
 };
 /* 설정의 「레벨·보상 처음으로」는 없앰 (2026-12-07 무무 님: 「레벨 보상 처음으로 항목도 지워줘」) */
-let calib = null, calibTimer = null;
-$('btnCalib').onclick = () => { $('mSettings').classList.remove('show'); $('calibInfo').textContent = CSC.hasWheel ? '플라이휠 회전: 0' : '먼저 플라이휠 센서(스피드 모드)를 연결해 주세요'; $('mCalib').classList.add('show'); };
-$('calibStart').onclick = () => { calib = CSC.wheelTotal; clearInterval(calibTimer); calibTimer = setInterval(() => ($('calibInfo').textContent = '플라이휠 회전: ' + (CSC.wheelTotal - calib)), 300); };
-$('calibDone').onclick = () => {
-  clearInterval(calibTimer); const n = calib === null ? 0 : CSC.wheelTotal - calib;
-  if (n < 20) { toast('플라이휠 회전이 잡히지 않았어요. 센서 연결과 모드를 확인해 주세요.', 5000); return; }
-  cfg.ratio = +(n / 20).toFixed(2); saveCfg(); calib = null; $('mCalib').classList.remove('show'); toast('비율을 ' + cfg.ratio + '로 맞췄어요');
-};
-$('calibCancel').onclick = () => { clearInterval(calibTimer); calib = null; $('mCalib').classList.remove('show'); };
+/* 「비율 맞추기」(플라이휠 20바퀴로 비율 재기)는 없앰 (2026-12-07 무무 님: 「설정의 비율 맞추기 지워」) — cfg.ratio 는 기본 3.5 */
 
 /* ---------------- 시험 모드 ---------------- */
 function applyTest() {
@@ -882,6 +880,7 @@ function applyTest() {
 const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내요' : '시험 모드 꺼짐 — 센서 값을 써요'); };
 $('btnTest').onclick = toggleTest; $('btnTest2').onclick = toggleTest;
 document.querySelectorAll('#testModes button').forEach((b) => (b.onclick = () => { cfg.testMode = b.dataset.m; simT = 0; saveCfg(); applyTest(); }));
+$('btnBolt').onclick = () => thunder?.strike(camera); /* 시험 모드에서 천둥번개 확인용 */
 $('simRange').oninput = (e) => ($('simVal').textContent = e.target.value);
 
 /* ---------------- 버튼 ---------------- */
@@ -982,8 +981,11 @@ addEventListener('keydown', (e) => { // PC 키보드: Esc·스페이스 = 일시
 $('btnLocker').onclick = openShop;
 $('btnHistory').onclick = showHistory;
 $('btnSettings').onclick = openSettings;
+$('btnSet2').onclick = openSettings;
+/* 소리 크기 막대: 움직이는 동안 바로 들리게 하고, 저장하지 않고 닫으면 원래 값으로 */
+let volWas = null; $('sVol').oninput = () => { cfg.vol = (+$('sVol').value || 0) / 100; }; $('sVol').onchange = () => sfxBlip(cfg.vol);
 $('btnFull').onclick = goLandscape;
-document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { b.closest('.modal').classList.remove('show'); maybeOnboard(); })); // 달린 뒤 결과 창을 닫으면 미뤄 둔 첫 로그인 질문을 이어서
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { b.closest('.modal').classList.remove('show'); if (b.closest('#mSettings')) { cfg.vol = volWas ?? cfg.vol; settingsClosed(); } maybeOnboard(); })); // 달린 뒤 결과 창을 닫으면 미뤄 둔 첫 로그인 질문을 이어서
 document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target !== m) return; if (m.id === 'mPause') pause(false); else m.classList.remove('show'); })); // 일시정지 창 바깥을 누르면 이어 타기
 addEventListener('beforeunload', (e) => { if (mode === 'ride' && ride.moving > 10) { e.preventDefault(); e.returnValue = ''; } });
 // 처음 화면을 누르면 가로·전체화면 시도 (안드로이드 크롬)
@@ -1020,8 +1022,10 @@ function loop() {
   if (mode === 'ride') { hud(); const a = world.path.at(ride.d), b = world.path.at(ride.d + 4); minimap.draw(rider.root.position, { x: b.x - a.x, z: b.z - a.z }, ride.d, windV, cfg.realWeather !== false); }
   TIME.value = now / 1000; if (now - dayAt > 30000) applyDaylight(); /* 30초마다 해 높이를 다시 봄 */
   if (precip) precip.update(camera.position, dt, windV, mode === 'ride' && !ride.paused ? ride.v : 0);
+  /* 천둥번개(thunder.js): 실제 날씨가 뇌우(날씨 기호에 thunder)이고 달리는 중일 때 저절로. 시험 모드 단추 「⚡ 번개」는 날씨와 상관없이 한 번 침 */
+  thunder ||= makeThunder(scene, renderer, sfxThunder); thunder.update(dt, camera, mode === 'ride' && !ride.paused && !course.indoor && cfg.realWeather !== false && /thunder/.test(WX?.symbol || ''));
   { const ry = rider.root.rotation.y; /* 효과음(sfx.js): 비 = 날씨 강수량, 바람 = 날씨 바람 − 내 속도(몸이 느끼는 바람), 타이어·라쳇 = 속도·페달 */
-    sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: 0.8 }); }
+    sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: cfg.vol ?? 0.8 }); /* 소리 크기: 설정의 막대(0~1, 기본 0.8) */ }
   if (post) post.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
@@ -1061,4 +1065,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
