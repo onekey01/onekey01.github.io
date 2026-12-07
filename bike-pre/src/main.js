@@ -874,11 +874,11 @@ function maybeOnboard() {
 }
 
 /* ---------------- 설정 ---------------- */
-/* 라이딩 중에도 설정을 엶 (2026-12-07 무무 님: 「"■그만하기" 버튼의 크기를 절반으로 줄인 후 "설정"버튼을 넣자」). 여는 동안은 주행을 멈추고 닫으면 이어 달림(Claude 판단).
+/* 라이딩 중에도 설정을 엶 (2026-12-07 무무 님: 「"■그만하기" 버튼의 크기를 절반으로 줄인 후 "설정"버튼을 넣자」).
+   설정을 열어도 주행은 멈추지 않고 이어짐 (2026-12-07 무무 님 22:09: 「라이딩 중 설정창을 띄워도 일시정지 되지 않도록, 라이딩은 계속 이어지도록」 — 처음엔 Claude 판단으로 멈추게 했었음).
    달리는 중에는 「실제 날씨 연동」을 못 바꾸게 잠금 — 바꾸면 코스를 통째로 다시 짓기 때문(대기실에서 바꿈) */
-let setPaused = false;
-const settingsClosed = () => { if (setPaused) { setPaused = false; ride.paused = false; } };
-function openSettings() { if (mode === 'ride' && !ride.paused) { ride.paused = true; setPaused = true; } $('sWeather').disabled = mode === 'ride'; volWas = cfg.vol ?? 0.8; $('sVol').value = Math.round(volWas * 100); $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
+const settingsClosed = () => {};
+function openSettings() { $('sWeather').disabled = mode === 'ride'; volWas = cfg.vol ?? 0.8; $('sVol').value = Math.round(volWas * 100); $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -1012,7 +1012,7 @@ $('btnSet2').onclick = openSettings;
 let volWas = null; $('sVol').oninput = () => { cfg.vol = (+$('sVol').value || 0) / 100; }; $('sVol').onchange = () => sfxBlip(cfg.vol);
 $('btnFull').onclick = goLandscape;
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { b.closest('.modal').classList.remove('show'); if (b.closest('#mSettings')) { cfg.vol = volWas ?? cfg.vol; settingsClosed(); } maybeOnboard(); })); // 달린 뒤 결과 창을 닫으면 미뤄 둔 첫 로그인 질문을 이어서
-document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target !== m) return; if (m.id === 'mPause') pause(false); else m.classList.remove('show'); })); // 일시정지 창 바깥을 누르면 이어 타기
+document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target !== m) return; if (m.id === 'mPause') pause(false); else { m.classList.remove('show'); if (m.id === 'mSettings') { cfg.vol = volWas ?? cfg.vol; settingsClosed(); } } })); /* 설정 창 바깥을 눌러 닫으면 「닫기」와 같음(저장 안 한 소리 크기는 원래대로) — 2026-12-07 무무 님: 「저장을 누르지 않고 바깥화면을 눌러 나가면 멈추는 증상」(그때 판은 설정을 열면 주행을 멈추고 저장·닫기에서만 다시 움직였음) */ // 일시정지 창 바깥을 누르면 이어 타기
 addEventListener('beforeunload', (e) => { if (mode === 'ride' && ride.moving > 10) { e.preventDefault(); e.returnValue = ''; } });
 // 처음 화면을 누르면 가로·전체화면 시도 (안드로이드 크롬)
 document.addEventListener('pointerdown', function first() { goLandscape(); document.removeEventListener('pointerdown', first); }, { once: true });
