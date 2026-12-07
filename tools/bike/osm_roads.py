@@ -45,6 +45,9 @@ for w in d['elements']:
     else: continue
     if w['id'] in FIX: kind, wd = FIX[w['id']]
     g = [(p['lon'], p['lat']) for p in w['geometry']]; ds = [dist((lo * kx, la * ky)) for lo, la in g]
+    cut = [False] * len(g)
+    if w['id'] in FIX:  # 넓힌 길이 코스와 나란히 겹치는 부분은 뺌(코스 면을 덮었음 — roadface 시험) — 코스에서 4 m 넘게 떨어진 점과 그 바로 옆 점만 남기고, 빠진 자리에서 길을 끊음
+        cut = [not (ds[i] > 4 or (i > 0 and ds[i - 1] > 4) or (i + 1 < len(g) and ds[i + 1] > 4)) for i in range(len(g))]
     if min(ds) > KEEP or sum(1 for x in ds if x < 6) / len(ds) > 0.7: continue
     run = []
     def flush():
@@ -54,12 +57,12 @@ for w in d['elements']:
             out.append(row)
         run.clear()
     for i, (p, x) in enumerate(zip(g, ds)):
-        if x <= FAR or (i > 0 and ds[i - 1] <= FAR) or (i + 1 < len(g) and ds[i + 1] <= FAR): run.append(p)
+        if not cut[i] and (x <= FAR or (i > 0 and ds[i - 1] <= FAR) or (i + 1 < len(g) and ds[i + 1] <= FAR)): run.append(p)
         else: flush()
     flush()
 # 손으로 더하는 길(로드뷰로 확인한 것만): {코스: [(종류, 너비 m, [(코스 끝에서 동쪽 m, 북쪽 m), …])]} — 좌표는 코스 마지막 점 기준
 EXTRA = {
-    'namsan': [(1, 6.0, [(-3, 5), (-7, 16), (-14, 33)])],  # 남산 정상: 로드뷰(2026-12-08) — 코스 끝(서울타워 동쪽 정류장 앞)에서 포장길이 그대로 앞으로 이어져 성곽길(위 FIX)과 만남. OSM 에는 이 사이가 비어 있어 숲으로 끊겨 보였음
+    # (2026-12-08 처음엔 남산 코스 끝 → 성곽길 이음 길을 여기 더했으나, 카카오 스카이뷰와 겹쳐 보니 코스 마지막 64 m 가 OSM 의 「개인 차량 진입로」(숲속)였음 → 코스 끝을 성곽길 위로 옮겨(realpts.js) 이음 길은 필요 없어짐)
 }
 for kind, wd, rel in EXTRA.get(cid, []):
     q = [(round((pts[-1][0] + ex / kx) * 1e6), round((pts[-1][1] + ny / ky) * 1e6)) for ex, ny in rel]; row = [kind, round(wd * 10), q[0][0], q[0][1]]
