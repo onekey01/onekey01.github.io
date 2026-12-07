@@ -1,0 +1,57 @@
+# OSM 길(Overpass 응답 JSON) → bike/osmb/<코스>.json 의 "r" 칸에 더함 (2026-12-02, 무무 님: 「시야각에 있는 갈림길은 보여야 내가 아는 동네길로 인식」)
+# 쓰임: python3 tools/bike/osm_roads.py <길 overpass.json> <코스id>
+# 받는 법(PC): way["highway"](남,서,북,동); out geom tags;  — 코스 상자에서 150 m 쯤 넓게
+# "a": [[종류(0 찻길 마당·1 걷는 광장), 경도×1e6, 위도×1e6, Δ경도, Δ위도, …]] 닫힌 다각형 (2026-12-08 추가)
+# "r": [[종류, 너비×10(dm), 경도×1e6, 위도×1e6, Δ경도, Δ위도, …]]  종류 0 큰 찻길 · 1 작은 찻길 · 2 걷는 길/자전거길 · 3 계단 · 4 나무 데크길
+# 넣는 길: 코스에서 KEEP m 안을 지나는 길만, 코스에서 FAR m 넘게 벗어난 점은 자름(화면에 안 보임). 코스와 거의 겹치는 길(70 % 넘게 6 m 안)은 코스 자체이므로 뺌.
+# 너비(Claude 판단): 큰 찻길 = 차로 수 × 3.2 m(모르면 4차로), 작은 찻길 5 m(track 3.5), 걷는 길 2.2 m(width 태그 있으면 그 값), 자전거길 2.5 m, 계단 2 m
+import json, math, re, sys
+KEEP, FAR = 45, 220
+src, cid = sys.argv[1], sys.argv[2]
+root = '/home/claude/onekey01.github.io/bike/'
+d = json.load(open(src, encoding='utf-8-sig'))
+s = open(root + 'src/realpts.js', encoding='utf-8').read()
+pts = json.loads(re.search(r'"%s":\{"len":\d+,"pts":(\[\[.*?\]\])' % cid, s).group(1))
+kx, ky = 111320 * math.cos(math.radians(pts[0][1])), 110540
+P = [(p[0] * kx, p[1] * ky) for p in pts]
+def dist(q):
+    best = 1e9
+    for a, b in zip(P, P[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]; L = dx * dx + dy * dy or 1
+        t = max(0, min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L)); best = min(best, math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy))
+    return best
+num = lambda v: float(m.group()) if v and (m := re.search(r'\d+(\.\d+)?', v)) else 0
+out, areas = [], []
+for w in d['elements']:
+    if w.get('type') != 'way' or 'geometry' not in w: continue
+    t = w.get('tags', {}); hw = t.get('highway')
+    if t.get('tunnel') in ('yes', 'building_passage') or t.get('layer', '0').startswith('-'): continue
+    if t.get('area') == 'yes':  # 광장(포장된 넓은 마당): 2026-12-08 무무 님 「정상 반환지점 이후의 배경이 … 길이 끊긴 것으로 나오잖아」 — 남산 정상 광장이 빠져 길이 숲에서 끝났음
+        if hw in ('pedestrian', 'footway', 'service') and 'geometry' in w:
+            g = [(p['lon'], p['lat']) for p in w['geometry']]
+            if min(dist((lo * kx, la * ky)) for lo, la in g) <= FAR:
+                q = [(round(lo * 1e6), round(la * 1e6)) for lo, la in g]; row = [0 if hw == 'service' else 1, q[0][0], q[0][1]]
+                for a, b in zip(q, q[1:]): row += [b[0] - a[0], b[1] - a[1]]
+                areas.append(row)
+        continue
+    if hw in ('primary', 'secondary', 'tertiary', 'trunk', 'primary_link', 'secondary_link', 'tertiary_link'): kind, wd = 0, (num(t.get('lanes')) or 4) * 3.2
+    elif hw in ('residential', 'unclassified', 'service', 'living_street', 'track'): kind, wd = 1, 3.5 if hw == 'track' else 5
+    elif hw in ('path', 'footway', 'pedestrian', 'cycleway'): kind, wd = (4 if t.get('surface') == 'wood' else 2), num(t.get('width')) or (2.5 if hw == 'cycleway' else 2.2)
+    elif hw == 'steps': kind, wd = 3, 2
+    else: continue
+    g = [(p['lon'], p['lat']) for p in w['geometry']]; ds = [dist((lo * kx, la * ky)) for lo, la in g]
+    if min(ds) > KEEP or sum(1 for x in ds if x < 6) / len(ds) > 0.7: continue
+    run = []
+    def flush():
+        if len(run) >= 2:
+            q = [(round(lo * 1e6), round(la * 1e6)) for lo, la in run]; row = [kind, round(wd * 10), q[0][0], q[0][1]]
+            for a, b in zip(q, q[1:]): row += [b[0] - a[0], b[1] - a[1]]
+            out.append(row)
+        run.clear()
+    for i, (p, x) in enumerate(zip(g, ds)):
+        if x <= FAR or (i > 0 and ds[i - 1] <= FAR) or (i + 1 < len(g) and ds[i + 1] <= FAR): run.append(p)
+        else: flush()
+    flush()
+f = root + f'osmb/{cid}.json'; j = json.load(open(f, encoding='utf-8')); j['r'] = out; j['a'] = areas
+json.dump(j, open(f, 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False)
+import os; print(cid, len(out), '길', len(areas), '광장', os.path.getsize(f), 'bytes', {k: sum(1 for r in out if r[0] == k) for k in range(5)})

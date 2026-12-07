@@ -50,7 +50,7 @@ button.on{background:var(--accent);color:#1b1300;border-color:transparent;font-w
 #courses{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory;justify-content:flex-start}
 #courses::-webkit-scrollbar{height:6px}#courses::-webkit-scrollbar-thumb{background:rgba(255,255,255,.3);border-radius:3px}
 .course{flex:0 0 280px;scroll-snap-align:start;padding:14px;border-radius:18px;background:var(--panel);border:2px solid var(--line);backdrop-filter:blur(8px);cursor:pointer}
-.course.sel{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,176,32,.25)}
+.course.sel{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,176,32,.25)}.course.locked{opacity:.55;filter:grayscale(.7)}.course.locked .cbest{color:#ffd27a;font-weight:700}#btnRide.locked{background:#555b63;color:#d8dde3}#btnRide.locked::after{content:attr(data-lock);display:block;font-size:14px;font-weight:600}
 .cname{font-size:21px;font-weight:800}.csub{color:var(--sub);font-size:14px;margin:2px 0 8px}
 .course canvas{width:100%;height:70px;display:block}
 .course.loading{opacity:.5}.ctag{font-size:12px;color:var(--sub);margin-top:4px;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -265,7 +265,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-07 23:44</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 00:44</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">소리 크기<small>빗소리·바람·타이어·따르륵 소리와 동물 울음소리의 크기. 맨 왼쪽은 소리 없음.</small></div><input type="range" id="sVol" min="0" max="100" step="5" style="width:180px"></div>
   <div class="row"><div class="d">밤낮<small>「자동」은 지금 시각과 그 코스가 있는 곳의 해 뜨고 지는 때를 따라갑니다. 밤에는 가로등이 켜져요. 저녁에 타도 낮 풍경으로 달리고 싶으면 「늘 낮」을 고르세요.</small></div><select id="sDay" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="auto">자동 (실제 시각)</option><option value="day">늘 낮</option><option value="dusk">노을</option><option value="night">밤</option></select></div>
@@ -364,6 +364,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=aab0ab62"></script>
+<script src="app.js?b=cb07ddbe"></script>
 </body>
 </html>

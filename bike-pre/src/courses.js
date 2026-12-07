@@ -117,3 +117,9 @@ export function drawProfile(canvas, c, pos) {
     ctx.lineWidth = 3; ctx.strokeStyle = '#ff5a3c'; ctx.stroke();
   }
 }
+
+/* 코스 열림 (2026-12-08 무무 님 결정): 「처음부터 무조건 아무 구간이나 열리는게 아니라 일정 레벨이 도달할 때마다 단계적으로」 → 2레벨마다 한 코스.
+   처음부터: 가상 코스 전부 + 평지 실측 3곳(올림픽공원·강릉·한강). 순서는 오르막 높이·거리로 쉬운 것부터(Claude 판단, 무무 님께 보여 드림).
+   잠긴 코스는 목록에 🔒 「레벨 N에 열려요」로 보이고 설명·고도 그림은 볼 수 있지만 출발(시험 주행 포함)은 못 함. 무무 님 계정도 같은 규칙 */
+export const UNLOCK = { chuncheon: 2, jeju1: 4, namsan: 6, bukak: 8, gyeongju: 10, jeju2: 12, bunwon: 14, hangye: 16 };
+export const unlockLv = (c) => UNLOCK[c?.id] || 1;

@@ -1,11 +1,11 @@
 // 무무 라이딩 — 앱 본체
 import * as THREE from 'three';
-import { COURSES, courseStats, drawProfile, withDir, dirLabels, REGIONS } from './courses.js';
+import { COURSES, courseStats, drawProfile, withDir, dirLabels, REGIONS, unlockLv } from './courses.js';
 import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
-import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById } from './shop.js';
+import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById, needFor } from './shop.js';
 import { makePet } from './pets.js';
 import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
@@ -18,7 +18,7 @@ import { loadTerrain, SAT_CREDIT } from './terrain.js';
 import { sfxStart, sfxUpdate, sfxThunder, sfxBlip } from './sfx.js';
 import { makeThunder } from './thunder.js';
 addEventListener('pointerdown', () => { sfxStart(); }, { passive: true }); /* 소리는 화면을 한 번 누른 뒤에야 낼 수 있음(브라우저 규칙) */
-import { loadHiresIndex, HIRES_CREDIT } from './hires.js';
+import { loadHiresIndex, HIRES_CREDIT, liveUrl } from './hires.js';
 import { BLDG_CREDIT, loadOsmBuildings } from './bldg.js';
 import { makeMinimap } from './minimap.js';
 import { stepSpeed } from './physics.js';
@@ -63,6 +63,8 @@ function recountXp() { const sum = store.get('bike2.history', []).filter((r) => 
 const LV3 = new URLSearchParams(location.search).get('lv3');
 if (LV3 === 'off') { window.__xpOff = 1; delete prof.testXp; recountXp(); }
 else if (LV3 !== null && (prof.xp || 0) < 80) { prof.testXp = 80 - (prof.xp || 0); prof.xp = 80; prof.xpFix = 1; store.set('bike2.profile', prof); }
+/* 시험용 ?lv=N (2026-12-08: 코스가 레벨로 열리게 되어 남산(Lv6) 등을 시험하려면 레벨을 올려야 함 — 무무 님이 고른 「규칙 그대로 + 시험용 주소로 레벨을 올림」). 실제 사이트에 올릴 때 ?lv3 과 함께 뺌. 되돌리기는 ?lv3=off */
+{ const N = +new URLSearchParams(location.search).get('lv'); if (N > 1) { let need = 0; for (let L = 1; L < N; L++) need += needFor(L); if ((prof.xp || 0) < need) { prof.testXp = (prof.testXp || 0) + need - (prof.xp || 0); prof.xp = need; prof.xpFix = 1; store.set('bike2.profile', prof); } } }
 if (!prof.xpFix && !window.__recTest) recountXp(); /* __recTest: 경험치 규칙을 보는 자동 시험은 기록 없이 경험치만 넣고 시작하므로 건너뜀 */
 // 가진 물건(prof.items = { 물건 id: 낸 값 }). 상점이 생기기 전에 예전 레벨 보상으로 이미 풀어 둔 자전거 색은 값 0으로 가진 것으로 둠(한 번만 옮김)
 prof.items = prof.items || {};
@@ -193,7 +195,7 @@ async function loadCourse0(i) {
   const build = (h, o) => (course.indoor ? buildVelodrome(scene, course, renderer) : buildWorld(scene, course, renderer, sky, terr, h, o));
   const fail = (step, e) => window.__report?.('세계 짓기 ' + step, (e?.message || e) + '\n' + String(e?.stack || '').split('\n').slice(0, 5).join('\n'));
   try { world = build(hires, osmB); } catch (e) { fail('1차', e); try { world = build(null, osmB); } catch (e2) { fail('2차(항공사진 없이)', e2); world = build(null, null); } }
-  minimap.setCourse(world.path, terr);
+  minimap.setCourse(world.path, terr, hires?.live ? liveUrl : null); /* 국내 코스: 미니맵도 브이월드 항공사진 */
   const setCredit = () => { $('credit').textContent = (hires ? HIRES_CREDIT + ' · ' : '') + (world.realB?.state === 'ok' ? BLDG_CREDIT + ' · ' : '') + (terr ? SAT_CREDIT + ' · ' : '') + (c.real ? '도로: © OpenStreetMap 기여자 (ODbL) · ' : '') + (cfg.realWeather && WX ? '날씨: MET Norway (CC BY 4.0)' : ''); }; // 출처 표시 (라이선스 조건)
   $('credit').textContent = '📜 지도 자료 출처 ▸'; $('credit').onclick = () => $('mCredits').classList.add('show'); void setCredit; /* 긴 출처 글은 설정 → 자료 출처 창으로 옮김 */ if (false) setCredit(); if (world.realB) world.realB.onReady = () => {}; // 실제 건물은 늦게 도착하므로 그때 출처를 덧붙임
   applyWeather();
@@ -468,7 +470,8 @@ function hud() {
 
 function levelPop(L) {
   $('lvNum').textContent = L;
-  $('lvUnlock').innerHTML = L === PET_LEVEL ? '🎁 <b>상점</b>에서 동물 친구 한 마리를 선물로 받으세요!' : '번 경험치는 <b>상점</b>에서 쓸 수 있어요';
+  const opened = COURSES.filter((c) => unlockLv(c) === L && c.tab !== '해외').map((c) => c.name); /* 이 레벨에 열리는 코스 */
+  $('lvUnlock').innerHTML = (opened.length ? `🗺️ 새 코스가 열렸어요: <b>${opened.join(', ')}</b><br>` : '') + (L === PET_LEVEL ? '🎁 <b>상점</b>에서 동물 친구 한 마리를 선물로 받으세요!' : '번 경험치는 <b>상점</b>에서 쓸 수 있어요');
   const el = $('levelUp'); el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 4200);
 }
 
@@ -487,16 +490,18 @@ function renderMenu() {
     const rev = c.kind === 'loop' && (cfg.dirs || {})[c.id] === 'rev', rk = c.id + (rev ? '@rev' : ''), cd = withDir(c, rev ? 'rev' : 'fwd');
     const st = courseStats(cd), best = prof.best[rk];
     const one = c.kind === 'outback' && c.real, dl = c.oneway ? '실내 · 한 방향' : c.kind === 'loop' ? dirLabels(c)[rev ? 1 : 0][0] : '';
-    const el = document.createElement('div'); el.className = 'course' + (i === cfg.course ? ' sel' : '');
+    const need = unlockLv(c), lock = !window.__unlockAll && levelOf(prof.xp).level < need; /* 잠긴 코스 (__unlockAll: 자동 시험용) */
+    const el = document.createElement('div'); el.className = 'course' + (i === cfg.course ? ' sel' : '') + (lock ? ' locked' : '');
     el.innerHTML = `<div class="cname">${c.flag || ''} ${c.name}</div><div class="csub">${c.sub}</div><canvas width="300" height="64"></canvas>
       <div class="cstat"><span>${one ? '편도 ' + (c.len / 1000).toFixed(1) : (c.length / 1000).toFixed(1)} km</span><span>오르막 ${st.climb} m</span><span>최대 ${st.maxGrade.toFixed(0)}%</span></div>
       <div class="ctag">${c.real ? (one ? '왕복' : '순환 · ' + dl) + ' · 실제 지도' + (c.note ? ' · ' + c.note : '') : '가상 코스 · ' + dl}</div>
-      <div class="cbest">${best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
+      <div class="cbest">${lock ? `🔒 레벨 ${need}에 열려요` : best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
     drawProfile(el.querySelector('canvas'), cd);
     el.onclick = () => { if (c.kind === 'loop' && !c.oneway) { openDir(c, i, el); return; } if (cfg.course !== i) { el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); }, 30); } };
     box.appendChild(el);
   });
   $('btnTest').classList.toggle('on', cfg.test);
+  { const need = unlockLv(course), lock = !window.__unlockAll && levelOf(prof.xp).level < need; $('btnRide').classList.toggle('locked', lock); $('btnRide').dataset.lock = lock ? `🔒 레벨 ${need}에 열려요` : ''; }
   renderCourseInfo();
 }
 /** 코스 고르기 화면의 왼쪽 설명 창: 지금 고른 코스의 이름·한 줄 소개·고도 그림·수치·방향·날씨·내 기록 (있는 자료만 보여 줌 — 새 소개 글·난이도 등급은 정해진 기준이 없어 넣지 않음) */
@@ -785,6 +790,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode === 'ride') keepAwake(true); });
 
 function startRide() {
+  { const need = unlockLv(course); if (!window.__unlockAll && levelOf(prof.xp).level < need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요`, 2600); return; } } /* 잠긴 코스는 출발 못 함(시험 주행 포함) */
   goLandscape();
   resetRide(); simT = 0; P.cam.set(0, 0, 0); P.look.set(0, 0, 0);
   mode = 'ride'; document.body.dataset.screen = 'ride';
@@ -1091,4 +1097,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, levelPop, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용

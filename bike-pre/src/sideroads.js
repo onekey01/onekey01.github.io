@@ -8,7 +8,7 @@ import { asphaltTexture } from './textures.js';
 const COL = [0x35363a, 0x3a3b3f, 0x6b5a45, 0x7d7468, 0x735638]; /* 걷는 길 = 다져진 흙길 색(회색 콘크리트처럼 보여 산길로 안 읽혔음 — 무무 님 2026-12-03) */ // 큰 찻길 · 작은 찻길 · 걷는 길 · 계단 · 나무 데크
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (x, z) => groundAt(x, z).y, walkW = () => 0) {
+export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (x, z) => groundAt(x, z).y, walkW = () => 0, areas = []) {
   // 찻길(아스팔트 무늬) · 걷는 길(색) · 가운데 노란 선 — 세 묶음
   const CAR = { P: [], U: [], I: [] }, FOOT = { P: [], C: [], I: [] }, LP = [], li = [], cells = new Set(), G = 2, gaps = [], col = new THREE.Color(); let inside = 0;
   const mark = (x, z, r) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) cells.add(gx * 100003 + gz); };
@@ -117,11 +117,24 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
     lights.forEach(([x, z, tx, tz, y, hw], q) => { const sg = q % 2 ? -1 : 1, px = x + tz * sg * (hw + 0.7), pz = z - tx * sg * (hw + 0.7), ry = Math.atan2(tx, tz), arm = hw * 0.9, ax = px - tz * sg * arm / 2, az = pz + tx * sg * arm / 2, ex = px - tz * sg * arm, ez = pz + tx * sg * arm;
       box(0.2, 7.4, 0.2, mp, px, y + 3.2, pz, ry); box(arm, 0.14, 0.14, mp, ax, y + 6.6, az, ry); box(1.5, 0.5, 0.3, mb, ex, y + 6.2, ez, ry);
       ml.forEach((m, k) => box(0.3, 0.3, 0.34, m, ex + tz * (k - 1) * 0.45, y + 6.2, ez - tx * (k - 1) * 0.45, ry)); }); }
+  /* 광장(포장된 넓은 마당, osmb "a") — 2026-12-08 무무 님 「정상 반환지점 이후의 배경이 … 길이 끊긴 것으로 나오잖아. 실제로 그렇지 않는데」.
+     남산 정상: 코스가 끝나는 버스 정류장 너머가 N서울타워 광장인데, 광장 자료를 안 넣고 그 자리에 나무를 채워 길이 숲에서 끊긴 것처럼 보였음.
+     1.5 m 칸마다 가운데가 다각형 안이면 네모 한 장(네 귀퉁이 땅 높이를 따로 재서 비탈을 따라감) + 나무가 피하게 칸 표시. 코스 길 면 안 칸은 뺌 */
+  const PLZ = { P: [], C: [], I: [] }, AC = 1.5;
+  for (const a of areas || []) { let lo = a[1], la = a[2]; const poly = [path.ll(lo / 1e6, la / 1e6)]; for (let k = 3; k + 1 < a.length; k += 2) { lo += a[k]; la += a[k + 1]; poly.push(path.ll(lo / 1e6, la / 1e6)); }
+    const inP = (x, z) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+    const xs = poly.map((q) => q[0]), zs = poly.map((q) => q[1]), base = a[0] === 0 ? [0.3, 0.3, 0.31] : [0.44, 0.43, 0.41];
+    for (let x = Math.floor(Math.min(...xs) / AC) * AC; x < Math.max(...xs); x += AC) for (let z = Math.floor(Math.min(...zs) / AC) * AC; z < Math.max(...zs); z += AC) {
+      const cx = x + AC / 2, cz = z + AC / 2; if (!inP(cx, cz) || path.nearest(cx, cz).dist < roadHalf + 0.3) continue;
+      const b = PLZ.P.length / 3, v = 0.94 + ((Math.floor(x / AC) * 7 + Math.floor(z / AC) * 13) % 5) * 0.025; /* 돌판 몇 장씩 밝기를 살짝 다르게 */
+      for (const [qx, qz] of [[x, z], [x + AC, z], [x, z + AC], [x + AC, z + AC]]) { PLZ.P.push(qx, surfAt(qx, qz) + 0.06, qz); PLZ.C.push(base[0] * v, base[1] * v, base[2] * v); }
+      PLZ.I.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); mark(cx, cz, AC * 0.6); } }
   const OFF = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -2 };
   const add = (B, mat, name) => { if (!B.I.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.P, 3)); if (B.U) g.setAttribute('uv', new THREE.Float32BufferAttribute(B.U, 2)); if (B.C) g.setAttribute('color', new THREE.Float32BufferAttribute(B.C, 3)); g.setIndex(B.I); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.name = name; group.add(m); };
   add(CAR, new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.88, ...OFF }), 'sideRoads'); /* 찻길: 코스 길과 같은 아스팔트 사진 */
   add(FOOT, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, ...OFF }), 'sidePaths');
   add(SWK, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }), 'sideWalks');
+  add(PLZ, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, ...OFF }), 'plazas');
   if (WHT.I.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(WHT.P, 3)); g.setIndex(WHT.I); g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xe6e6e0, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 })); m.name = 'sideLines'; group.add(m); }
   if (li.length) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(LP, 3)); g.setIndex(li); g.computeVertexNormals();
@@ -129,5 +142,5 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   }
   const hit = (x, z, r = 0) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) if (cells.has(gx * 100003 + gz)) return true; return false; };
   const yAt = (x, z) => flat.get(Math.floor(x) * 100003 + Math.floor(z)) || null; /* 그 자리 땅을 고를 찻길 높이 */
-  return { hit, gaps, yAt, trees, count: (rows || []).length, inside }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
+  return { hit, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
 }

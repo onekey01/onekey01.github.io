@@ -1,13 +1,17 @@
 // 오른쪽 미니맵(GTA처럼 내가 가운데, 달리는 방향이 위) + 바로 위 바람 나침반
-// 미니맵: 위성사진 바탕(실측 코스) + 코스 선(지나온 길은 흐리게) + 내 화살표. 나침반: 북쪽 표시와 바람이 부는 쪽 화살표·풍속
+// 미니맵: 위성사진 바탕(실측 코스) — 국내 코스는 그 위에 브이월드 항공사진(약 1 m)을 그때그때 불러 덮음(2026-12-08 무무 님 「원형 맵의 해상도가 너무 낮아」: 바탕 Sentinel-2 는 한 칸 약 10 m) + 코스 선(지나온 길은 흐리게) + 내 화살표. 나침반: 북쪽 표시와 바람이 부는 쪽 화살표·풍속
+/* 브이월드 약관(무단 저장 금지): 미리 받아 두지 않고, 지도에 보이는 칸만 그때그때 불러 메모리에만 둠(최근 160장). 못 받으면(인터넷 없음·주소 미등록) 바탕 위성사진만 보임 */
+const tileX = (lon, z) => ((lon + 180) / 360) * 2 ** z, tileY = (lat, z) => { const r = (lat * Math.PI) / 180; return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z; };
+const tileLon = (x, z) => (x / 2 ** z) * 360 - 180, tileLat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
 export function makeMinimap(mapCv, cmpCv) {
   const mg = mapCv.getContext('2d'), cg = cmpCv.getContext('2d');
-  let path = null, route = null, done = null, img = null, aff = null, lastDraw = 0;
+  let path = null, route = null, done = null, img = null, aff = null, lastDraw = 0, live = null; const tiles = new Map();
   let RANGE = 420; // 미니맵 반지름이 보여 주는 거리 (m) — 작은 코스(벨로드롬 250 m)는 코스 크기에 맞춰 확대 (2026-11-27 「미니맵에 아주 작게 보임」)
 
   return {
     /** 코스가 바뀔 때: 길 모양을 미리 그려 두고, 위성사진이 있으면 세계 좌표 → 사진 좌표 변환을 구해 둠 */
-    setCourse(p, terr) {
+    setCourse(p, terr, liveUrl) {
+      live = liveUrl || null; tiles.clear();
       path = p; route = new Path2D(); const st = 4;
       const bx = p.box; RANGE = bx ? Math.min(420, Math.max(70, 0.75 * Math.max(bx.maxX - bx.minX, bx.maxZ - bx.minZ))) : 420;
       for (let i = 0; i <= p.n; i += st) (i ? route.lineTo(p.x[i], p.z[i]) : route.moveTo(p.x[i], p.z[i]));
@@ -28,6 +32,15 @@ export function makeMinimap(mapCv, cmpCv) {
       mg.fillStyle = '#26313a'; mg.fillRect(0, 0, W, W);
       mg.translate(R, R); mg.rotate(phi); mg.scale(k, k); mg.translate(-rp.x, -rp.z);
       if (img && aff) { mg.save(); mg.transform(1 / aff.a, 0, 0, 1 / aff.c, -aff.b / aff.a, -aff.d / aff.c); mg.globalAlpha = 0.9; mg.drawImage(img, 0, 0); mg.restore(); }
+      if (live) { /* 고해상도 항공사진 칸: 지도 한 화소 ≈ 1.4 m 라 17단계(약 1 m) — 작은 코스는 18단계 */
+        const z = RANGE > 200 ? 17 : 18, rr = RANGE * 1.45, [lw, ln] = path.lonlat(rp.x - rr, rp.z - rr), [le, ls] = path.lonlat(rp.x + rr, rp.z + rr);
+        for (let ty = Math.floor(tileY(ln, z)); ty <= Math.floor(tileY(ls, z)); ty++) for (let tx = Math.floor(tileX(lw, z)); tx <= Math.floor(tileX(le, z)); tx++) {
+          const key = z + '/' + tx + '/' + ty; let im = tiles.get(key);
+          if (!im) { im = new Image(); im.onerror = () => { im.bad = 1; }; im.src = live(z, tx, ty); tiles.set(key, im); if (tiles.size > 160) tiles.delete(tiles.keys().next().value); }
+          if (!im.complete || im.bad || !im.naturalWidth) continue;
+          const [ax, az] = path.ll(tileLon(tx, z), tileLat(ty, z)), [bx, bz] = path.ll(tileLon(tx + 1, z), tileLat(ty + 1, z));
+          mg.drawImage(im, ax, az, bx - ax + 0.5, bz - az + 0.5);
+        } }
       mg.lineJoin = mg.lineCap = 'round';
       mg.strokeStyle = 'rgba(0,0,0,.55)'; mg.lineWidth = 11 / k; mg.stroke(route);
       mg.strokeStyle = '#ffb020'; mg.lineWidth = 6 / k; mg.stroke(route);
