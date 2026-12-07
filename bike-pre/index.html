@@ -265,8 +265,9 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-07 15:16</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-07 16:26</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
+  <div class="row"><div class="d">효과음<small>빗소리, 바람 소리, 타이어 구르는 소리, 페달을 멈추면 나는 따르륵 소리. 비·바람·속도에 따라 크기가 달라져요.</small></div><input type="checkbox" id="sSfx" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">동물 울음소리<small>함께 달리는 동물이 1 km마다, 달린 시간 10분마다 울어서 알려 줍니다. 끄면 말풍선만 떠요.</small></div><input type="checkbox" id="sPetSound" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">밤낮<small>「자동」은 지금 시각과 그 코스가 있는 곳의 해 뜨고 지는 때를 따라갑니다. 밤에는 가로등이 켜져요. 저녁에 타도 낮 풍경으로 달리고 싶으면 「늘 낮」을 고르세요.</small></div><select id="sDay" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="auto">자동 (실제 시각)</option><option value="day">늘 낮</option><option value="dusk">노을</option><option value="night">밤</option></select></div>
   <div class="row"><div class="d">그래픽 품질<small>「높음」은 그림자와 선명한 화면, 「보통」은 그림자를 끄고 가볍게, 「낮음」은 화면을 조금 흐리게 하고 나무·풀을 줄여 느린 기기에서도 돌아가게 합니다. 버벅이면 자동으로 한 단계씩 낮아져요.</small></div><select id="sQuality" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="high">높음</option><option value="low">보통</option><option value="min">낮음</option></select></div>
@@ -274,7 +275,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   <div class="row"><div class="d">키 (cm)<small>심박이 없을 때 칼로리 계산(기초대사량)에 씁니다. 비워 두면 평균값으로 계산해요.</small></div><input type="number" id="sHeight" step="1" min="100" max="230" placeholder="비어 있음"></div>
   <div class="row"><div class="d">태어난 해<small>심박으로 칼로리를 계산할 때 나이로 씁니다.</small></div><input type="number" id="sBirth" step="1" min="1920" max="2025" placeholder="비어 있음"></div>
   <div class="row"><div class="d">성별<small>칼로리 계산식이 남녀가 달라요. 캐릭터 성별과는 관계없어요.</small></div><div class="seg" id="sSex"><button data-v="m">남</button><button data-v="f">여</button><button data-v="">비움</button></div></div>
-  <div class="row"><div class="d">플라이휠 ÷ 페달 회전 비율<small>센서를 플라이휠 축(스피드 모드)에 달았을 때만 씁니다. 크랭크에 달았다면 무시해도 돼요. 모르면 「비율 맞추기」를 누르세요.</small></div><input type="number" id="sRatio" step="0.01" min="1" max="10"></div>
   <div class="row"><div class="d">레벨·보상 처음으로<small>시험 모드로 쌓인 경험치까지 지우고 레벨 1부터 다시 시작합니다. 운동 기록 목록은 남아요.</small></div><button id="btnReset">처음으로</button></div>
   <div class="actions"><button id="btnCalib">비율 맞추기</button><button data-close>닫기</button><button class="primary" id="btnSaveSettings">저장</button></div>
   <button id="btnCredits" style="display:block;width:100%;margin-top:14px;font-size:17px;padding:13px">📜 자료 출처 보기</button>
@@ -373,6 +373,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=067fa4d6"></script>
+<script src="app.js?b=1e9d6f65"></script>
 </body>
 </html>

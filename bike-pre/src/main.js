@@ -15,6 +15,8 @@ import { makePost } from './post.js';
 import { loadImpostors, TIME, setSeason, seasonOf } from './impostor.js';
 import { loadRocks } from './rocks.js';
 import { loadTerrain, SAT_CREDIT } from './terrain.js';
+import { sfxStart, sfxUpdate } from './sfx.js';
+addEventListener('pointerdown', () => { sfxStart(); }, { passive: true }); /* 소리는 화면을 한 번 누른 뒤에야 낼 수 있음(브라우저 규칙) */
 import { loadHiresIndex, HIRES_CREDIT } from './hires.js';
 import { BLDG_CREDIT, loadOsmBuildings } from './bldg.js';
 import { makeMinimap } from './minimap.js';
@@ -654,7 +656,10 @@ function placePet(dt) {
      몸 방향도 자기 길의 방향(앞뒤 0.35 m 차이)이고, 뛰는 동작의 빠르기는 실제로 움직인 거리 ÷ 시간(유턴 바깥쪽을 돌면 자전거보다 빨리 뜀) */
   if (riding) { const here = trackAt(ride.d + lz, lx, _pa), fore = trackAt(ride.d + lz + 0.35, lx, _pb), back = trackAt(ride.d + lz - 0.35, lx, _pc);
     const dx = fore.x - back.x, dz = fore.z - back.z, fl = Math.hypot(dx, dz) || 1;
-    g.position.set(here.x, (fore.y + back.y) / 2 + 0.12, here.z); g.rotation.set(-Math.atan2(fore.y - back.y, fl), Math.atan2(dx, dz), 0, 'YXZ');
+    /* 반환점에서는 동물이 찻길 끝을 지나 인도·갈림길 위로 나감 → 발밑의 실제 바닥(인도 윗면 등)을 재서 그 위에 섬.
+       (2026-12-07 무무 님: 「인도 턱에서 턱 위를 달리는게 아니라 뚫고 들어가는 문제」 — 높이를 찻길 높이로만 잡았기 때문.) 턱을 오르내릴 때는 뚝 끊기지 않게 0.1초쯤에 걸쳐 올라섬 */
+    let py = (fore.y + back.y) / 2 + 0.12; if (turnShape(ride.d + lz)) { const wy = walkY(here.x, here.z, py); pet.up = THREE.MathUtils.lerp(pet.up || 0, wy - py, Math.min(1, dt * 12)); } else pet.up = THREE.MathUtils.lerp(pet.up || 0, 0, Math.min(1, dt * 12));
+    g.position.set(here.x, py + (pet.up || 0), here.z); g.rotation.set(-Math.atan2(fore.y - back.y, fl), Math.atan2(dx, dz), 0, 'YXZ');
     const moved = pet.last && dt ? Math.hypot(here.x - pet.last.x, here.z - pet.last.z) / dt : ride.v; (pet.last ||= new THREE.Vector3()).copy(here);
     pet.spd = moved > 30 ? ride.v : THREE.MathUtils.lerp(pet.spd ?? ride.v, moved, Math.min(1, dt * 8)); // 순간 이동(코스 바꿈)은 버리고, 프레임 떨림은 고르게
     pet.obj.update(dt, ride.paused ? 0 : pet.spd); return; }
@@ -663,6 +668,12 @@ function placePet(dt) {
   pet.obj.update(dt, 0);
 }
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3(), _pd = new THREE.Vector3(), _pe = new THREE.Vector3();
+/** (x, z) 자리에서 밟고 설 수 있는 가장 높은 바닥 — 찻길 높이 y 보다 낮으면 y. 인도 윗면(street.js userData.walk)·갈림길 인도/길(sideroads.js)만 봄. 위 1 m 에서 아래로 1.6 m 를 쏘아 맞는 곳 */
+const _ray = new THREE.Raycaster(), _ro = new THREE.Vector3(), _dn = new THREE.Vector3(0, -1, 0); let walkOf = null, walkList = [];
+function walkY(x, z, y) {
+  if (walkOf !== world) { walkOf = world; walkList = []; scene.traverse((o) => { if (o.isMesh && (o.userData.walk || o.name === 'sideWalks' || o.name === 'sideRoads' || o.name === 'sidePaths')) walkList.push(o); }); }
+  _ray.set(_ro.set(x, y + 1, z), _dn); _ray.far = 1.6; let best = y; for (const h of _ray.intersectObjects(walkList, false)) if (h.point.y > best) best = h.point.y; return best;
+}
 /** 자전거가 지나는 길 위의 점(진행 거리 d) — 유턴 중이면 유턴 곡선, 아니면 차선 가운데 */
 function riderTrack(d, out) {
   if (turnPoint(d, out)) return out;
@@ -836,15 +847,15 @@ function maybeOnboard() {
 }
 
 /* ---------------- 설정 ---------------- */
-function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sPetSound').checked = cfg.petSound !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')'; $('sRatio').value = cfg.ratio;
+function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sPetSound').checked = cfg.petSound !== false; $('sSfx').checked = cfg.sfx !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
   if ($('sDay').value !== (cfg.daytime || 'auto')) { cfg.daytime = $('sDay').value; saveCfg(); applyDaylight(); }
   if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = 2; applyQuality(); if ((cfg.quality === 'min') !== builtMin && mode === 'menu') loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); }); /* 나무 수가 달라지는 단계로 넘나들면 세계를 다시 지음 */ }
-  cfg.ratio = num('sRatio', DEF.ratio, 1, 10); // 몸무게는 아래 readBody 가 읽음 (비우면 그대로)
+  /* 플라이휠 ÷ 페달 회전 비율 칸은 없앰 (2026-12-07 무무 님: 「3.5를 기본값으로 하고 항목을 지워줘」) — cfg.ratio 는 기본 3.5(DEF.ratio), 「비율 맞추기」로 잰 값이 있으면 그 값. 몸무게는 아래 readBody 가 읽음 (비우면 그대로) */
   Object.assign(cfg, readBody('s'));
-  cfg.petSound = $('sPetSound').checked;
+  cfg.petSound = $('sPetSound').checked; cfg.sfx = $('sSfx').checked;
   const rw = $('sWeather').checked; if (rw !== cfg.realWeather) { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
   saveCfg();
   $('mSettings').classList.remove('show'); toast('설정을 저장했어요');
@@ -1012,6 +1023,8 @@ function loop() {
   if (mode === 'ride') { hud(); const a = world.path.at(ride.d), b = world.path.at(ride.d + 4); minimap.draw(rider.root.position, { x: b.x - a.x, z: b.z - a.z }, ride.d, windV, cfg.realWeather !== false); }
   TIME.value = now / 1000; if (now - dayAt > 30000) applyDaylight(); /* 30초마다 해 높이를 다시 봄 */
   if (precip) precip.update(camera.position, dt, windV, mode === 'ride' && !ride.paused ? ride.v : 0);
+  { const ry = rider.root.rotation.y; /* 효과음(sfx.js): 비 = 날씨 강수량, 바람 = 날씨 바람 − 내 속도(몸이 느끼는 바람), 타이어·라쳇 = 속도·페달 */
+    sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: cfg.sfx === false ? 0 : 0.8 }); }
   if (post) post.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }

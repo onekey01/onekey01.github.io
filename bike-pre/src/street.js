@@ -175,8 +175,8 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
     }
   }
   const mk = (arr, idx, mat, uv) => { if (!idx.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); return m; };
-  for (const st in PW) mk(PW[st].P, PW[st].ix, walkMat(+st), PW[st].UV);
-  mk(C, cx, curbMat);
+  for (const st in PW) { const m = mk(PW[st].P, PW[st].ix, walkMat(+st), PW[st].UV); if (m) m.userData.walk = true; } /* walk: 밟고 설 수 있는 윗면 — 동물이 인도 턱 위로 올라설 때 높이를 잼(main.js walkY) */
+  { const m = mk(C, cx, curbMat); if (m) m.userData.walk = true; } /* 연석 윗면도 밟는 자리 */
   if (mask.park) parkExtras(group, path, groundAt, mask, side, mk, extras.rwall, gapAt);
   if (plan) cityExtras(group, path, mask, side, mk, extras);
 
@@ -235,6 +235,14 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
       for (const j of [i, i + 1]) { const a = S.roadHalf + (on[j] ? 0.2 + SW(on[j]) + 0.2 : 0.6), ramp = Math.min(1, (j - i0) * path.step / 6, (i1 - j) * path.step / 6), h = Math.max(0.05, hgt * ramp), [sx, sz] = side(j), y = path.y[j] + 0.12;
         W.push(path.x[j] + sx * sg * a, y - 0.2, path.z[j] + sz * sg * a, path.x[j] + sx * sg * (a + 0.2), y + h, path.z[j] + sz * sg * (a + 0.2), path.x[j] + sx * sg * (a + 3.4), Math.max(y - 0.3, groundAt(path.x[j] + sx * sg * (a + 3.4), path.z[j] + sz * sg * (a + 3.4)).y + 0.25), path.z[j] + sz * sg * (a + 3.4)); /* 벽 위 흙은 3.4 m 뒤의 실제 땅 높이에 붙임(전엔 늘 벽 + 0.5 m 라 비탈과 어긋나 떠 보였음) */ wuv.push((j * path.step) / 2.2, 0, (j * path.step) / 2.2, h / 2.2, (j * path.step) / 2.2, h / 2.2 + 0.05); }
       wi.push(base, base + 3, base + 1, base + 1, base + 3, base + 4); bank.push(base + 1, base + 4, base + 2, base + 2, base + 4, base + 5); // 벽면 + 벽 위 흙 비탈
+      /* 옆면(마구리) 막기 — 2026-12-07 무무 님: 「아직도 옹벽 측면에 막아지지 않아 구멍나 보이는 곳」. 벽은 앞면과 위 흙 비탈 두 장뿐이라, 갈림길 입구에서 끊기는 자리(위 gapAt)와 구간 양 끝에서는
+         옆이 뚫려 흙 비탈 밑이 들여다보였음. 끊기는 쪽 단면(앞 아래·벽 머리·뒤 흙)을 세모로 막고 그 아래도 1.2 m 더 내려 덮음 */
+      const cut = (k) => k < i0 || k >= i1 || (gapAt && (gapAt(k, key) || gapAt(k + 1, key)));
+      for (const [open, o] of [[cut(i - 1), 0], [cut(i + 1), 3]]) { if (!open) continue; const f = base + o, nb = W.length / 3, P = (k, c) => W[(f + k) * 3 + c], y0 = P(0, 1), yb = Math.min(y0 - 1.2, P(2, 1) - 1.5);
+        /* 돌 무늬가 늘어지지 않게 옆면은 제 꼭짓점을 따로 씀(무늬 좌표 = 벽에서 뒤로 간 거리, 높이) */
+        W.push(P(0, 0), y0, P(0, 2), P(1, 0), P(1, 1), P(1, 2), P(2, 0), P(2, 1), P(2, 2), P(0, 0), y0 - 1.2, P(0, 2), P(2, 0), yb, P(2, 2));
+        wuv.push(0, 0, 0.09, (P(1, 1) - y0) / 2.2, 1.55, (P(2, 1) - y0) / 2.2, 0, -1.2 / 2.2, 1.55, (yb - y0) / 2.2);
+        wi.push(nb, nb + 1, nb + 2, nb + 3, nb, nb + 2, nb + 3, nb + 2, nb + 4); }
     }
   }
   const wood = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.9, side: THREE.DoubleSide });
