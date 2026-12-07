@@ -687,11 +687,11 @@ function trackAt(d, lx, out) {
 }
 /* 동물이 울음으로 알림 (2026-12-07 무무 님: 「매 km마다, 운동시간 10분마다 팻이 울음소리를 내며 알림」, 「고양이는 '야옹'하고, 개는 '멍멍'」, 말풍선은 객관식으로 정함, 「뒤를 돌아보는 모션」).
    소리: 픽사베이(무무 님 지정, Pixabay Content License — 무료·상업 이용·출처 표시 의무 없음, 소리 파일만 따로 나눠 주는 것은 금지). 원본은 PC Documents\mumuride\petsnd, 앱에는 다듬은 것(bike/snd).
-   고양이 meow·meow2(번갈아), 큰 개 bark, 작은 개(키 0.4 m 아래: 코기·잭 러셀) bark_s. 설정 「동물 울음소리」로 끌 수 있음(cfg.petSound, Claude 가 덧붙임) */
+   고양이 meow·meow2(번갈아), 큰 개 bark, 작은 개(키 0.4 m 아래: 코기·잭 러셀) bark_s. 설정의 켜기/끄기는 없앰 — 늘 켜짐(2026-12-07 무무 님) */
 const SND = {};
 function petAlert(text) {
   if (!pet || !pet.obj.group.visible) return; pet.obj.say(text); pet.obj.lookBack();
-  if (cfg.petSound === false) return; const K = PET_KINDS.find((k) => k.id === pet.id), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
+  const K = PET_KINDS.find((k) => k.id === pet.id), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
   try { const a = (SND[f] ||= new Audio(`snd/${f}.mp3`)); a.currentTime = 0; a.volume = 0.9; a.play()?.catch(() => {}); (window.__petSnd ||= []).push(f); } catch (e) { /* 소리가 안 나도 달리기는 계속 */ }
 }
 /* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
@@ -847,7 +847,7 @@ function maybeOnboard() {
 }
 
 /* ---------------- 설정 ---------------- */
-function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sPetSound').checked = cfg.petSound !== false; $('sSfx').checked = cfg.sfx !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
+function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -855,16 +855,13 @@ $('btnSaveSettings').onclick = () => {
   if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = 2; applyQuality(); if ((cfg.quality === 'min') !== builtMin && mode === 'menu') loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); }); /* 나무 수가 달라지는 단계로 넘나들면 세계를 다시 지음 */ }
   /* 플라이휠 ÷ 페달 회전 비율 칸은 없앰 (2026-12-07 무무 님: 「3.5를 기본값으로 하고 항목을 지워줘」) — cfg.ratio 는 기본 3.5(DEF.ratio), 「비율 맞추기」로 잰 값이 있으면 그 값. 몸무게는 아래 readBody 가 읽음 (비우면 그대로) */
   Object.assign(cfg, readBody('s'));
-  cfg.petSound = $('sPetSound').checked; cfg.sfx = $('sSfx').checked;
+  /* 효과음·동물 울음소리 선택은 없앰(2026-12-07 무무 님: 「기본값이 적용이어야 맞아」) — 늘 켜짐. 전에 꺼 둔 값이 남아 있어도 켬 */
+  delete cfg.petSound; delete cfg.sfx;
   const rw = $('sWeather').checked; if (rw !== cfg.realWeather) { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
   saveCfg();
   $('mSettings').classList.remove('show'); toast('설정을 저장했어요');
 };
-$('btnReset').onclick = () => {
-  if (!confirm('레벨·경험치·보상·최고 기록을 처음으로 되돌릴까요? (운동 기록 목록은 남아요)')) return;
-  prof.xp = 0; prof.best = {}; prof.done = {}; saveProf(); cfg.jersey = 'orange'; cfg.bike = 'white'; saveCfg(); applyLook(); renderMenu();
-  $('mSettings').classList.remove('show'); toast('처음 상태로 되돌렸어요');
-};
+/* 설정의 「레벨·보상 처음으로」는 없앰 (2026-12-07 무무 님: 「레벨 보상 처음으로 항목도 지워줘」) */
 let calib = null, calibTimer = null;
 $('btnCalib').onclick = () => { $('mSettings').classList.remove('show'); $('calibInfo').textContent = CSC.hasWheel ? '플라이휠 회전: 0' : '먼저 플라이휠 센서(스피드 모드)를 연결해 주세요'; $('mCalib').classList.add('show'); };
 $('calibStart').onclick = () => { calib = CSC.wheelTotal; clearInterval(calibTimer); calibTimer = setInterval(() => ($('calibInfo').textContent = '플라이휠 회전: ' + (CSC.wheelTotal - calib)), 300); };
@@ -1024,7 +1021,7 @@ function loop() {
   TIME.value = now / 1000; if (now - dayAt > 30000) applyDaylight(); /* 30초마다 해 높이를 다시 봄 */
   if (precip) precip.update(camera.position, dt, windV, mode === 'ride' && !ride.paused ? ride.v : 0);
   { const ry = rider.root.rotation.y; /* 효과음(sfx.js): 비 = 날씨 강수량, 바람 = 날씨 바람 − 내 속도(몸이 느끼는 바람), 타이어·라쳇 = 속도·페달 */
-    sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: cfg.sfx === false ? 0 : 0.8 }); }
+    sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: 0.8 }); }
   if (post) post.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }

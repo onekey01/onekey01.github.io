@@ -534,17 +534,30 @@ export class Avatar {
   /** 1인칭 때 목·머리 쪽을 잘라 내는 면 (2026-12-01 무무 님 사진: 두 팔 사이에 살색이 뾰족하게 솟음 — 머리뼈를 아주 작게 줄이면 목 피부가 한 점으로 끌려가 원뿔이 생김).
    *  목뼈 높이 위쪽은 아예 그리지 않음. 매 장면 fpClipUpdate() 로 높이를 맞춤. 규칙: 1인칭 숨김을 바꾸면 고개 숙임 0°·14°·34° 세 가지로 사진을 찍어 볼 것 */
   fpClipUpdate() {
-    const pl = (this.fpClip ||= new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)), on = !!this.fp; this.fpClip2 ||= new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); this.fpClip3 ||= new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
-    if (on) { /* 면: 두 어깨 가운데에서 손 쪽(앞)으로 12 cm(4 cm 로는 숙인 가슴이 남았음) — 그보다 뒤(몸통·목·머리)는 그리지 않고, 어깨에서 앞으로 뻗은 팔·손만 남김. 몸통이 없으니 팔 사이로 자전거가 보임 */
-      const w = (n) => this.B[n].getWorldPosition(new THREE.Vector3()), sh = w(bn('UpperArm', 'L')).add(w(bn('UpperArm', 'R'))).multiplyScalar(0.5), hd = w(bn('Hand', 'L')).add(w(bn('Hand', 'R'))).multiplyScalar(0.5);
-      const hy = hd.y, sy = sh.y, f = hd.sub(sh).setY(0).normalize(); pl.normal.copy(f); pl.constant = -f.dot(sh.addScaledVector(f, 0.12));
-      /* 두 번째 면: 손 높이보다 12 cm 아래는 그리지 않음 — 페달 밟을 때 올라오는 무릎·허벅지가 팔 사이에 살색으로 솟던 것(무무 님 사진의 정체) */
-      const p2 = (this.fpClip2 ||= new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)); p2.constant = -(hy - 0.12);
-      /* 세 번째 면: 어깨 높이 위는 그리지 않음 — 앞으로 숙인 목·머리(아주 작게 줄인 머리 쪽으로 피부가 끌려가 생긴 뾰족한 덩어리)가 어깨보다 앞에 있어 첫 번째 면으로는 안 잘렸음 */
-      this.fpClip3.constant = sy + 0.03; }
-    this.box.traverse((o) => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) { const want = on ? 3 : 0; if ((m.clippingPlanes?.length || 0) !== want) { m.clippingPlanes = on ? [pl, this.fpClip2, this.fpClip3] : null; m.needsUpdate = true; } } });
+    /* 2026-12-07 무무 님: 「팔꿈치 쪽에 잘린것과 같이 단면이 보이네… 팔을 어깨까지 구현해야」 → 자르는 면 세 장(어깨 앞 12 cm·손 아래 12 cm·어깨 위)으로 몸을 숨기던 방식을 버림.
+       그 면들이 팔도 함께 잘라, 화면이 넓으면(PC 창) 잘린 단면이 보였음. 이제: 팔만 따로 뗀 그물(fpArms — 위팔·아래팔·손 뼈에 절반 넘게 붙은 세모만)을 그리고,
+       원래 몸은 「전부 잘라 내는 면」 한 장으로 화면에서만 지움(그림자는 자르지 않으므로 길 위의 몸 그림자는 그대로). 팔 그물의 재질은 원래 것의 사본 — 밤낮에 따라 바뀌는 색·그림을 매 장면 따라감 */
+    const kill = (this.fpKill ||= new THREE.Plane(new THREE.Vector3(0, 1, 0), -1e6)), on = !!this.fp, arms = new Set(this.fpArms || []);
+    this.box.traverse((o) => { if (!o.isMesh || arms.has(o)) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) { const want = on ? 1 : 0; if ((m.clippingPlanes?.length || 0) !== want) { m.clippingPlanes = on ? [kill] : null; m.needsUpdate = true; } } });
+    for (const o of arms) for (const c of [].concat(o.material)) { const m = c.userData.fpSrc; if (!m) continue; for (const k of ['map', 'shadeMultiplyTexture', 'emissiveMap', 'normalMap']) if (k in m && c[k] !== m[k]) { c[k] = m[k]; c.needsUpdate = true; }
+      for (const k of ['color', 'shadeColorFactor', 'emissive']) if (m[k]?.isColor && c[k]?.isColor) c[k].copy(m[k]); if ('opacity' in m) c.opacity = m.opacity; }
   }
-  setFP(fp) { if (this.fp === fp) return; this.fp = fp; for (const o of this.headParts) o.visible = !fp && !(this.hairs?.includes(o) && this.ownHairOn === false); const h = this.B[bn('Head')]; if (fp) h.scale.setScalar(0.001); else h.scale.copy(this.headLocal || new THREE.Vector3(1, 1, 1)); } // 1인칭이 끝나면 체형 막대로 정한 머리 크기로 되돌림
+  /** 바이커 시선용 팔 그물 만들기/없애기. 옷(소매·장갑)도 같은 기준으로 함께 뗌. 들어갈 때마다 새로 만듦(옷·체형이 그사이 바뀌었을 수 있음) */
+  fpArmsBuild(on) {
+    for (const o of this.fpArms || []) { o.parent?.remove(o); o.geometry.dispose(); for (const c of [].concat(o.material)) c.dispose(); } this.fpArms = [];
+    if (!on) return; const ARM = /_(UpperArm|LowerArm|Hand|Thumb\d|Index\d|Middle\d|Ring\d|Little\d)(_end)?$/, src = [];
+    this.box.traverse((o) => { if (o.isSkinnedMesh && o.visible && !this.headParts?.includes(o)) src.push(o); });
+    for (const o of src) { const g = o.geometry, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight; if (!SI || !SW || !g.index) continue;
+      const arm = o.skeleton.bones.map((bo) => ARM.test(bo.name)), n = SI.count, keep = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { let w = 0; if (arm[SI.getX(i)]) w += SW.getX(i); if (arm[SI.getY(i)]) w += SW.getY(i); if (arm[SI.getZ(i)]) w += SW.getZ(i); if (arm[SI.getW(i)]) w += SW.getW(i); keep[i] = w >= 0.5 ? 1 : 0; }
+      const ix = g.index.array, out = [], groups = [], G = g.groups.length ? g.groups : [{ start: 0, count: ix.length, materialIndex: 0 }];
+      for (const gr of G) { const s0 = out.length; for (let t = gr.start; t < gr.start + gr.count; t += 3) if (keep[ix[t]] && keep[ix[t + 1]] && keep[ix[t + 2]]) out.push(ix[t], ix[t + 1], ix[t + 2]); if (out.length > s0) groups.push({ start: s0, count: out.length - s0, materialIndex: gr.materialIndex }); }
+      if (!out.length) continue; const ng = new THREE.BufferGeometry(); for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]); ng.setIndex(out); if (g.groups.length) for (const gr of groups) ng.addGroup(gr.start, gr.count, gr.materialIndex);
+      const mats = [].concat(o.material).map((m) => { const c = m.clone(); c.clippingPlanes = null; c.userData = { fpSrc: m }; return c; }), mesh = new THREE.SkinnedMesh(ng, Array.isArray(o.material) ? mats : mats[0]);
+      mesh.bind(o.skeleton, o.bindMatrix); mesh.position.copy(o.position); mesh.quaternion.copy(o.quaternion); mesh.scale.copy(o.scale); mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = o.receiveShadow; mesh.renderOrder = o.renderOrder; mesh.name = 'fpArm';
+      o.parent.add(mesh); this.fpArms.push(mesh); }
+  }
+  setFP(fp) { if (this.fp === fp) return; this.fp = fp; this.fpArmsBuild(fp); for (const o of this.headParts) o.visible = !fp && !(this.hairs?.includes(o) && this.ownHairOn === false); const h = this.B[bn('Head')]; if (fp) h.scale.setScalar(0.001); else h.scale.copy(this.headLocal || new THREE.Vector3(1, 1, 1)); } // 1인칭이 끝나면 체형 막대로 정한 머리 크기로 되돌림
   /** 1인칭 카메라 자리 (상자 좌표): 얼굴 바로 앞 눈높이. 머리뼈에서 재므로 숙임·체형이 달라져도 따라감.
    *  ※ 2026-11-27: 도형 사람처럼 머리 위·뒤에 두었더니 후드 모자가 화면 아래를 가림 → 옷(후드·모자·머리카락)이 있는 머리 뒤쪽에는 두지 말 것.
    *    대신 고개를 더 숙여(fpPitch) 손·핸들이 화면 아래에 들어오게 함. 고칠 때는 1인칭 사진(VIEW=fp)을 꼭 다시 찍어 볼 것 */
