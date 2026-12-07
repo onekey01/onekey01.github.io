@@ -36,21 +36,50 @@ function strideSpeeds(sc, clips, names, tall) {
     if (sp.length) { sp.sort((x, y) => x - y); out[name] = sp[sp.length >> 1]; }
     /* 네 발이 다 뜬 구간(체공): 발마다 「땅에 닿음」 = 그 발이 내려가는 가장 낮은 곳에서 20% 안. 어느 발도 닿지 않은 표본이 체공 */
     if (name === names[3]) { const lim = track.map((t) => { const ys = t.map((q) => q.y), lo = Math.min(...ys), hi = Math.max(...ys); return lo + (hi - lo) * 0.2; });
-      out.air = []; for (let i = 0; i < N; i++) out.air.push(track.every((t, j) => t[i].y > lim[j]) ? 1 : 0); out.airFrac = out.air.reduce((a, b) => a + b, 0) / N; } }
+      out.footRange = track.map((t) => { const ys = t.map((q) => q.y); return Math.max(...ys) - Math.min(...ys); }).sort((a, b) => a - b)[track.length >> 1];
+      out.air = []; for (let i = 0; i < N; i++) out.air.push(track.every((t, j) => t[i].y > lim[j]) ? 1 : 0); out.airFrac = out.air.reduce((a, b) => a + b, 0) / N;
+      /* 앞뒤 발 간격(앞발 평균 z − 뒷발 평균 z): 가장 좁은 때가 「다리를 몸 아래로 모은」 순간. 앞발·뒷발은 한 바퀴 평균 z 의 부호로 가름 */
+      const mz = track.map((t) => t.reduce((s, q) => s + q.z, 0) / t.length), F = track.filter((t, j) => mz[j] > 0), B = track.filter((t, j) => mz[j] <= 0);
+      if (F.length && B.length) { out.sep = []; for (let i = 0; i < N; i++) out.sep.push(F.reduce((s, t) => s + t[i].z, 0) / F.length - B.reduce((s, t) => s + t[i].z, 0) / B.length); out.gather = out.sep.indexOf(Math.min(...out.sep)); } } }
   out.dur = names.map((n) => clips.find((c) => c.name === n)?.duration || 1);
   mixer.stopAllAction(); mixer.uncacheRoot(sc); return out;
 }
 const gaitCache = {};
+/* 고속 달리기 계획 (2026-12-07 무무 님 23:11: 「펫이 더 팔딱거리는데?? 뛴 후 앞뒤발이 모일 때의 시간이 너무 짧게 느껴지는게 실제 고양이가 달릴때의 동작을 이해 못하고 있는 것 아니야?」)
+   잰 결과(고양이 달리기 0.58초, 60장): ① 0~23장 앞발로 딛음 ② 24~31장 앞뒤 발이 몸 아래로 모임(간격 0~3 cm, 한 발씩 땅에 닿아 있음) ③ 32~52장 뒷발로 차고 나감 ④ 53~58장 네 발을 쭉 편 채 뜸.
+   전에는 ④만 늘리고 ②를 딛는 구간으로 보아 5~6배로 빨리 돌림 → 모이자마자 펴짐(팔딱). 고양이·개가 빨리 달릴 때 오래 떠 있는 것은 ② 다리를 모은 채 뜬 때.
+   그래서: 늘어난 시간의 70% 를 ②(모임) 창에, 30% 를 ④(편 채 뜸) 창에 씀. 창 안에서는 빠르기를 코사인으로 r → x → r 로 바꾸고, 몸을 그만큼 띄움(창 안에서 땅에 닿던 발도 떠 보이게).
+   창 밖(①③ 딛는 구간)은 r = 속도 ÷ 그 동작이 어울리는 속도 → 발이 미끄러지지 않음. 한 바퀴 시간 = 동작 길이 ÷ 한계(lim). r ≤ lim 이면 늘이지 않음(동작 그대로).
+   계획은 한 바퀴의 「동작 시각 ↔ 흐른 시간」 표(240칸)로 만들어 두고, 매 장면 흐른 시간만 더해 표에서 동작 시각을 찾음 — 장면이 끊겨도 정확함 */
+function makePlan(r, lim, dur, wins, tall, foot = 0) {
+  const M = 240, bump = (u) => 0.5 - 0.5 * Math.cos(2 * Math.PI * u), inW = (t, w) => { for (const s of [0, dur, -dur]) { const u = (t + s - (w.c - w.half)) / (2 * w.half); if (u >= 0 && u < 1) return u; } return -1; };
+  const rateAt = (t, xs) => { for (let k = 0; k < wins.length; k++) { const u = inW(t, wins[k]); if (u >= 0) return r + (xs[k] - r) * bump(u); } return r; };
+  const Tw = (k, x) => { const w = wins[k], S = 64; let s = 0; for (let i = 0; i < S; i++) { const u = (i + 0.5) / S; s += (2 * w.half) / S / (r + (x - r) * bump(u)); } return s; };
+  const xs = wins.map(() => r), want = r > lim ? dur / lim : dur / r, base = dur / r, extra = Math.max(0, want - base);
+  if (extra > 1e-4) wins.forEach((w, k) => { const goal = Tw(k, r) + extra * w.share; let lo = 0.06, hi = r; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (Tw(k, m) > goal) lo = m; else hi = m; } xs[k] = (lo + hi) / 2; });
+  const ph = new Float32Array(M + 1), tt = new Float32Array(M + 1), lift = new Float32Array(M + 1); let T = 0;
+  for (let i = 0; i <= M; i++) { const t = i / M * dur; ph[i] = t; tt[i] = T; if (i < M) T += dur / M / rateAt(t + dur / M / 2, xs); }
+  /* 몸 띄우기: 뜬 시간 h 의 포물선 높이 g·h²/8. ② 모임 창은 동작에서 한 발이 땅에 살짝(0~0.5 cm) 닿아 있으므로, 느리게 돌리면 그 발이 미끄러져 보임 → 발 들림 높이의 30% 만큼 띄워 네 발이 다 떠 보이게(모은 채 뜸).
+     얼마나 느려졌는지(1 − x/r)에 비례해 0 → 전부로 커짐: 느려지지 않는 속도에서는 띄우지 않음 */
+  const amp = wins.map((w, k) => { const s = Math.min(1, Math.max(0, (1 - xs[k] / r) / 0.5)), ball = 9.8 * Math.pow(0.7 * Tw(k, xs[k]), 2) / 8;
+    return s * Math.min(tall * 0.1, w.share > 0.5 ? Math.max(ball, foot * 0.3) : ball); });
+  for (let i = 0; i <= M; i++) { let l = 0; wins.forEach((w, k) => { const u = inW(ph[i], w); if (u >= 0) l += amp[k] * bump(u); }); lift[i] = l; }
+  return { r, T, ph, tt, lift, xs, M, dur, hang: wins.map((w, k) => +Tw(k, xs[k]).toFixed(3)), amp: amp.map((a) => +(a * 100).toFixed(1)) };
+}
+/** 계획 표에서: 흐른 시간 t(0~T) → 동작 시각, 동작 시각 → 흐른 시간 */
+function planPh(P, t) { let lo = 0, hi = P.M; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P.tt[m] <= t) lo = m; else hi = m; } const f = (t - P.tt[lo]) / ((P.tt[hi] - P.tt[lo]) || 1); return { ph: P.ph[lo] + (P.ph[hi] - P.ph[lo]) * f, lift: P.lift[lo] + (P.lift[hi] - P.lift[lo]) * f }; }
+function planT(P, ph) { const i = Math.min(P.M - 1, Math.max(0, Math.floor(ph / P.dur * P.M))), f = ph / P.dur * P.M - i; return P.tt[i] + (P.tt[i + 1] - P.tt[i]) * f; }
 /** 창 [W0, W1] 안에서 0→1 로 가는 자리(창이 동작 끝을 넘어 감겨도 됨), 밖이면 -1 */
 function phaseIn(t, W0, W1, D) { for (const s of [0, D, -D]) { const tt = t + s; if (tt >= W0 && tt < W1) return (tt - W0) / (W1 - W0); } return -1; }
 /** 달리기 동작을 넘기는 빠르기: 창 밖은 r, 창 안은 코사인으로 r → x(가운데) → r */
 function warpRate(t, r, x, W0, W1) { const u = phaseIn(t, W0, W1, warpRate.D || 1); if (u < 0) return r; const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * u); return r + (x - r) * w; }
 function model(kind) {
-  kind = petBase(kind); /* `cat-Simple#2` 같은 마리 번호는 떼고 품종으로 */ const K = PET_KINDS.find((k) => k.id === kind), cat = K.type === 'cat', tall = K.tall, names = cat ? CAT_CLIPS : DOG_CLIPS, g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false, gait = 0, nat = null, cut = null, lim = 3, rate = 1, hang = 0, inner = null, baseY = 0, dur3 = 1, ph3 = 0, gaitWarp = {}, air = { n: 60, start: 0, len: 0 };
+  kind = petBase(kind); /* `cat-Simple#2` 같은 마리 번호는 떼고 품종으로 */ const K = PET_KINDS.find((k) => k.id === kind), cat = K.type === 'cat', tall = K.tall, names = cat ? CAT_CLIPS : DOG_CLIPS, g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false, gait = 0, nat = null, cut = null, lim = 3, rate = 1, hang = 0, inner = null, baseY = 0, dur3 = 1, ph3 = 0, gaitWarp = {}, runWins = [], oldWin = [], plan = null, air = { n: 60, start: 0, len: 0 };
   Promise.all([pack(K.pack), cat ? pack('cat_anim') : null]).then(([gltf, anim]) => { if (dead) return;
     const sc = cloneSkinned(gltf.scene); sc.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(sc, true), k = tall / (box.max.y - box.min.y);
     sc.scale.multiplyScalar(k); sc.position.y = -box.min.y * k; inner = sc; baseY = sc.position.y; sc.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); g.add(sc);
     const clips = (anim || gltf).animations;
+    (window.__petDbg ||= {})[kind] = { sc, clips, names }; /* 시험용: 동작을 한 장면씩 재 보는 데 씀(화면에는 영향 없음) */
     /* 걸음 기준 (2026-12-07 무무 님: 「달리기 모션 적용 속도를 훨씬 낮춰야」, 「구간별로 나눠서」, 「동물의 크기에 따라 다르게」)
        nat[i] = 그 걸음 동작이 어울리는 속도(잰 값, 크기에 비례 — 고양이 걷기 0.29 · 빠른 걸음 0.71 · 달리기 1.21 m/s / 리트리버 0.45 · 0.62 · 1.34).
        cut = 걸음을 올리는 속도: ① 다리 길이 L(키의 0.58, Claude 어림)로 본 자연스러운 경계 — 프루드 수 v²/(g·L) 0.5 에서 걷기→빠른 걸음, 2.5 에서 →달리기 —
@@ -60,7 +89,10 @@ function model(kind) {
     nat = [0, sp[names[1]] || fr(0.06), sp[names[2]] || fr(0.2), sp[names[3]] || fr(0.7)];
     cut = [0.3, Math.min(fr(0.5), nat[1] * 1.7), Math.min(fr(2.5), nat[2] * 1.7)];
     lim = THREE.MathUtils.clamp(5.2 - (tall - 0.34) / 0.36, 4.2, 5.2) * sp.dur[3];
-    dur3 = sp.dur[3]; warpRate.D = dur3; { const A = sp.air || []; let best = 0, s0 = 0; for (let i = 0; i < A.length; i++) if (A[i]) { let j = i; while (j < A.length && A[j]) j++; if (j - i > best) { best = j - i; s0 = i; } i = j; } air = { n: A.length || 60, start: s0, len: best }; } /* 가장 긴 체공 구간 하나 */
+    dur3 = sp.dur[3]; warpRate.D = dur3;
+    { const N = (sp.air || []).length || 60, fr = dur3 / N, W = []; if (sp.gather >= 0) W.push({ c: (sp.gather + 0.5) * fr, half: N * 0.09 * fr, share: 0.7 }); /* ② 모임: 가장 좁은 장 ±5장쯤 */
+      const A = sp.air || []; let best = 0, s0 = 0; for (let i = 0; i < A.length; i++) if (A[i]) { let j = i; while (j < A.length && A[j]) j++; if (j - i > best) { best = j - i; s0 = i; } i = j; }
+      if (best) W.push({ c: (s0 + best / 2) * fr, half: (best / 2 + 1) * fr, share: W.length ? 0.3 : 1 }); /* ④ 편 채 뜸: 뜬 장 + 앞뒤 한 장 */ runWins = W; oldWin = best ? [{ c: (s0 + best / 2) * fr, half: best * 1.5 * fr, share: 1 }] : []; /* oldWin: 12-07 22:23 판 방식(편 채 뜬 구간만 넓게) — 비교 사진용 */ } { const A = sp.air || []; let best = 0, s0 = 0; for (let i = 0; i < A.length; i++) if (A[i]) { let j = i; while (j < A.length && A[j]) j++; if (j - i > best) { best = j - i; s0 = i; } i = j; } air = { n: A.length || 60, start: s0, len: best }; } /* 가장 긴 체공 구간 하나 */
     (window.__petGait ||= {})[kind] = { nat: nat.map((x) => +x.toFixed(2)), cut: cut.map((x) => +x.toFixed(2)), lim: +lim.toFixed(2), measured: Object.keys(sp).length - 1, airFrac: sp.airFrac, air: (sp.air || []).join('') };
     mixer = new THREE.AnimationMixer(sc); acts = {}; for (const c of clips) acts[c.name] = mixer.clipAction(c);
   }).catch((e) => { console.warn('[pet]', e); window.__report?.('동물', e); });
@@ -78,23 +110,15 @@ function model(kind) {
     const e = lookT < 0.35 ? lookT / 0.35 : lookT < 1.45 ? 1 : (T - lookT) / 0.45, k = e * e * (3 - 2 * e);
     lookBones ||= LOOK.map(([re, deg]) => { let b = null; g.traverse((o) => { if (o.isBone && re.test(o.name)) b = o; }); return b && [b, deg * Math.PI / 180]; }).filter(Boolean);
     for (const [b, a] of lookBones) { b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(qp); qy.setFromAxisAngle(UP, a * k); b.quaternion.premultiply(qp.clone().invert().multiply(qy).multiply(qp)); } };
-  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get hang() { return hang; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, update(dt, v) { if (!mixer) return;
+  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get hang() { return hang; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, /* 시험용: 속도 v 에서 한 바퀴를 n 등분한 [동작 시각, 몸 높이] */ debugPlan(v, n = 12, onlyAir) { const r = v / nat[3], P = makePlan(Math.max(r, 0.6), lim, dur3, onlyAir ? oldWin : runWins, tall, onlyAir ? 0 : gaitCache[kind]?.footRange || 0); return { T: P.T, hang: P.hang, amp: P.amp, wins: runWins, dur: dur3, sep: gaitCache[kind]?.sep, air: gaitCache[kind]?.air, frames: [...Array(n)].map((_, i) => { const s = planPh(P, i / n * P.T); return [s.ph, s.lift]; }) }; }, update(dt, v) { if (!mixer) return;
       let up = gait; while (up < 3 && v >= cut[up]) up++; while (up > 0 && v < cut[up - 1] * 0.88) up--; gait = up;
       const r = gait ? v / nat[gait] : 1; let lift = 0; hang = 0;
       if (gait < 3) { rate = gait ? THREE.MathUtils.clamp(r, 0.55, 1.9) : 1; play(names[gait], rate); }
-      else { /* 달리기 체공 (2026-12-07 무무 님 22:04: 「체공시간이 늘어난건 좋은데 벼룩이 튀는것 같이 뛰는 동작이 부자연스러워」 — 고친 뒤)
-           전에는 딛는 구간 r 배 ↔ 뜬 구간 x 배를 순간적으로 바꾸고(고양이 시속 25 km: 5.7배 ↔ 0.5배, 11배 차이) 몸을 뜬 구간에서만 툭 띄웠음 → 통통 튐.
-           이제: ① 빠르기를 매끄럽게 — 뜬 구간 가운데를 중심으로 앞뒤로 넓힌 창(뜬 구간의 3배 폭)에서 코사인으로 r → x → r. 「한 바퀴 시간 = 한계」가 되는 x 를 반으로 나눠 찾기(빠르기 표는 r 마다 기억)
-           ② 창 폭은 뜬 구간의 3배 — 빠르기가 한 바퀴의 1/4 쯤에 걸쳐 천천히 바뀜(처음 3배 차이로 묶어 보니 뜬 시간이 0.03초로 줄어 「체공이 늘어난 좋은 점」이 사라져 묶음은 뺌)
-           ③ 몸 높이는 물리대로: 뜬 시간 h 동안 던진 물체의 꼭대기 g·h²/8(시속 25 km 고양이 약 1.2 cm), 키의 6% 까지. 창 전체에 걸쳐 매끄러운 언덕꼴 */
-        const A = acts[names[3]], warp = r > lim && air.len > 0, N = air.n; if (cur !== A) ph3 = 0; play(names[3], 0); rate = Math.max(r, 0.6);
-        let x = rate, W0 = 0, W1 = 0;
-        if (warp) { const c = (air.start + air.len / 2) / N * dur3, half = air.len / N * dur3 * 1.5; W0 = c - half; W1 = c + half;
-          const key = Math.round(r * 20); if (gaitWarp.key !== key) { const T = (xx) => { let s = 0; const M = 48; for (let i = 0; i < M; i++) { const t = (i + 0.5) / M * dur3; s += dur3 / M / warpRate(t, rate, xx, W0, W1); } return s; };
-              let lo = 0.12, hi = rate; const want = dur3 / lim; if (T(lo) < want) x = lo; else { for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (T(m) > want) lo = m; else hi = m; } x = (lo + hi) / 2; }
-              gaitWarp.key = key; gaitWarp.x = x; { let s = 0; const a0 = air.start / N * dur3, a1 = (air.start + air.len) / N * dur3, M = 24; for (let i = 0; i < M; i++) { const t = a0 + (i + 0.5) / M * (a1 - a0); s += (a1 - a0) / M / warpRate(t, rate, x, W0, W1); } gaitWarp.hang = s; } } /* hang = 네 발이 실제로 다 뜬 시간(그 구간을 지나는 데 걸리는 시간) */ x = gaitWarp.x; hang = gaitWarp.hang; }
-        let rem = dt; for (let i = 0; i < 16 && rem > 1e-6; i++) { const s = Math.min(rem, dt / 8); ph3 += s * (warp ? warpRate(ph3, rate, x, W0, W1) : rate); if (ph3 >= dur3) ph3 -= dur3; rem -= s; }
-        A.time = ph3; if (warp) { const u = phaseIn(ph3, W0, W1, dur3); if (u >= 0) lift = Math.min(tall * 0.06, 9.8 * hang * hang / 8) * (0.5 - 0.5 * Math.cos(2 * Math.PI * u)); } }
+      else { /* 달리기: 위 makePlan 의 계획 표대로 (② 모임 70% · ④ 편 채 뜸 30%) */
+        const A = acts[names[3]]; if (cur !== A) ph3 = 0; play(names[3], 0); rate = Math.max(r, 0.6);
+        const key = Math.round(rate * 20); if (!plan || plan.key !== key) { plan = makePlan(rate, lim, dur3, runWins, tall, gaitCache[kind]?.footRange || 0); plan.key = key; }
+        const frz = window.__petFreeze; if (frz) { ph3 = frz.ph; lift = frz.lift; } else { let t = planT(plan, ph3) + dt; t %= plan.T; const s = planPh(plan, t); ph3 = s.ph; lift = s.lift; }
+        A.time = ph3; hang = plan.hang[0] || 0; }
       mixer.update(dt); if (inner) inner.position.y = baseY + lift; applyLook(dt); },
     kill() { dead = true; mixer?.stopAllAction(); } };
 }
@@ -108,7 +132,7 @@ export function makePet(kind) {
   /* 말풍선(「3 km!」「20분!」): 울음 알림 때 머리 위에 3초. 달리는 중에도 보임(이름표는 서 있을 때만) */
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 112; const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace;
   const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: btex, transparent: true, depthWrite: false, depthTest: false, fog: false, sizeAttenuation: false })); bubble.scale.set(0.2, 0.0875, 1); bubble.position.y = p.top + 0.3; /* sizeAttenuation 끔: 멀리 있어도(바이커 시선 2.6 m 앞, 뒤에서 보기 4 m 앞) 화면에서 같은 크기로 읽히게 */ bubble.visible = false; bubble.renderOrder = 20; p.group.add(bubble);
-  return { group: p.group, kind, get gait() { return p.gait; }, get rate() { return p.rate; }, get hang() { return p.hang; }, get looking() { return p.looking; }, get saying() { return bubble.visible; }, lookBack: () => p.lookBack(), /* 말풍선 크기를 화면 시야각에 맞춤(바이커 시선은 105°로 넓어 같은 값이면 2.3배 작게 보였음): k = tan(시야각/2) ÷ tan(30°) */ setView(k) { bubble.scale.set(0.2 * k, 0.0875 * k, 1); },
+  return { group: p.group, kind, get gait() { return p.gait; }, get rate() { return p.rate; }, get hang() { return p.hang; }, get looking() { return p.looking; }, get saying() { return bubble.visible; }, lookBack: () => p.lookBack(), debugPlan: (...a) => p.debugPlan(...a), /* 말풍선 크기를 화면 시야각에 맞춤(바이커 시선은 105°로 넓어 같은 값이면 2.3배 작게 보였음): k = tan(시야각/2) ÷ tan(30°) */ setView(k) { bubble.scale.set(0.2 * k, 0.0875 * k, 1); },
     update(dt, v) { p.update(dt, v); label.visible = named && v < 0.4 && sayT <= 0; if (sayT > 0) { sayT -= dt; bubble.visible = sayT > 0; bubble.material.opacity = Math.min(1, sayT / 0.3); } },
     say(text, sec = 3) { const x = bc.getContext('2d'); x.clearRect(0, 0, 256, 112); x.font = '800 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = Math.min(248, x.measureText(text).width + 44);
       x.fillStyle = '#fff'; x.strokeStyle = 'rgba(15,20,28,.85)'; x.lineWidth = 5; x.beginPath(); x.roundRect(128 - w / 2, 6, w, 72, 30); x.fill(); x.stroke();
