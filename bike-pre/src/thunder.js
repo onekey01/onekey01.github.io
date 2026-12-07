@@ -27,7 +27,7 @@ export function makeThunder(scene, renderer, onSound) {
     strike(camera) { seed = (Math.random() * 2147483646 | 0) + 1; camera.getWorldDirection(dir); dir.y = 0; dir.normalize(); const a = (rnd() - 0.5) * 0.9, c = Math.cos(a), s = Math.sin(a), dist = 300 + rnd() * 1000;
       gnd.set(camera.position.x + (dir.x * c - dir.z * s) * dist, camera.position.y - 30, camera.position.z + (dir.x * s + dir.z * c) * dist); top.copy(gnd); top.y = camera.position.y + 260; top.x += (rnd() - 0.5) * 120; top.z += (rnd() - 0.5) * 120;
       toCam.copy(camera.position).sub(gnd).setY(0).normalize(); bolt.geometry.dispose(); bolt.geometry = boltGeometry(top, gnd, toCam, rnd, dist * 0.0035); /* 줄기 굵기는 거리에 비례 — 멀어도 화면에서 같은 굵기(약 0.4°)로 보이게. 고정 2 m 로는 800 m 밖에서 1~2 화소라 안 보였음 */ bolt.visible = true; t = 0; api.count++; api.last = { dist: Math.round(dist), delay: +(dist / 343).toFixed(2) };
-      onSound?.(dist / 343, THREE.MathUtils.clamp(1.15 - dist / 1500, 0.3, 1)); },
+      onSound?.(dist / 343, THREE.MathUtils.clamp(1.2 - dist / 2000, 0.55, 1)); /* 가까울수록 크게: 300 m 1.0 · 1,300 m 0.55 */ },
     update(dt, camera, on) {
       if (on) { wait -= dt; if (wait <= 0) { wait = 8 + Math.random() * 17; api.strike(camera); } }
       if (t < 0) return; t += dt;

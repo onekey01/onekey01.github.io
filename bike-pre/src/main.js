@@ -5,7 +5,7 @@ import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
-import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS } from './shop.js';
+import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById } from './shop.js';
 import { makePet } from './pets.js';
 import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
@@ -220,6 +220,29 @@ let crankSeen = 0, cadence = 0, power = 0, grade = 0, tPrev = performance.now(),
 const KCAL_W_PER_RPM = 1.2;
 const W_PER_RPM = 1.8, powerFrom = (cad) => (cad <= 0 ? 0 : cad * W_PER_RPM);
 
+/* 코너 감속 (2026-12-07 무무 님: 「내리막 코너에서 실제 불가능한 속도… 코너각에 따라서 안전 속도 이하로 자동 감속」. 객관식으로 정함:
+   기울기 25°(보통), 비 오는 날 5° 줄임(눈 10°), 미리 부드럽게 — 초당 시속 10 km 씩 줄여 코너 입구에서 안전 속도가 되게).
+   안전 속도 = √(중력 × 굽이 반지름 × tan 기울기) — 자전거가 기울어 버틸 수 있는 가장 빠른 속도. 예) 25°: 반지름 15 m 시속 30 km · 25 m 38 · 40 m 49.
+   굽이 반지름 = 길 위 앞뒤 8 m 세 점을 지나는 원(높이는 빼고). 2 m 마다 미리 셈(cornerTab). 지금 낼 수 있는 속도 = 앞 120 m 안 모든 자리에서 √(그 자리 안전 속도² + 2 × 감속 × 남은 거리) 의 가장 작은 값.
+   페달을 아무리 밟아도 이보다 빠르지는 않음(오르막·평지 굽이는 원래 이보다 느려 영향 없음). 반환점 유턴(turnCap)은 따로 */
+const CORNER = { lean: 25, brake: 10 / 3.6, look: 120, step: 2 };
+let cornerOf = null, cornerTab = null;
+function cornerTable() {
+  if (cornerOf === world.path && cornerTab) return cornerTab; cornerOf = world.path; const P = world.path, L = P.length || P.fwd * 2 || 0, n = Math.ceil(L / CORNER.step) + 1, R = new Float32Array(n), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { const d = i * CORNER.step; P.at(Math.max(0, d - 8), a); P.at(d, b); P.at(Math.min(L, d + 8), c);
+    const ux = b.x - a.x, uz = b.z - a.z, wx = c.x - b.x, wz = c.z - b.z, cr = Math.abs(ux * wz - uz * wx), la = Math.hypot(ux, uz), lb = Math.hypot(wx, wz), lc = Math.hypot(c.x - a.x, c.z - a.z);
+    R[i] = cr < 1e-6 || ux * wx + uz * wz <= 0 || Math.abs(d - P.fwd) < 12 ? 1e6 : (la * lb * lc) / (2 * cr); } /* 왕복 코스 반환점(fwd)에서는 길이 제자리로 되돌아와 세 점이 겹침 → 굽이로 보지 않음(반환점 유턴은 turnCap 이 맡음) */
+  const S = new Float32Array(n); for (let i = 0; i < n; i++) { let r = 1e6; for (let k = -2; k <= 2; k++) r = Math.min(r, R[Math.min(n - 1, Math.max(0, i + k))]); S[i] = r; } /* ±4 m 안의 가장 좁은 반지름 — 굽이 가운데를 놓치지 않게 */
+  return (cornerTab = S);
+}
+function cornerCap(d) {
+  if (!world?.path || course.indoor) return 1e9; const S = cornerTable(), lean = CORNER.lean - (wxKind === 'snow' ? 10 : wxKind === 'rain' ? 5 : 0), tl = Math.tan(lean * Math.PI / 180), n = S.length;
+  let cap = 1e9; for (let k = 0; k <= CORNER.look; k += CORNER.step) { const i = Math.round((d + k) / CORNER.step); if (i >= n) break; const vs2 = 9.81 * S[i] * tl; cap = Math.min(cap, Math.sqrt(vs2 + 2 * CORNER.brake * k)); }
+  return cap;
+}
+
+/** 천둥번개가 칠 때인가: 달리는 중 + 실외 + 실제 날씨 연동 + 날씨 기호에 thunder */
+const thunderOn = () => mode === 'ride' && !ride.paused && !course.indoor && cfg.realWeather !== false && /thunder/.test(WX?.symbol || '');
 /** 힘(W)과 경사로 가상 속도 계산 */
 function physics(dt) {
   // 바람: 달리는 방향 기준 맞바람(+)/뒷바람(-). 지상 10 m 풍속이라 라이더 높이(약 1 m)에선 0.7배
@@ -249,6 +272,7 @@ function step(dt) {
   physics(dt);
   // 반환점 유턴(2026-11-26 무무 님 요청): 왕복 코스는 반환점까지 남은 거리에 맞춰 미리 브레이크 → 유턴은 시속 10 km 남짓
   { const cap = turnCap(); if (ride.v > cap) ride.v = Math.max(cap, ride.v - TURN.brake * 2.5 * dt); } // 순환 코스 속 되돌아 나오는 곳(분원리)도 같음
+  { const cap = cornerCap(ride.d); if (ride.v > cap) ride.v = Math.max(cap, ride.v - CORNER.brake * 1.5 * dt); ride.cornerCap = cap; } /* 코너 감속 — 아래 cornerCap */
   const dd = ride.v * dt; ride.d += dd;
   const y = world.path.at(ride.d, P.pos).y;
   if (ride.lastY !== null && y > ride.lastY) { ride.climb += y - ride.lastY; }
@@ -634,7 +658,7 @@ function showName() { const u = cloud?.user; $('acctName').textContent = u ? (cf
    함께하는 동물 = cfg.pet (없으면 ''), 지어 준 이름 = cfg.petNames[종류]. 모양·동작은 pets.js */
 let pet = null; // { id, obj }
 function applyPet(id = shop?.pet ?? cfg.pet ?? '') {
-  if (id && !PET_KINDS.some((k) => k.id === id)) id = ''; // 없어진 동물(옛 네모난 것)을 데리고 있던 경우
+  if (id && !PET_KINDS.some((k) => k.id === petBase(id))) id = ''; // 없어진 동물(옛 네모난 것)을 데리고 있던 경우
   if (pet && pet.id !== id) { scene.remove(pet.obj.group); pet.obj.dispose(); pet = null; }
   if (id && !pet) { const obj = makePet(id); scene.add(obj.group); pet = { id, obj }; }
   pet?.obj.setName((cfg.petNames || {})[id] || '');
@@ -692,7 +716,7 @@ function trackAt(d, lx, out) {
 const SND = {};
 function petAlert(text) {
   if (!pet || !pet.obj.group.visible) return; pet.obj.say(text); pet.obj.lookBack();
-  const K = PET_KINDS.find((k) => k.id === pet.id), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
+  const K = PET_KINDS.find((k) => k.id === petBase(pet.id)), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
   try { const a = (SND[f] ||= new Audio(`snd/${f}.mp3`)); a.currentTime = 0; a.volume = Math.min(1, (cfg.vol ?? 0.8) * 1.12); a.play()?.catch(() => {}); (window.__petSnd ||= []).push(f); } catch (e) { /* 소리가 안 나도 달리기는 계속 */ }
 }
 /* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
@@ -702,22 +726,24 @@ let shop = null; // 열려 있는 동안: { look: 입어 보는 옷·헬멧, bik
 const SHOP_KEY = { shirt: 'shirt', shorts: 'shorts', helmet: 'helmet', hcolor: 'helmetColor' };
 function shopList() { // 처음 받은(무작위) 옷 색은 파는 목록에 없으므로 「처음 받은 색」으로 맨 앞에 보여 줌 — 다른 색을 산 뒤에도 돌아갈 수 있게
   const L = lookOf(), first = (kind, c) => ({ id: kind + ':first', kind, name: '처음 받은 색', color: c, value: c, price: 0, own: true });
-  return [first('shirt', L.shirt0 ?? L.shirt), first('shorts', L.shorts0 ?? L.shorts), ...ITEMS];
+  /* 동물: 「내 동물」(가진 마리 — 누르면 함께 달림)과 품종 칸(사는 곳 — 같은 품종을 또 살 수 있음)을 따로 둠. 품종 칸은 key 가 `buy:<품종>` */
+  const mine = petsOwned(prof.items).map((v) => { const it = itemById('pet:' + v); return { ...it, id: 'pet:' + v, value: v, mine: true, own: true, breed: it.name, name: (cfg.petNames || {})[v] || it.name }; });
+  return [first('shirt', L.shirt0 ?? L.shirt), first('shorts', L.shorts0 ?? L.shorts), ...mine, ...ITEMS.map((it) => (it.kind === 'pet' && it.value ? { ...it, key: 'buy:' + it.value, shopBuy: true } : it))];
 }
-const shopOwns = (it) => it.own || owns(prof.items, it.id);
-function shopWorn(it) { const L = lookOf(); return it.kind === 'pet' ? (cfg.pet || '') === it.value : it.kind === 'bike' ? cfg.bike === it.value : it.kind === 'helmet' ? (L.helmet || 'gourd') === it.value : it.kind === 'hcolor' ? (L.helmet === 'road' && (L.helmetColor ?? 0xf4f4f4) === it.value) : L[it.kind] === it.value; }
-function shopTry(it) { if (it.kind === 'pet') { shop.pet = it.value; applyPet(); } else if (it.kind === 'bike') shop.bike = it.value; else { shop.look[SHOP_KEY[it.kind]] = it.value; if (it.kind === 'hcolor') shop.look.helmet = 'road'; } // 헬멧 색을 고르면 자전거 헬멧을 씀
+const shopOwns = (it) => !it.shopBuy && (it.own || owns(prof.items, it.id));
+function shopWorn(it) { const L = lookOf(); return it.kind === 'pet' ? !it.shopBuy && (cfg.pet || '') === it.value : it.kind === 'bike' ? cfg.bike === it.value : it.kind === 'helmet' ? (L.helmet || 'gourd') === it.value : it.kind === 'hcolor' ? (L.helmet === 'road' && (L.helmetColor ?? 0xf4f4f4) === it.value) : L[it.kind] === it.value; }
+function shopTry(it) { if (it.kind === 'pet') { shop.pet = it.shopBuy ? it.value + '#new' : it.value; applyPet(); } /* 사려고 만나 보는 동물은 아직 이름이 없는 새 마리 */ else if (it.kind === 'bike') shop.bike = it.value; else { shop.look[SHOP_KEY[it.kind]] = it.value; if (it.kind === 'hcolor') shop.look.helmet = 'road'; } // 헬멧 색을 고르면 자전거 헬멧을 씀
   avZoom = it.kind === 'helmet' || it.kind === 'hcolor'; applyAvatar({ ...lookOf(), ...shop.look }); applyLook(); }
 function shopWear() { cfg.look = JSON.parse(JSON.stringify({ ...lookOf(), ...shop.look })); cfg.bike = shop.bike; cfg.pet = shop.pet; saveCfg(); } // 입어 보던 것을 진짜로 입음(가진 것만 불림)
 function renderShop() {
   const list = shopList(), w = walletOf(prof.xp, prof.items), hex = (c) => '#' + c.toString(16).padStart(6, '0'), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift);
   $('shWallet').textContent = `쓸 수 있는 경험치 ${w}`;
-  const sec = (title, kind, note = '', type) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid${kind === 'pet' ? ' pets' : ''}">` + list.filter((i) => i.kind === kind && (kind !== 'pet' || (i.type || 'cat') === type)).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
-    const petLock = it.level && lv < it.level, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' && !it.value ? '' : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>`;
-    return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === it.id ? ' try' : ''}" data-id="${it.id}">${it.thumb ? `<i class="th" style="background-image:url(${it.thumb})"></i>` : `<i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i>`}<span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
-  $('shBody').innerHTML = sec('🐱 고양이', 'pet', lv < PET_LEVEL ? ` 레벨 ${PET_LEVEL}이 되면 고양이나 강아지 한 마리를 선물로 받아요` : gift ? ' 🎁 레벨 3 선물 — 고양이나 강아지 한 마리를 골라 받으세요' : ' 여러 마리를 살 수 있고, 한 번에 한 마리가 함께 달려요', 'cat') + sec('🐶 강아지', 'pet', '', 'dog')
+  const sec = (title, kind, note = '', type) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid${kind === 'pet' ? ' pets' : ''}">` + list.filter((i) => i.kind === kind && (kind !== 'pet' || (type === 'mine' ? i.mine || !i.value : i.shopBuy && i.type === type))).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
+    const petLock = it.level && lv < it.level, have = it.shopBuy ? petsOwned(prof.items).filter((v) => petBase(v) === it.value).length : 0, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' ? (it.mine ? it.breed : '') : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>${have ? ` · ${have}마리` : ''}`;
+    return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === (it.key || it.id) ? ' try' : ''}" data-id="${it.key || it.id}">${it.thumb ? `<i class="th" style="background-image:url(${it.thumb})"></i>` : `<i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i>`}<span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
+  $('shBody').innerHTML = sec('🐾 내 동물', 'pet', ' 누르면 그 친구가 함께 달려요. 한 번에 한 마리', 'mine') + sec('🐱 고양이 데려오기', 'pet', lv < PET_LEVEL ? ` 레벨 ${PET_LEVEL}이 되면 고양이나 강아지 한 마리를 선물로 받아요` : gift ? ' 🎁 레벨 3 선물 — 고양이나 강아지 한 마리를 골라 받으세요' : ' 같은 품종도 여러 마리 데려올 수 있어요', 'cat') + sec('🐶 강아지 데려오기', 'pet', '', 'dog')
     + sec('👕 티셔츠 색', 'shirt') + sec('🩳 반바지 색', 'shorts') + sec('🚲 자전거 색', 'bike') + sec('⛑️ 헬멧', 'helmet') + sec('🎨 자전거 헬멧 색', 'hcolor', ' 자전거 헬멧을 사면 고를 수 있어요');
-  const it = shop.pick && list.find((i) => i.id === shop.pick), asGift = it && it.kind === 'pet' && gift, r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
+  const it = shop.pick && list.find((i) => (i.key || i.id) === shop.pick), asGift = it && it.kind === 'pet' && gift, r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
   $('shInfo').innerHTML = !it ? '가진 것은 누르면 바로 입어요. 없는 것은 눌러서 입어 본 뒤 살 수 있어요.' : asGift ? `「${it.name}」을 ${see} — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 ${see} — <b>${it.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - it.price} 남음)` : `「${it.name}」을 ${see} — ${r.why}`;
   $('shBuy').style.display = it ? '' : 'none'; $('shBuy').disabled = !(r && r.ok); $('shBuy').textContent = !it ? '사기' : asGift ? '🎁 선물로 받기' : `${it.price} 경험치로 사기`;
   // 이름 지어 주기: 함께하는 동물이 있을 때만 보임 (글자 칸은 다시 그리지 않음 — 다시 그리면 쓰던 글자가 끊김)
@@ -730,16 +756,16 @@ function openShop() {
 }
 function closeShop() { shop = null; avCam = false; avZoom = false; document.body.classList.remove('av'); $('mShop').classList.remove('show'); applyAvatar(); applyLook(); applyPet(); renderMenu(); }
 $('shBody').addEventListener('click', (e) => {
-  const b = e.target.closest('.sitem'); if (!b || !shop) return; const it = shopList().find((i) => i.id === b.dataset.id); if (!it) return;
+  const b = e.target.closest('.sitem'); if (!b || !shop) return; const it = shopList().find((i) => (i.key || i.id) === b.dataset.id); if (!it) return;
   shop.look = {}; shop.bike = cfg.bike; shop.pet = cfg.pet || ''; applyPet(); shopTry(it); // 입어 보기는 한 번에 한 가지 (앞서 입어 보던 것은 원래대로)
-  if (shopOwns(it)) { shop.pick = null; shopWear(); } else shop.pick = it.id;
+  if (shopOwns(it)) { shop.pick = null; shopWear(); } else shop.pick = it.key || it.id;
   renderShop();
 });
-$('shBuy').onclick = () => { const it = shop && shopList().find((i) => i.id === shop.pick); if (!it) return;
+$('shBuy').onclick = () => { const it = shop && shopList().find((i) => (i.key || i.id) === shop.pick); if (!it) return;
   const asGift = it.kind === 'pet' && giftOpen(prof.xp, prof.petGift), r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); if (!r.ok) { toast(r.why, 3000); return; }
-  prof.items = r.items; if (asGift) prof.petGift = r.petGift; saveProf(); shopWear(); shop.pick = null; renderShop();
+  prof.items = r.items; if (asGift) prof.petGift = r.petGift; saveProf(); if (it.kind === 'pet') shop.pet = r.id.slice(4); /* 새로 온 그 마리와 함께 */ shopWear(); applyPet(); shop.pick = null; renderShop();
   toast(it.kind === 'pet' ? `「${it.name}」와 함께하게 됐어요! 아래에서 이름을 지어 주세요` : `「${it.name}」을 샀어요! 바로 입었어요`, 3500); };
-$('shPetName').addEventListener('input', (e) => { const id = cfg.pet; if (!id) return; cfg.petNames = { ...(cfg.petNames || {}), [id]: e.target.value.trim().slice(0, 8) }; saveCfg(); applyPet(); });
+$('shPetName').addEventListener('input', (e) => { const id = cfg.pet; if (!id) return; cfg.petNames = { ...(cfg.petNames || {}), [id]: e.target.value.trim().slice(0, 8) }; saveCfg(); applyPet();  renderShop(); }); /* 내 동물 칸의 이름도 바로 바뀜(글자 칸은 다시 그리지 않음) */
 $('shClose').onclick = closeShop;
 
 /* ---------------- 시작·끝 ---------------- */
@@ -880,7 +906,7 @@ function applyTest() {
 const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내요' : '시험 모드 꺼짐 — 센서 값을 써요'); };
 $('btnTest').onclick = toggleTest; $('btnTest2').onclick = toggleTest;
 document.querySelectorAll('#testModes button').forEach((b) => (b.onclick = () => { cfg.testMode = b.dataset.m; simT = 0; saveCfg(); applyTest(); }));
-$('btnBolt').onclick = () => thunder?.strike(camera); /* 시험 모드에서 천둥번개 확인용 */
+/* 「⚡ 번개」 시험 단추는 없앰 (2026-12-07 무무 님: 「번개버튼이 왜 있는지 모르겠어」) — 천둥번개는 실제 날씨가 뇌우일 때만 저절로 */
 $('simRange').oninput = (e) => ($('simVal').textContent = e.target.value);
 
 /* ---------------- 버튼 ---------------- */
@@ -1022,8 +1048,8 @@ function loop() {
   if (mode === 'ride') { hud(); const a = world.path.at(ride.d), b = world.path.at(ride.d + 4); minimap.draw(rider.root.position, { x: b.x - a.x, z: b.z - a.z }, ride.d, windV, cfg.realWeather !== false); }
   TIME.value = now / 1000; if (now - dayAt > 30000) applyDaylight(); /* 30초마다 해 높이를 다시 봄 */
   if (precip) precip.update(camera.position, dt, windV, mode === 'ride' && !ride.paused ? ride.v : 0);
-  /* 천둥번개(thunder.js): 실제 날씨가 뇌우(날씨 기호에 thunder)이고 달리는 중일 때 저절로. 시험 모드 단추 「⚡ 번개」는 날씨와 상관없이 한 번 침 */
-  thunder ||= makeThunder(scene, renderer, sfxThunder); thunder.update(dt, camera, mode === 'ride' && !ride.paused && !course.indoor && cfg.realWeather !== false && /thunder/.test(WX?.symbol || ''));
+  /* 천둥번개(thunder.js): 실제 날씨가 뇌우(날씨 기호에 thunder — 예: rainandthunder, heavyrainshowersandthunder_day)이고 달리는 중일 때만 저절로 */
+  thunder ||= makeThunder(scene, renderer, sfxThunder); thunder.update(dt, camera, thunderOn());
   { const ry = rider.root.rotation.y; /* 효과음(sfx.js): 비 = 날씨 강수량, 바람 = 날씨 바람 − 내 속도(몸이 느끼는 바람), 타이어·라쳇 = 속도·페달 */
     sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: cfg.vol ?? 0.8 }); /* 소리 크기: 설정의 막대(0~1, 기본 0.8) */ }
   if (post) post.render(); else renderer.render(scene, camera);
@@ -1065,4 +1091,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용

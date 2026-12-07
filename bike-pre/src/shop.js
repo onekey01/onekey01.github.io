@@ -27,7 +27,14 @@ export const ITEMS = [
   ...HELMET_COLORS.map((h) => ({ id: 'hcolor:' + hex(h.c), kind: 'hcolor', name: h.name, color: h.c, value: h.c, price: h.free ? 0 : PRICE.color, needs: 'helmet:road' })),  { id: 'pet:none', kind: 'pet', name: '혼자 다니기', color: 0x2a3340, value: '', price: 0, emoji: '🚲' },
   ...PET_KINDS.map((k) => ({ id: 'pet:' + k.id, kind: 'pet', name: k.name, color: 0x2a3340, value: k.id, price: PRICE.pet, type: k.type, thumb: `pets/t/${k.id}.webp`, level: PET_LEVEL })),
 ];
-export const itemById = (id) => ITEMS.find((i) => i.id === id);
+/* 동물은 「한 마리씩」 가짐 (2026-12-07 무무 님: 「같은 품종 여러마리 가질 수도 있어야 해」). 가진 목록(prof.items)의 열쇠가 곧 한 마리:
+   그 품종의 첫 마리는 `pet:<품종>`(전과 같음 — 이미 가진 동물은 그대로), 둘째부터는 `pet:<품종>#2`, `#3` … 함께 다니는 동물(cfg.pet)·이름(cfg.petNames)도 `<품종>#2` 처럼 마리 단위.
+   두 기기에서 따로 같은 품종 둘째를 사면 합칠 때 한 마리로 겹침(값도 한 번만 침) — 드문 일이라 받아들임 */
+export const petBase = (v) => String(v || '').split('#')[0];
+export const itemById = (id) => ITEMS.find((i) => i.id === id) || (String(id).startsWith('pet:') ? ITEMS.find((i) => i.id === petBase(id)) : undefined);
+/** 가진 동물(마리) 목록 — 산 순서대로. 값은 cfg.pet 에 넣는 꼴(`cat-Simple`, `cat-Simple#2`) */
+export const petsOwned = (items) => Object.keys(items || {}).filter((k) => k.startsWith('pet:') && k !== 'pet:none' && itemById(k)).map((k) => k.slice(4));
+const nextPet = (items, id) => { const b = petBase(id); if ((items || {})[b] === undefined) return b; let n = 2; while ((items || {})[`${b}#${n}`] !== undefined) n++; return `${b}#${n}`; };
 /** 가졌는가: 값이 0인 것은 누구나 가짐(단, needs 가 있으면 그 물건을 가져야 함), 나머지는 산 것만 */
 export function owns(items, id) { const it = itemById(id); if (!it) return false; if (it.needs && !owns(items, it.needs)) return false; return it.price === 0 || (items || {})[id] !== undefined; }
 /** 쓴 경험치. 지금은 없는 물건(2026-12-05 없앤 네모난 동물 등)은 치지 않음 → 그 값은 저절로 돌아옴 */
@@ -36,11 +43,12 @@ export const walletOf = (xp, items) => Math.max(0, Math.floor(xp || 0) - spentOf
 /** 사기. 되면 { ok: true, items: 새 목록 }, 안 되면 { ok: false, why } — 원래 목록은 건드리지 않음 */
 export function buy(xp, items, id) {
   const it = itemById(id); if (!it) return { ok: false, why: '없는 물건이에요' };
-  if (owns(items, id)) return { ok: false, why: '이미 가진 물건이에요' };
+  const pet = it.kind === 'pet' && it.value; if (pet) id = nextPet(items, id); /* 동물은 같은 품종을 또 살 수 있음 — 새 마리의 열쇠로 */
+  if (!pet && owns(items, id)) return { ok: false, why: '이미 가진 물건이에요' };
   if (it.needs && !owns(items, it.needs)) return { ok: false, why: `먼저 「${itemById(it.needs).name}」을 사야 해요` };
   if (it.level && levelOf(xp).level < it.level) return { ok: false, why: `레벨 ${it.level}부터 함께할 수 있어요` };
   const w = walletOf(xp, items); if (w < it.price) return { ok: false, why: `경험치가 ${it.price - w} 모자라요` };
-  return { ok: true, items: { ...(items || {}), [id]: it.price } };
+  return { ok: true, items: { ...(items || {}), [id]: it.price }, id };
 }
 /** 두 기기의 물건 목록 합치기: 합집합(같은 물건은 한 번만 값을 침) */
 export const mergeItems = (a, b) => ({ ...(b || {}), ...(a || {}) });
@@ -52,6 +60,5 @@ export const giftOpen = (xp, petGift) => levelOf(xp).level >= PET_LEVEL && !(pet
 export function claimGift(xp, items, petGift, id) {
   const it = itemById(id); if (!it || it.kind !== 'pet' || !it.value) return { ok: false, why: '선물로 받을 수 없는 물건이에요' };
   if (!giftOpen(xp, petGift)) return { ok: false, why: petGift ? '선물은 이미 받았어요' : `레벨 ${PET_LEVEL}이 되면 받을 수 있어요` };
-  if (owns(items, id)) return { ok: false, why: '이미 함께하는 친구예요' };
-  return { ok: true, items: { ...(items || {}), [id]: 0 }, petGift: id };
+  id = nextPet(items, id); return { ok: true, items: { ...(items || {}), [id]: 0 }, petGift: id, id };
 }

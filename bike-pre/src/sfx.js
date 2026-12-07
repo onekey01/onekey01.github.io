@@ -20,14 +20,14 @@ function loopNode(buffer, dest) { const s = ctx.createBufferSource(), g = ctx.cr
 export async function sfxStart() {
   if (ctx || loading) { ctx?.resume?.(); return; } loading = true;
   try {
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ctx = new AC(); master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; ctx = new AC(); master = ctx.createGain(); master.gain.value = 0; const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.ratio.value = 12; lim.attack.value = 0.003; lim.release.value = 0.25; master.connect(lim).connect(ctx.destination); /* 끝에 누르개: 천둥처럼 큰 소리가 겹쳐도 찢어지지 않게 */ const an = ctx.createAnalyser(); an.fftSize = 2048; master.connect(an); const buf = new Float32Array(2048); /* 시험용: 지금 실제로 나가는 소리 크기(최댓값) — window.__sfx.peak() */
     const noise = noiseBuffer(2), tire = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), tg = ctx.createGain(); tire.buffer = noise; tire.loop = true; bp.type = 'bandpass'; bp.frequency.value = 300; bp.Q.value = 0.7; tg.gain.value = 0; tire.connect(bp).connect(tg).connect(master); tire.start();
     const wet = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), wg = ctx.createGain(); wet.buffer = noise; wet.loop = true; hp.type = 'bandpass'; hp.frequency.value = 3200; hp.Q.value = 0.5; wg.gain.value = 0; wet.connect(hp).connect(wg).connect(master); wet.start();
     const rf = ctx.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 3600; rf.Q.value = 1.4; ratchetG = ctx.createGain(); ratchetG.gain.value = 0; rf.connect(ratchetG).connect(master); clickBuf = makeClick();
     nodes = { bp, tg, wg, rf, rain: null, wind: null };
     const [rb, wb, tb] = await Promise.all([loadLoop('snd/rain.ogg'), loadLoop('snd/wind.ogg'), loadLoop('snd/thunder.ogg')]); thunderBuf = tb;
     if (rb) nodes.rain = loopNode(rb, master); if (wb) nodes.wind = loopNode(wb, master);
-    window.__sfx = { get state() { return ctx.state; }, get levels() { return { master: +master.gain.value.toFixed(3), rain: +(nodes.rain?.g.gain.value ?? -1).toFixed(3), wind: +(nodes.wind?.g.gain.value ?? -1).toFixed(3), tire: +tg.gain.value.toFixed(3), wet: +wg.gain.value.toFixed(3), ratchet: +ratchetG.gain.value.toFixed(3), clicks: window.__sfxClicks || 0 }; } }; /* 시험용: 소리 크기가 상황대로 움직이는지 숫자로 봄 */
+    window.__sfx = { peak() { an.getFloatTimeDomainData(buf); let p = 0; for (const x of buf) p = Math.max(p, Math.abs(x)); return p; }, get state() { return ctx.state; }, get levels() { return { master: +master.gain.value.toFixed(3), rain: +(nodes.rain?.g.gain.value ?? -1).toFixed(3), wind: +(nodes.wind?.g.gain.value ?? -1).toFixed(3), tire: +tg.gain.value.toFixed(3), wet: +wg.gain.value.toFixed(3), ratchet: +ratchetG.gain.value.toFixed(3), clicks: window.__sfxClicks || 0 }; } }; /* 시험용: 소리 크기가 상황대로 움직이는지 숫자로 봄 */
   } catch (e) { console.warn('[sfx]', e); } finally { loading = false; }
 }
 const to = (param, v, t = 0.25) => param.setTargetAtTime(v, ctx.currentTime, t); /* 크기를 뚝 바꾸지 않고 0.25초쯤에 걸쳐 따라감 */
@@ -47,7 +47,7 @@ export function sfxUpdate(s) {
 /** 천둥소리 (thunder.js 가 번개를 칠 때 부름): delay 초 뒤에, gain(0.3~1, 가까울수록 큼) 크기로. 녹음(snd/thunder.ogg — 픽사베이)이 있으면 그것을, 없으면 앱이 만든 우르릉(낮게 거른 잡음이 3초에 걸쳐 스러짐) */
 export function sfxThunder(delay, gain) {
   if (!ctx || !master) return; const at = ctx.currentTime + Math.max(0, delay), g = ctx.createGain(); g.connect(master); window.__sfxThunder = (window.__sfxThunder || 0) + 1;
-  if (thunderBuf) { const s = ctx.createBufferSource(); s.buffer = thunderBuf; s.playbackRate.value = 0.9 + Math.random() * 0.2; g.gain.value = 0.9 * gain; s.connect(g); s.start(at); return; }
+  if (thunderBuf) { const s = ctx.createBufferSource(); s.buffer = thunderBuf; s.playbackRate.value = 0.9 + Math.random() * 0.2; g.gain.value = 1.7 * gain; s.connect(g); s.start(at); return; } /* 1.7배: 처음 0.9배는 빗소리·바람에 묻혀 거의 안 들렸음(2026-12-07 무무 님 「소리도 나지 않아」 — 출력으로 재 보니 먼 천둥이 빗소리의 2배 남짓뿐) */
   const n = ctx.createBufferSource(), lp = ctx.createBiquadFilter(); n.buffer = noiseBuffer(3.2); lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, at); lp.frequency.exponentialRampToValueAtTime(90, at + 2.6);
   g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(1.6 * gain, at + 0.04); g.gain.exponentialRampToValueAtTime(0.5 * gain, at + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, at + 3.1); n.connect(lp).connect(g); n.start(at); n.stop(at + 3.2);
 }
