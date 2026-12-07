@@ -265,8 +265,9 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-07 12:20</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-07 15:16</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
+  <div class="row"><div class="d">동물 울음소리<small>함께 달리는 동물이 1 km마다, 달린 시간 10분마다 울어서 알려 줍니다. 끄면 말풍선만 떠요.</small></div><input type="checkbox" id="sPetSound" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">밤낮<small>「자동」은 지금 시각과 그 코스가 있는 곳의 해 뜨고 지는 때를 따라갑니다. 밤에는 가로등이 켜져요. 저녁에 타도 낮 풍경으로 달리고 싶으면 「늘 낮」을 고르세요.</small></div><select id="sDay" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="auto">자동 (실제 시각)</option><option value="day">늘 낮</option><option value="dusk">노을</option><option value="night">밤</option></select></div>
   <div class="row"><div class="d">그래픽 품질<small>「높음」은 그림자와 선명한 화면, 「보통」은 그림자를 끄고 가볍게, 「낮음」은 화면을 조금 흐리게 하고 나무·풀을 줄여 느린 기기에서도 돌아가게 합니다. 버벅이면 자동으로 한 단계씩 낮아져요.</small></div><select id="sQuality" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="high">높음</option><option value="low">보통</option><option value="min">낮음</option></select></div>
   <div class="row"><div class="d">몸무게 (kg)<small>소모 칼로리 계산과 오르막 가상 속도에 씁니다. 무거울수록 오르막에서 느려져요.</small></div><input type="number" id="sWeight" step="0.1" min="30" max="200"></div>
@@ -372,6 +373,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=e13f4f6f"></script>
+<script src="app.js?b=067fa4d6"></script>
 </body>
 </html>

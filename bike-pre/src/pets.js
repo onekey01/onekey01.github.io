@@ -61,10 +61,17 @@ function model(kind) {
      동작 빠르기 = 속도 ÷ 그 동작이 어울리는 속도 → 발이 땅을 미는 빠르기가 이동 속도와 같아져 미끄러지지 않음.
      달리기는 lim 의 80% 까지는 그대로 따라가고, 그 위로는 천천히만 빨라지다 lim 에서 멈춤 — 자전거 속도(시속 20~40 km)를 발 구름만으로 맞추려면 초당 8~12번을 굴러야 해 떨림처럼 보이므로,
      그 구간에서는 「빨라질수록 더 빨리 구르되 자연스러운 한계까지만」으로 함(발이 조금 미끄러지는 것은 받아들임, Claude 판단) */
-  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, update(dt, v) { if (!mixer) return;
+  /* 뒤돌아보기: 산 묶음에 그런 동작이 없어(68개 중 없음) 달리는 동작 위에 가슴·목·머리 뼈를 덧돌림 — 가슴 25° + 목 50° + 머리 55° = 130°, 자전거 쪽(동물의 왼쪽 = +x)으로.
+     0.35초에 돌리고 1.1초 보고 0.45초에 되돌림. 뼈 이름은 고양이(spine_05)·강아지(Spine_05) 모두 같음(대소문자만 다름) */
+  const LOOK = [[/^spine_05$/i, 25], [/^neck$/i, 50], [/^head$/i, 55]], qp = new THREE.Quaternion(), qy = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0); let lookT = -1, lookBones = null;
+  const applyLook = (dt) => { if (lookT < 0) return; lookT += dt; const T = 1.9; if (lookT > T) { lookT = -1; return; }
+    const e = lookT < 0.35 ? lookT / 0.35 : lookT < 1.45 ? 1 : (T - lookT) / 0.45, k = e * e * (3 - 2 * e);
+    lookBones ||= LOOK.map(([re, deg]) => { let b = null; g.traverse((o) => { if (o.isBone && re.test(o.name)) b = o; }); return b && [b, deg * Math.PI / 180]; }).filter(Boolean);
+    for (const [b, a] of lookBones) { b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(qp); qy.setFromAxisAngle(UP, a * k); b.quaternion.premultiply(qp.clone().invert().multiply(qy).multiply(qp)); } };
+  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, update(dt, v) { if (!mixer) return;
       let up = gait; while (up < 3 && v >= cut[up]) up++; while (up > 0 && v < cut[up - 1] * 0.88) up--; gait = up;
       const r = gait ? v / nat[gait] : 1, knee = lim * 0.8; rate = !gait ? 1 : gait < 3 ? THREE.MathUtils.clamp(r, 0.55, 1.9) : r <= knee ? Math.max(r, 0.6) : Math.min(lim, knee + (r - knee) * 0.25);
-      play(names[gait], rate); mixer.update(dt); },
+      play(names[gait], rate); mixer.update(dt); applyLook(dt); },
     kill() { dead = true; mixer?.stopAllAction(); } };
 }
 
@@ -73,11 +80,18 @@ export function makePet(kind) {
   const p = model(kind);
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false })); label.scale.set(0.5, 0.125, 1); label.position.y = p.top + 0.07; label.visible = false; p.group.add(label);
-  let named = false;
-  return { group: p.group, kind,
-    update(dt, v) { p.update(dt, v); label.visible = named && v < 0.4; },
+  let named = false, sayT = 0;
+  /* 말풍선(「3 km!」「20분!」): 울음 알림 때 머리 위에 3초. 달리는 중에도 보임(이름표는 서 있을 때만) */
+  const bc = document.createElement('canvas'); bc.width = 256; bc.height = 112; const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace;
+  const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: btex, transparent: true, depthWrite: false, depthTest: false, fog: false, sizeAttenuation: false })); bubble.scale.set(0.2, 0.0875, 1); bubble.position.y = p.top + 0.3; /* sizeAttenuation 끔: 멀리 있어도(바이커 시선 2.6 m 앞, 뒤에서 보기 4 m 앞) 화면에서 같은 크기로 읽히게 */ bubble.visible = false; bubble.renderOrder = 20; p.group.add(bubble);
+  return { group: p.group, kind, get gait() { return p.gait; }, get rate() { return p.rate; }, get looking() { return p.looking; }, get saying() { return bubble.visible; }, lookBack: () => p.lookBack(), /* 말풍선 크기를 화면 시야각에 맞춤(바이커 시선은 105°로 넓어 같은 값이면 2.3배 작게 보였음): k = tan(시야각/2) ÷ tan(30°) */ setView(k) { bubble.scale.set(0.2 * k, 0.0875 * k, 1); },
+    update(dt, v) { p.update(dt, v); label.visible = named && v < 0.4 && sayT <= 0; if (sayT > 0) { sayT -= dt; bubble.visible = sayT > 0; bubble.material.opacity = Math.min(1, sayT / 0.3); } },
+    say(text, sec = 3) { const x = bc.getContext('2d'); x.clearRect(0, 0, 256, 112); x.font = '800 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = Math.min(248, x.measureText(text).width + 44);
+      x.fillStyle = '#fff'; x.strokeStyle = 'rgba(15,20,28,.85)'; x.lineWidth = 5; x.beginPath(); x.roundRect(128 - w / 2, 6, w, 72, 30); x.fill(); x.stroke();
+      x.beginPath(); x.moveTo(112, 76); x.lineTo(128, 104); x.lineTo(146, 76); x.closePath(); x.fill(); x.stroke(); x.fillRect(110, 66, 40, 12); // 꼬리(테두리 이음매 덮음)
+      x.fillStyle = '#16202b'; x.fillText(text, 128, 44, 230); btex.needsUpdate = true; sayT = sec; bubble.visible = true; },
     setName(name) { named = !!name; const x = cv.getContext('2d'); x.clearRect(0, 0, 256, 64); if (!name) { tex.needsUpdate = true; return; }
       x.font = '700 30px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = Math.min(240, x.measureText(name).width + 28);
       x.fillStyle = 'rgba(15,20,28,.72)'; x.beginPath(); x.roundRect(128 - w / 2, 10, w, 44, 22); x.fill(); x.fillStyle = '#fff'; x.fillText(name, 128, 33, 220); tex.needsUpdate = true; },
-    dispose() { p.kill(); tex.dispose(); label.material.dispose(); } };
+    dispose() { p.kill(); tex.dispose(); label.material.dispose(); btex.dispose(); bubble.material.dispose(); } };
 }

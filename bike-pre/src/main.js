@@ -206,7 +206,7 @@ function setPage(p) { page = p; document.body.dataset.page = p; menuBoxAt = -1e9
 const ride = {};
 function resetRide() {
   Object.assign(ride, { paused: false, d: 0, v: 0, moving: 0, summitDone: 0, climbStart: 0, kj: 0, climb: 0, lastY: null, xp: 0, laps: 0, lapStart: 0, startAt: Date.now(),
-    cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test && !window.__recTest }); /* __recTest: 자동 시험(tools/bike)이 경험치·기록 규칙을 볼 때만 켬 */
+    petKm: 0, petTm: 0, petBusy: 0, cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test && !window.__recTest }); /* __recTest: 자동 시험(tools/bike)이 경험치·기록 규칙을 볼 때만 켬 */
 }
 resetRide();
 let crankSeen = 0, cadence = 0, power = 0, grade = 0, tPrev = performance.now(), simT = 0;
@@ -252,6 +252,8 @@ function step(dt) {
   ride.lastY = y;
   if (ride.v > 0.3) {
     ride.moving += dt; ride.cadSum += cadence * dt; ride.spdMax = Math.max(ride.spdMax, ride.v);
+    { const km = Math.floor(ride.d / 1000), tm = Math.floor(ride.moving / 600), now = performance.now(); // 동물 알림: 1 km 마다, 달린 시간 10분마다. 둘이 겹치면 4초 띄움
+      if (now > (ride.petBusy || 0)) { if (km > (ride.petKm || 0)) { ride.petKm = km; ride.petBusy = now + 4000; petAlert(`${km} km!`); } else if (tm > (ride.petTm || 0)) { ride.petTm = tm; ride.petBusy = now + 4000; petAlert(`${tm * 10}분!`); } } }
     if (hrLive()) { ride.hrSum += HR.value * dt; ride.hrN += dt; ride.hrMax = Math.max(ride.hrMax, HR.value); }
     // 소모 칼로리: 심박이 있으면 심박으로, 없으면 회전수 힘으로 추정 (ride.kj 는 이름만 kJ — 값은 kcal). 추정이 한 번이라도 섞이면 「추정」 표시
     const kr = kcalRate(hrLive() ? HR.value : null, Math.max(0, cadence) * KCAL_W_PER_RPM, ride.body); ride.kj += (kr.perMin * dt) / 60; if (kr.est) ride.kcalEst = true;
@@ -394,15 +396,17 @@ function updateCamera(dt, menu) {
   }
   const rp = rider.root.position;
   if (P.inTurn) { // 유턴 중: 길 기준점이 반환점에서 뒤집히므로 라이더가 향한 쪽 뒤에서 천천히 따라 돎
-    const h = P.head, want = new THREE.Vector3(rp.x - h.x * CHASE_BACK, rp.y + CHASE_H, rp.z - h.z * CHASE_BACK), k = Math.min(1, dt * 2.2);
+    /* 시선 단추(toggleView)는 「바로 따라붙어라」는 뜻으로 P.cam 을 (0,0,0) 으로 비움. 유턴 중에는 그 처리가 빠져 있어 카메라가 지도 원점(수백 m 밖, 땅속)에서 2초에 걸쳐 날아왔음
+       → 2026-12-07 무무 님 「반환점 돌 때 시선 전환을 하니 하늘과 땅이 뒤집혀 빙빙」(시험에서 699 m 밖에서 올려다보며 날아오는 것을 확인). 비어 있으면 바로 제자리에 놓음 */
+    const h = P.head, want = new THREE.Vector3(rp.x - h.x * CHASE_BACK, rp.y + CHASE_H, rp.z - h.z * CHASE_BACK), k = P.cam.lengthSq() === 0 || P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 2.2);
     P.cam.lerp(want, k); P.look.lerp(new THREE.Vector3(rp.x + h.x * 14, rp.y + 1.2, rp.z + h.z * 14), k);
     camera.position.copy(P.cam); camera.lookAt(P.look); return;
   }
   const back = world.path.at(ride.d - CHASE_BACK), ahead = world.path.at(ride.d + 14);
   const want = back.clone(); want.y += CHASE_H; /* 뒤에서 보기 높이 = 로드뷰 카메라 높이(차 지붕 위 약 2.4 m) — 2026-12-04 무무 님: 로드뷰와 같은 높이여야 실제 보이는 만큼만 보임. 전엔 3.0 m */
   want.x += rp.x - P.pos.x; want.z += rp.z - P.pos.z;
-  const k = P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 4); // 순간 이동(출발·코스 바꿈)이면 바로 따라붙음
-  P.cam.lerp(want, P.cam.lengthSq() === 0 ? 1 : k);
+  const k = P.cam.lengthSq() === 0 || P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 4); // 순간 이동(출발·코스 바꿈)이거나 시선을 막 바꿨으면 바로 따라붙음 — 보는 곳(P.look)도 함께(전에는 낡은 값에서 천천히 돌아왔음)
+  P.cam.lerp(want, k);
   P.look.lerp(new THREE.Vector3(ahead.x + rp.x - P.pos.x, ahead.y + 1.2, ahead.z + rp.z - P.pos.z), P.look.lengthSq() === 0 ? 1 : k);
   camera.position.copy(P.cam); camera.lookAt(P.look);
 }
@@ -633,18 +637,51 @@ function applyPet(id = shop?.pet ?? cfg.pet ?? '') {
   pet?.obj.setName((cfg.petNames || {})[id] || '');
 }
 function placePet(dt) {
-  if (!pet) return; const g = pet.obj.group, riding = mode === 'ride', rp = rider.root.position, yaw = rider.root.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
+  if (!pet) return; pet.obj.setView(Math.tan(camera.fov * Math.PI / 360) / 0.5774); const g = pet.obj.group, riding = mode === 'ride', rp = rider.root.position, yaw = rider.root.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
   g.visible = !(riding && course.indoor); // 실내 트랙(벨로드롬)은 바닥이 기울어 옆에서 뛰면 떠 보여 쉬게 둠 (Claude 판단)
   // 자전거 기준 자리(앞 = +z, 오른쪽 = -x): 서 있을 때는 캐릭터 옆, 달릴 때는 오른쪽 옆에서 살짝 앞서거니 뒤서거니
   // 달릴 때 자리 (2026-11-28 무무 님): 「뒤에서 보기」는 라이더 오른쪽 옆(16:33), 「바이커 시선」은 사람 앞(16:27 — 옆에 있으면 아예 안 보였음)
   const fp = riding && cfg.view === 'fp', sway = Math.sin(performance.now() / 1000 * 0.45);
-  const lx = !riding ? 0.78 : fp ? -0.55 : -0.9, lz = !riding ? -0.62 : fp ? 2.6 + sway * 0.3 : 0.3 + sway * 0.22; // 자전거 기준: 앞 = +z, 오른쪽 = -x
-  /* 높이와 기울기는 동물이 선 자리의 길에서 구함 (2026-12-07 무무 님: 「발바닥과 지면이 맞지 않아 도로 속으로 잠수 했다가 올라왔다가」).
-     전에는 자전거 자리의 높이를 그대로 썼음 → 동물은 자전거보다 0.1~2.9 m 앞에 있어 오르막에서는 그만큼 땅속에, 내리막에서는 공중에 있었고, 몸도 늘 수평이었음. 유턴 중(P.inTurn)과 대기실은 평지라 자전거 높이 그대로 */
-  let py = rp.y, pitch = 0;
-  if (riding && !P.inTurn) { const path = world.path, a = path.at(ride.d + lz - 0.35, new THREE.Vector3()), b = path.at(ride.d + lz + 0.35, new THREE.Vector3()); py = (a.y + b.y) / 2 + 0.12; pitch = Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z) || 1); }
-  g.position.set(rp.x + lx * c + lz * s, py, rp.z - lx * s + lz * c); g.rotation.set(-pitch, riding ? yaw : yaw + Math.PI / 2 - 0.25, 0, 'YXZ');
-  pet.obj.update(dt, riding && !ride.paused ? ride.v : 0);
+  const tx = !riding ? 0.78 : fp ? -0.55 : -0.9, tz = !riding ? -0.62 : fp ? 2.6 + sway * 0.3 : 0.3 + sway * 0.22; // 가야 할 자리. 자전거 기준: 앞 = +z, 오른쪽 = -x
+  /* 시선을 바꾸면 자리를 뚝 옮기지 않고 달려서 감 (2026-12-07 무무 님: 「띵 하고 위치가 변경되는게 아니라 앞으로 달려 나가서고… 바이커 옆으로 자연스럽게 이동」).
+     앞뒤로는 초당 1.8 m, 옆으로는 초당 0.6 m 까지만 — 뒤에서 보기 ↔ 바이커 시선(2.3 m 차이)이 1.3초쯤. 가는 동안은 실제로 움직인 빠르기대로 뛰므로 그만큼 더 빨리(또는 느리게) 뜀. 대기실 ↔ 주행은 그대로 바로 놓음 */
+  if (pet.riding !== riding || pet.lz === undefined || !dt) { pet.lx = tx; pet.lz = tz; pet.riding = riding; }
+  const step = (cur, to, max) => cur + THREE.MathUtils.clamp((to - cur) * Math.min(1, dt * 4), -max * dt, max * dt);
+  pet.lx = step(pet.lx, tx, 0.6); pet.lz = step(pet.lz, tz, 1.8); const lx = pet.lx, lz = pet.lz;
+  /* 자리·높이·방향은 「동물 자신이 달리는 길」에서 구함: 자전거가 그리는 길(유턴 중이면 유턴 곡선)을 따라 lz 만큼 앞선 점에서, 그 점의 진행 방향 오른쪽으로 -lx 만큼.
+     - 2026-12-07 무무 님 「발바닥과 지면이 맞지 않아 도로 속으로 잠수」: 전에는 자전거 자리의 높이를 그대로 써서 12% 비탈에서 6~38 cm 어긋났고 몸도 수평이었음
+     - 2026-12-07 무무 님 「반환점을 돌 때 고양이가 자체적으로 코너를 도는게 아니라 바이커를 기준축으로 돌아서 부자연스러워」: 전에는 자전거에 막대로 묶인 것처럼 자전거 방향을 따라 통째로 돌았음
+     몸 방향도 자기 길의 방향(앞뒤 0.35 m 차이)이고, 뛰는 동작의 빠르기는 실제로 움직인 거리 ÷ 시간(유턴 바깥쪽을 돌면 자전거보다 빨리 뜀) */
+  if (riding) { const here = trackAt(ride.d + lz, lx, _pa), fore = trackAt(ride.d + lz + 0.35, lx, _pb), back = trackAt(ride.d + lz - 0.35, lx, _pc);
+    const dx = fore.x - back.x, dz = fore.z - back.z, fl = Math.hypot(dx, dz) || 1;
+    g.position.set(here.x, (fore.y + back.y) / 2 + 0.12, here.z); g.rotation.set(-Math.atan2(fore.y - back.y, fl), Math.atan2(dx, dz), 0, 'YXZ');
+    const moved = pet.last && dt ? Math.hypot(here.x - pet.last.x, here.z - pet.last.z) / dt : ride.v; (pet.last ||= new THREE.Vector3()).copy(here);
+    pet.spd = moved > 30 ? ride.v : THREE.MathUtils.lerp(pet.spd ?? ride.v, moved, Math.min(1, dt * 8)); // 순간 이동(코스 바꿈)은 버리고, 프레임 떨림은 고르게
+    pet.obj.update(dt, ride.paused ? 0 : pet.spd); return; }
+  pet.last = null; pet.spd = undefined;
+  g.position.set(rp.x + lx * c + lz * s, rp.y, rp.z - lx * s + lz * c); g.rotation.set(0, yaw + Math.PI / 2 - 0.25, 0, 'YXZ');
+  pet.obj.update(dt, 0);
+}
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3(), _pd = new THREE.Vector3(), _pe = new THREE.Vector3();
+/** 자전거가 지나는 길 위의 점(진행 거리 d) — 유턴 중이면 유턴 곡선, 아니면 차선 가운데 */
+function riderTrack(d, out) {
+  if (turnPoint(d, out)) return out;
+  const path = world.path; path.at(d, out); path.at(d + 3, _pe); const dx = _pe.x - out.x, dz = _pe.z - out.z, l = Math.hypot(dx, dz) || 1, lane = (course.lane ?? LANE_OFFSET) * laneSign(roadRules(course));
+  out.x += (-dz / l) * lane; out.z += (dx / l) * lane; return out;
+}
+/** 그 길에서 옆으로 lx(자전거 기준: 오른쪽이 -x) 비켜난 점 */
+function trackAt(d, lx, out) {
+  riderTrack(d, out); riderTrack(d + 0.3, _pd); const dx = _pd.x - out.x, dz = _pd.z - out.z, l = Math.hypot(dx, dz) || 1;
+  out.x += (-dz / l) * -lx; out.z += (dx / l) * -lx; return out;
+}
+/* 동물이 울음으로 알림 (2026-12-07 무무 님: 「매 km마다, 운동시간 10분마다 팻이 울음소리를 내며 알림」, 「고양이는 '야옹'하고, 개는 '멍멍'」, 말풍선은 객관식으로 정함, 「뒤를 돌아보는 모션」).
+   소리: 픽사베이(무무 님 지정, Pixabay Content License — 무료·상업 이용·출처 표시 의무 없음, 소리 파일만 따로 나눠 주는 것은 금지). 원본은 PC Documents\mumuride\petsnd, 앱에는 다듬은 것(bike/snd).
+   고양이 meow·meow2(번갈아), 큰 개 bark, 작은 개(키 0.4 m 아래: 코기·잭 러셀) bark_s. 설정 「동물 울음소리」로 끌 수 있음(cfg.petSound, Claude 가 덧붙임) */
+const SND = {};
+function petAlert(text) {
+  if (!pet || !pet.obj.group.visible) return; pet.obj.say(text); pet.obj.lookBack();
+  if (cfg.petSound === false) return; const K = PET_KINDS.find((k) => k.id === pet.id), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
+  try { const a = (SND[f] ||= new Audio(`snd/${f}.mp3`)); a.currentTime = 0; a.volume = 0.9; a.play()?.catch(() => {}); (window.__petSnd ||= []).push(f); } catch (e) { /* 소리가 안 나도 달리기는 계속 */ }
 }
 /* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
    값·가진 것·사기 규칙은 shop.js. 입는 값은 cfg.look.shirt / shorts / helmet / helmetColor 와 cfg.bike 에 저장
@@ -799,7 +836,7 @@ function maybeOnboard() {
 }
 
 /* ---------------- 설정 ---------------- */
-function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')'; $('sRatio').value = cfg.ratio;
+function openSettings() { $('sWeather').checked = cfg.realWeather !== false; $('sPetSound').checked = cfg.petSound !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')'; $('sRatio').value = cfg.ratio;
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -807,6 +844,7 @@ $('btnSaveSettings').onclick = () => {
   if ($('sQuality').value !== cfg.quality) { cfg.quality = $('sQuality').value; autoDone = 2; applyQuality(); if ((cfg.quality === 'min') !== builtMin && mode === 'menu') loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); }); /* 나무 수가 달라지는 단계로 넘나들면 세계를 다시 지음 */ }
   cfg.ratio = num('sRatio', DEF.ratio, 1, 10); // 몸무게는 아래 readBody 가 읽음 (비우면 그대로)
   Object.assign(cfg, readBody('s'));
+  cfg.petSound = $('sPetSound').checked;
   const rw = $('sWeather').checked; if (rw !== cfg.realWeather) { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
   saveCfg();
   $('mSettings').classList.remove('show'); toast('설정을 저장했어요');
@@ -973,7 +1011,7 @@ function loop() {
   autoQuality(dt);
   if (mode === 'ride') { hud(); const a = world.path.at(ride.d), b = world.path.at(ride.d + 4); minimap.draw(rider.root.position, { x: b.x - a.x, z: b.z - a.z }, ride.d, windV, cfg.realWeather !== false); }
   TIME.value = now / 1000; if (now - dayAt > 30000) applyDaylight(); /* 30초마다 해 높이를 다시 봄 */
-  if (precip) precip.update(camera.position, dt, windV);
+  if (precip) precip.update(camera.position, dt, windV, mode === 'ride' && !ride.paused ? ride.v : 0);
   if (post) post.render(); else renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
@@ -1013,4 +1051,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
