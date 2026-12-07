@@ -45,6 +45,9 @@ function strideSpeeds(sc, clips, names, tall) {
   mixer.stopAllAction(); mixer.uncacheRoot(sc); return out;
 }
 const gaitCache = {};
+/* 달리기 딛는 구간 빠르기 상한 (2026-12-08 무무 님: 「뚝뚝 끊기는 느낌」 → 실제 주행 화면 비교 영상 A·B·C 중 「일단 b로 해보자」).
+   발이 안 미끄러지려면 25 km/h 에서 5.7배로 돌려야 해 장마다 다리 자세가 크게 건너뜀 → 4배까지만: 대신 빠를 때 발이 그만큼(25 km/h 에서 약 30 %) 미끄러짐 */
+const RUN_CAP = 4;
 /* 고속 달리기 계획 (2026-12-07 무무 님 23:11: 「펫이 더 팔딱거리는데?? 뛴 후 앞뒤발이 모일 때의 시간이 너무 짧게 느껴지는게 실제 고양이가 달릴때의 동작을 이해 못하고 있는 것 아니야?」)
    잰 결과(고양이 달리기 0.58초, 60장): ① 0~23장 앞발로 딛음 ② 24~31장 앞뒤 발이 몸 아래로 모임(간격 0~3 cm, 한 발씩 땅에 닿아 있음) ③ 32~52장 뒷발로 차고 나감 ④ 53~58장 네 발을 쭉 편 채 뜸.
    전에는 ④만 늘리고 ②를 딛는 구간으로 보아 5~6배로 빨리 돌림 → 모이자마자 펴짐(팔딱). 고양이·개가 빨리 달릴 때 오래 떠 있는 것은 ② 다리를 모은 채 뜬 때.
@@ -117,7 +120,7 @@ function model(kind) {
       if (gait < 3) { rate = gait ? THREE.MathUtils.clamp(r, 0.55, 1.9) : 1; play(names[gait], rate); }
       else { /* 달리기: 위 makePlan 의 계획 표대로 (② 모임 70% · ④ 편 채 뜸 30%) */
         const A = acts[names[3]]; if (cur !== A) ph3 = 0; play(names[3], 0); rate = Math.max(r, 0.6);
-        const key = Math.round(rate * 20); if (!plan || plan.key !== key) { plan = makePlan(rate, lim, dur3, runWins, tall, gaitCache[kind]?.footRange || 0); plan.key = key; }
+        const key = Math.round(rate * 20); if (!plan || plan.key !== key) { plan = makePlan(rate, lim, dur3, runWins, tall, gaitCache[kind]?.footRange || 0, RUN_CAP); plan.key = key; }
         const frz = window.__petFreeze; if (frz) { ph3 = frz.ph; lift = frz.lift; } else { let t = planT(plan, ph3) + dt; t %= plan.T; const s = planPh(plan, t); ph3 = s.ph; lift = s.lift; }
         A.time = ph3; hang = plan.hang[0] || 0; }
       mixer.update(dt); if (inner) inner.position.y = baseY + lift; applyLook(dt); },
