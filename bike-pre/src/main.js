@@ -639,7 +639,11 @@ function placePet(dt) {
   // 달릴 때 자리 (2026-11-28 무무 님): 「뒤에서 보기」는 라이더 오른쪽 옆(16:33), 「바이커 시선」은 사람 앞(16:27 — 옆에 있으면 아예 안 보였음)
   const fp = riding && cfg.view === 'fp', sway = Math.sin(performance.now() / 1000 * 0.45);
   const lx = !riding ? 0.78 : fp ? -0.55 : -0.9, lz = !riding ? -0.62 : fp ? 2.6 + sway * 0.3 : 0.3 + sway * 0.22; // 자전거 기준: 앞 = +z, 오른쪽 = -x
-  g.position.set(rp.x + lx * c + lz * s, rp.y, rp.z - lx * s + lz * c); g.rotation.y = riding ? yaw : yaw + Math.PI / 2 - 0.25;
+  /* 높이와 기울기는 동물이 선 자리의 길에서 구함 (2026-12-07 무무 님: 「발바닥과 지면이 맞지 않아 도로 속으로 잠수 했다가 올라왔다가」).
+     전에는 자전거 자리의 높이를 그대로 썼음 → 동물은 자전거보다 0.1~2.9 m 앞에 있어 오르막에서는 그만큼 땅속에, 내리막에서는 공중에 있었고, 몸도 늘 수평이었음. 유턴 중(P.inTurn)과 대기실은 평지라 자전거 높이 그대로 */
+  let py = rp.y, pitch = 0;
+  if (riding && !P.inTurn) { const path = world.path, a = path.at(ride.d + lz - 0.35, new THREE.Vector3()), b = path.at(ride.d + lz + 0.35, new THREE.Vector3()); py = (a.y + b.y) / 2 + 0.12; pitch = Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z) || 1); }
+  g.position.set(rp.x + lx * c + lz * s, py, rp.z - lx * s + lz * c); g.rotation.set(-pitch, riding ? yaw : yaw + Math.PI / 2 - 0.25, 0, 'YXZ');
   pet.obj.update(dt, riding && !ride.paused ? ride.v : 0);
 }
 /* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
