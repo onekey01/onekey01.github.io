@@ -514,7 +514,7 @@ function renderCourseInfo() {
   rows.push(['지도', c.real ? '실제 지도' : '가상 코스']); if (!c.indoor) rows.push(['날씨', wxText()]);
   if (best) rows.push([one ? '내 최고 오르막' : '내 최고 기록', fmtTime(best)]);
   $('ciBody').innerHTML = `<h2>${c.flag || ''} ${c.name}</h2><div class="cs">${c.sub}${c.note ? '<br>' + c.note : ''}</div><canvas width="560" height="168"></canvas>
-    <dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="cb">${best || prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
+    <dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="cb">${!window.__unlockAll && levelOf(prof.xp).level < unlockLv(c) ? `🔒 레벨 ${unlockLv(c)}에 열려요` : best || prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
   drawProfile($('ciBody').querySelector('canvas'), cd);
 }
 

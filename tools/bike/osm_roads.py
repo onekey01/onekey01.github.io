@@ -7,6 +7,10 @@
 # 너비(Claude 판단): 큰 찻길 = 차로 수 × 3.2 m(모르면 4차로), 작은 찻길 5 m(track 3.5), 걷는 길 2.2 m(width 태그 있으면 그 값), 자전거길 2.5 m, 계단 2 m
 import json, math, re, sys
 KEEP, FAR = 45, 220
+# OSM 이 실제와 다른 길(로드뷰로 확인한 것만): {OSM 길 번호: (종류, 너비 m)}. 종류 1 이고 너비 5.5 m 이상이면 가운데 노란 선을 그음(sideroads.js)
+FIX = {
+    1291318530: (1, 6.0),  # 남산 정상: 「서울한양도성 3코스」는 OSM 에 걷는 길 폭 2 m 로 적혀 있지만 카카오 로드뷰(2026-12-08 확인)로는 코스 끝에서 서쪽으로 이어지는 2차로 포장길(노란 겹선, 왼쪽 성곽) — 무무 님 「길이 끊긴것으로 나오잖아. 실제로 그렇지 않는데」
+}
 src, cid = sys.argv[1], sys.argv[2]
 root = '/home/claude/onekey01.github.io/bike/'
 d = json.load(open(src, encoding='utf-8-sig'))
@@ -39,6 +43,7 @@ for w in d['elements']:
     elif hw in ('path', 'footway', 'pedestrian', 'cycleway'): kind, wd = (4 if t.get('surface') == 'wood' else 2), num(t.get('width')) or (2.5 if hw == 'cycleway' else 2.2)
     elif hw == 'steps': kind, wd = 3, 2
     else: continue
+    if w['id'] in FIX: kind, wd = FIX[w['id']]
     g = [(p['lon'], p['lat']) for p in w['geometry']]; ds = [dist((lo * kx, la * ky)) for lo, la in g]
     if min(ds) > KEEP or sum(1 for x in ds if x < 6) / len(ds) > 0.7: continue
     run = []
@@ -52,6 +57,14 @@ for w in d['elements']:
         if x <= FAR or (i > 0 and ds[i - 1] <= FAR) or (i + 1 < len(g) and ds[i + 1] <= FAR): run.append(p)
         else: flush()
     flush()
+# 손으로 더하는 길(로드뷰로 확인한 것만): {코스: [(종류, 너비 m, [(코스 끝에서 동쪽 m, 북쪽 m), …])]} — 좌표는 코스 마지막 점 기준
+EXTRA = {
+    'namsan': [(1, 6.0, [(-3, 5), (-7, 16), (-14, 33)])],  # 남산 정상: 로드뷰(2026-12-08) — 코스 끝(서울타워 동쪽 정류장 앞)에서 포장길이 그대로 앞으로 이어져 성곽길(위 FIX)과 만남. OSM 에는 이 사이가 비어 있어 숲으로 끊겨 보였음
+}
+for kind, wd, rel in EXTRA.get(cid, []):
+    q = [(round((pts[-1][0] + ex / kx) * 1e6), round((pts[-1][1] + ny / ky) * 1e6)) for ex, ny in rel]; row = [kind, round(wd * 10), q[0][0], q[0][1]]
+    for a, b in zip(q, q[1:]): row += [b[0] - a[0], b[1] - a[1]]
+    out.append(row)
 f = root + f'osmb/{cid}.json'; j = json.load(open(f, encoding='utf-8')); j['r'] = out; j['a'] = areas
 json.dump(j, open(f, 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False)
 import os; print(cid, len(out), '길', len(areas), '광장', os.path.getsize(f), 'bytes', {k: sum(1 for r in out if r[0] == k) for k in range(5)})
