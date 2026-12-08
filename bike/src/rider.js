@@ -120,13 +120,9 @@ export class Rider {
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.1, 12), darkMetal); hub.rotation.x = Math.PI / 2; spin.add(hub);
     }
     // ---------- 프레임 ----------
-    const F = this.bikeMat;
-    add(rod(BB, HB, 0.024, 0.021, F), rod(BB, ST, 0.017, 0.016, F), rod(ST, HT, 0.016, 0.017, F), rod(HB, HT, 0.022, 0.021, F));
-    for (const sx of [-1, 1]) {
-      const ra = RA.clone().setX(sx * 0.062), st = ST.clone().add(V(sx * 0.018, -0.02, 0)), bb = BB.clone().setX(sx * 0.03);
-      add(rod(bb, ra, 0.012, 0.008, F), rod(st, ra, 0.009, 0.007, F));
-      add(rod(HB.clone().setX(sx * 0.012), FA.clone().setX(sx * 0.05), 0.013, 0.008, F)); // 앞 포크
-    }
+    /* 프레임은 소재마다 따로 만들어 바꿔 보임 (2026-12-08 아이템샵 4단계, 모양만 다름·성능 같음) → buildFrame */
+    this.frameRoot = new THREE.Group(); this.body.add(this.frameRoot); this.frames = {}; this.frameKey = { BB, HB, ST, HT, RA, FA };
+    this.buildFrame('bamboo').g.visible = true;
     add(rod(ST.clone().add(V(0, -0.05, 0)), SADDLE.clone().add(V(0, -0.03, 0.015)), 0.0135, 0.0135, carbon)); // 싯포스트
     const sad = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), rubber); sad.scale.set(0.068, 0.022, 0.135); sad.position.copy(SADDLE).add(V(0, -0.005, 0.01)); add(sad);
     const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), rubber); nose.scale.set(0.03, 0.018, 0.09); nose.position.copy(SADDLE).add(V(0, -0.006, 0.1)); add(nose);
@@ -242,12 +238,44 @@ export class Rider {
     if (this.avatar) { this.avatar.setFP(fp); return; }
     this.headG.visible = this.upperG.visible = !fp;
   }
+  /** 소재별 프레임 (무무 님 결정: 대나무 기본·녹색 / 철 / 알루미늄 / 티타늄 / 카본, 모양만 다름)
+   *  대나무 = 마디(볼록한 고리, 조금 어두운 색) + 이음새를 감은 삼끈(베이지) / 철 = 가는 관 + 이음새 은색 러그(소켓) / 알루미늄 = 굵은 관 + 이음새 용접 비드
+   *  티타늄 = 보통 굵기, 솔질한 금속(무광) / 카본 = 조금 굵고 각진 관 + 짠 무늬 + 광택 코팅 */
+  buildFrame(kind) {
+    if (this.frames[kind]) return this.frames[kind];
+    const { BB, HB, ST, HT, RA, FA } = this.frameKey, g = new THREE.Group(), T = { bamboo: 1.12, steel: 0.7, alu: 1.35, ti: 0.88, carbon: 1.15 }[kind] ?? 1;
+    let F;
+    if (kind === 'carbon') { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 64, 64);
+      for (let i = 0; i < 8; i++) for (let k = 0; k < 8; k++) { const on = (i + k) % 2, y0 = k * 8, x0 = i * 8; const gr = x.createLinearGradient(x0, y0, on ? x0 + 8 : x0, on ? y0 : y0 + 8); gr.addColorStop(0, '#5a5a5a'); gr.addColorStop(0.5, '#d8d8d8'); gr.addColorStop(1, '#5a5a5a'); x.fillStyle = gr; x.fillRect(x0 + 0.5, y0 + 0.5, 7, 7); }
+      const tx = new THREE.CanvasTexture(cv); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(2, 14); tx.colorSpace = THREE.SRGBColorSpace;
+      F = new THREE.MeshPhysicalMaterial({ map: tx, emissiveMap: tx, roughness: 0.4, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04 }); }
+    else if (kind === 'ti') F = new THREE.MeshPhysicalMaterial({ roughness: 0.38, metalness: 1 });
+    else if (kind === 'alu') F = new THREE.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0.35, clearcoat: 0.4 });
+    else if (kind === 'bamboo') F = new THREE.MeshPhysicalMaterial({ roughness: 0.55, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3 });
+    else F = new THREE.MeshPhysicalMaterial({ roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const deco = kind === 'bamboo' ? new THREE.MeshPhysicalMaterial({ roughness: 0.6 }) : null; /* 대나무 마디 색 = 본색보다 어둡게 (setLook 에서) */
+    const hemp = new THREE.MeshStandardMaterial({ color: 0xc8b48a, roughness: 0.95 }), silver = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, roughness: 0.25, metalness: 1 });
+    const tubes = [[BB, HB, 0.024, 0.021], [BB, ST, 0.017, 0.016], [ST, HT, 0.016, 0.017], [HB, HT, 0.022, 0.021]];
+    for (const sx of [-1, 1]) { tubes.push([BB.clone().setX(sx * 0.03), RA.clone().setX(sx * 0.062), 0.012, 0.008], [ST.clone().add(V(sx * 0.018, -0.02, 0)), RA.clone().setX(sx * 0.062), 0.009, 0.007], [HB.clone().setX(sx * 0.012), FA.clone().setX(sx * 0.05), 0.013, 0.008]); }
+    const ring = (p, dir, r, w, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 14), mat); m.position.copy(p); m.quaternion.setFromUnitVectors(Yax, dir); g.add(m); };
+    const fork = (k) => k >= 4 && (k - 4) % 3 === 2;
+    tubes.forEach(([p, q, r0, r1], k) => { const tk = fork(k) ? Math.min(T, 1.1) : T; g.add(rod(p, q, r0 * tk, r1 * tk, F)); const d = new THREE.Vector3().subVectors(q, p), L = d.length(); d.normalize();
+      if (kind === 'bamboo') { const n = Math.max(1, Math.round(L / 0.16)); for (let s = 1; s <= n; s++) { const t = s / (n + 1), r = (r0 + (r1 - r0) * t) * tk; ring(p.clone().addScaledVector(d, L * t), d, r * 1.13, 0.008, deco); } /* 마디 */
+        for (const [e, r] of [[p, r0], [q, r1]]) ring(e.clone().addScaledVector(d, e === p ? 0.02 : -0.02), d, r * tk * 1.22, 0.035, hemp); } /* 이음새 삼끈 */
+      if (kind === 'steel' && k < 4) for (const [e, r] of [[p, r0], [q, r1]]) ring(e.clone().addScaledVector(d, e === p ? 0.016 : -0.016), d, r * tk * 1.25, 0.03, silver); /* 러그 */
+      if (kind === 'alu' && k < 4) for (const [e, r] of [[p, r0], [q, r1]]) { const w = new THREE.Mesh(new THREE.TorusGeometry(r * tk * 1.02, 0.0028, 6, 20), F); w.position.copy(e).addScaledVector(d, e === p ? 0.004 : -0.004); w.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); g.add(w); } /* 용접 비드 */
+    });
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    g.visible = false; this.frameRoot.add(g); return (this.frames[kind] = { g, F, deco });
+  }
   setLook(jersey, bike) {
     this.jerseyMat.color.setHex(jersey.color);
     this.trimMat.color.setHex(jersey.trim ?? 0xffffff);
     this.helmetMat.color.setHex(jersey.trim ?? 0xffffff);
-    const m = this.bikeMat; m.color.setHex(bike.color);
-    m.metalness = bike.metal ? 1 : 0; m.roughness = bike.metal ? 0.15 : bike.matte ? 0.6 : 0.35; m.clearcoat = bike.matte ? 0 : 1;
+    const kind = ['bamboo', 'steel', 'alu', 'ti', 'carbon'].includes(bike.id) ? bike.id : 'bamboo', fr = this.buildFrame(kind), c = new THREE.Color(bike.color ?? 0x6fae3e);
+    for (const [k, f] of Object.entries(this.frames)) f.g.visible = k === kind;
+    if (kind === 'ti') c.lerp(new THREE.Color(0xa7abb0), 0.55); if (kind === 'carbon') fr.F.emissive.copy(c).lerp(new THREE.Color(0xffffff), 0.4).multiplyScalar(0.035); /* 검정 카본은 색을 곱하는 무늬가 묻힘(바탕을 밝히면 회색이 됨, 2026-12-08) → 무늬를 은은한 자체발광으로도 깔아 검정 위에 결이 보이게 */ /* 티타늄은 금속 바탕이 보이게 색을 절반쯤만 */
+    fr.F.color.copy(c); fr.deco?.color.copy(c).multiplyScalar(0.62); this.frameKind = kind;
   }
   updateLegs() {
     const t = new THREE.Vector3(), up = V(0, 1, 0);
