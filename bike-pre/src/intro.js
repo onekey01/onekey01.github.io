@@ -36,8 +36,9 @@ export function playIntro(o) {
   const L = cum[cum.length - 1] || 1;
   const at = (f) => { const d = f * L; let i = 1; while (i < cum.length - 1 && cum[i] < d) i++; const u = (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1); return [P0[i - 1][0] + (P0[i][0] - P0[i - 1][0]) * u, P0[i - 1][1] + (P0[i][1] - P0[i - 1][1]) * u, i]; };
   const strokeTo = (f, col, w) => { g.beginPath(); const [sx, sy] = scr(P0[0]); g.moveTo(sx, sy); const [ex, ey, ie] = at(f); for (let i = 1; i < ie; i++) { const [x, y] = scr(P0[i]); g.lineTo(x, y); } const [qx, qy] = scr([ex, ey]); g.lineTo(qx, qy); g.strokeStyle = col; g.lineWidth = w; g.lineJoin = g.lineCap = 'round'; g.stroke(); return [qx, qy]; };
-  /* 시간표(초): 바탕 0~0.5, 선 깔기 0.35~1.75, 멈춤 ~2.05, 타들어감 ~3.75, 확대 ~4.75 */
-  const T = { draw0: 0.35, draw1: 1.75, burn0: 2.05, burn1: 3.75, zoom1: 4.75 };
+  /* 시간표(초): 바탕 0~0.5, 선 깔기 0.35~3.15, 멈춤 ~3.45, 타들어감 ~6.85, 확대 ~7.85
+     (12:43 무무 님 「도화선 깔리고 타들어가는 모션 속도를 절반으로」 — 깔기 1.4→2.8초, 타들어감 1.7→3.4초. 확대는 그대로 1초) */
+  const T = { draw0: 0.35, draw1: 3.15, burn0: 3.45, burn1: 6.85, zoom1: 7.85 };
   let t0 = performance.now(), stopped = false, ready = false, skip = false, endAt = 0, resolve; const done = new Promise((r) => (resolve = r));
   /* 코스를 짓는 동안은 화면 그리기가 멈춰(한 덩어리 계산) 움직임이 뚝뚝 끊김 → 짓는 동안은 바탕 사진과 「불러오는 중」만, 다 지은 뒤에 선 깔기부터 시작 (2026-12-08 시험에서 확인) */
   const hint = root.querySelector('.ih'); hint.textContent = '코스를 불러오는 중…';
