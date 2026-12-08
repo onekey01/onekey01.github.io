@@ -45,7 +45,7 @@ export class Avatar {
       if (/^(Face|Hair)/.test(o.name)) this.headParts.push(o); });
     this.bindLocal = new Map(); for (const bo of Object.values(B)) this.bindLocal.set(bo, { q: bo.quaternion.clone(), p: bo.position.clone() }); // 묶음 자세 (체형을 바꿀 때 되돌릴 기준)
     this.shape = { fat: 1, sh: 1, leg: 1, head: 1 }; this.bindP0 = new Map(); this.measure();
-    this.makeOutfit(); this.makeHelmet(); this.makeGoggles(); this.setColors({ shirt: 0xf2f2f2, shorts: 0x2b3a55 }); // 캐릭터를 만들기 전의 임시 색 (흰 티 + 남색 바지)
+    this.makeOutfit(); this.makeHelmet(); this.makeGoggles(); this.makeShoes(); this.setColors({ shirt: 0xf2f2f2, shorts: 0x2b3a55 }); // 캐릭터를 만들기 전의 임시 색 (흰 티 + 남색 바지)
     // 기본 옷(무지 반팔티 + 무지 반바지)을 몸에서 만들어 입힘 — 모델의 원래 옷은 숨김
     this.scale = 1; this.blinkT = 2; this.EYE = [0.24, -0.06]; this.fpPitch = 20; // 1인칭: 눈 자리(머리뼈에서 위·앞, m)와 숙이는 각도(°)
   }
@@ -75,11 +75,17 @@ export class Avatar {
       /* 장갑 (2026-12-08 아이템샵): 쉬는 자세(T자)에서 손은 어깨 높이 옆으로 뻗어 있어 x 로 가름. 반장갑 = 손목 ~ 손가락 둘째 마디(손끝은 드러남), 긴장갑 = 손목 ~ 손끝 */
       gloveHalf: (x, y) => { const ax = Math.abs(x); return ax > hX - 0.012 && ax < i2X + 0.004 && Math.abs(y - hY) < 0.09; },
       gloveLong: (x, y) => { const ax = Math.abs(x); return ax > hX - 0.022 && Math.abs(y - hY) < 0.1; },
+      /* 3단계(2026-12-08 아이템샵): 사이클 저지 = 몸에 붙고(티보다 얇게 띄움) 소매가 조금 길고 목이 높은 크루넥 + 앞 지퍼 줄 / 빕숏 = 무릎 바로 위까지 내려오는 쫄바지(멜빵은 상의 속이라 안 보여 생략) */
+      jersey: (x, y, z) => { const ax = Math.abs(x); if (y < hipsY - 0.035) return false; /* 밑단을 티보다 내렸더니 반바지가 비쳐 얼룩졌음 → 티와 같게 */
+        if (ax > shX && y > neck.y - 0.25) return ax < shX + 0.6 * (elX - shX);
+        if (y > neck.y + 0.01) return false; return !(Math.hypot(x - neck.x, z - neck.z) < 0.047 && y > neck.y - 0.004); },
+      jerseyZip: (x, y, z) => Math.abs(x - neck.x) < 0.0045 && (z - neck.z) * front > 0 && y < neck.y - 0.002 && y > hipsY - 0.055 && Math.abs(x) < shX,
+      bib: (x, y) => Math.abs(x) < shX * 1.8 && y < hipsY + 0.075 && y > kneeY + 0.12 * (legY - kneeY),
       shorts: (x, y) => Math.abs(x) < shX * 1.8 && y < hipsY + 0.075 && y > kneeY + 0.38 * (legY - kneeY), // 허리 ~ 무릎 위. 옆 폭은 넉넉히(어깨 폭으로 자르면 골반 바깥에 구멍이 남 — 2026-11-27 확인). 쉬는 자세에서 팔은 어깨 높이라 섞이지 않음
     };
     this.outfit = {};
     this.outfitMesh = {};
-    for (const [key, inR, off] of [['shorts', R.shorts, 0.013], ['shirt', R.shirt, 0.018], ['gloveHalf', R.gloveHalf, 0.0045], ['gloveLong', R.gloveLong, 0.0045]]) {
+    for (const [key, inR, off] of [['shorts', R.shorts, 0.013], ['shirt', R.shirt, 0.018], ['gloveHalf', R.gloveHalf, 0.0045], ['gloveLong', R.gloveLong, 0.0045], ['bib', R.bib, 0.010], ['jersey', R.jersey, 0.0175], ['jerseyZip', R.jerseyZip, 0.0175]]) {
       const mats = [].concat(tmpl.material).map((m) => { const c = m.clone(); for (const k of ['map', 'shadeMultiplyTexture', 'normalMap', 'emissiveMap', 'rimMultiplyTexture', 'matcapTexture']) if (k in c) c[k] = null; return c; });
       const collar = []; // 티셔츠 목둘레 가장자리 점들 (깃을 두르는 데 씀). 목뼈에서 9cm 안쪽만 — 소매 끝도 같은 높이라 섞이면 고리가 어깨까지 퍼짐
       for (const sm of skins) {
@@ -102,7 +108,7 @@ export class Avatar {
         const nrm = new Map(); for (let i = 0; i < P.count; i++) { if (!ok[i] && !cut.has(pk(i))) continue; const k = pk(i), n = nrm.get(k) || nrm.set(k, [0, 0, 0]).get(k); n[0] += N.getX(i); n[1] += N.getY(i); n[2] += N.getZ(i); }
         for (let i = 0; i < P.count; i++) { let x = P.getX(i), y = P.getY(i), z = P.getZ(i); const k = pk(i);
           if (!ok[i]) { const c = cut.get(k); if (!c) continue; x = c[0] / c[3]; y = c[1] / c[3]; z = c[2] / c[3]; } // 바깥 꼭짓점 → 경계 위로
-          const n = nrm.get(k), hug = !ok[i] && key === 'shirt' && y > neck.y - 0.05 ? 0.45 : 1, l = off * hug / (Math.hypot(n[0], n[1], n[2]) || 1); // 목둘레 가장자리는 목에 붙임(1.8cm 떠 있으면 깃이 들떠 물결쳐 보임). 밑단은 바지 위에 있어야 하므로 그대로
+          const n = nrm.get(k), hug = !ok[i] && (key === 'shirt' || key === 'jersey') && y > neck.y - 0.05 ? 0.45 : 1, l = off * hug / (Math.hypot(n[0], n[1], n[2]) || 1); // 목둘레 가장자리는 목에 붙임(1.8cm 떠 있으면 깃이 들떠 물결쳐 보임). 밑단은 바지 위에 있어야 하므로 그대로
           pos.setXYZ(i, x + n[0] * l, y + n[1] * l, z + n[2] * l); } // 몸에서 띄움
         // 옷감처럼 펴기 (2026-11-28): 살갗을 그대로 띄운 껍질이라 쇄골·명치·배의 골이 옷에 그대로 찍혀 금처럼 보였음 → 이웃 평균으로 몇 번 고르게 폄(가장자리는 고정 — 가장자리끼리 평균 내 봤더니 일부만 움직여 밑단이 오히려 너덜너덜해짐)
         // 펴면 볼록한 곳이 살 밑으로 꺼질 수 있어, 마지막에 살갗에서 최소 smin만큼은 떠 있게 되밀어 냄
@@ -111,8 +117,8 @@ export class Avatar {
           const adj = Array.from({ length: gn }, () => new Set()), gp = new Float32Array(gn * 3), g0 = new Float32Array(gn * 3), gnr = new Float32Array(gn * 3), fix = new Uint8Array(gn);
           for (let t = 0; t < keep.length; t += 3) { const a = gi[keep[t]], b = gi[keep[t + 1]], c = gi[keep[t + 2]]; adj[a].add(b).add(c); adj[b].add(a).add(c); adj[c].add(a).add(b); }
           for (const i of keep) { const j = gi[i] * 3, n = nrm.get(pk(i)), l = Math.hypot(n[0], n[1], n[2]) || 1; gp[j] = pos.getX(i); gp[j + 1] = pos.getY(i); gp[j + 2] = pos.getZ(i);
-            gnr[j] = n[0] / l; gnr[j + 1] = n[1] / l; gnr[j + 2] = n[2] / l; g0[j] = gp[j] - gnr[j] * off; g0[j + 1] = gp[j + 1] - gnr[j + 1] * off; g0[j + 2] = gp[j + 2] - gnr[j + 2] * off; if (!ok[i] || (key === 'shorts' && P.getY(i) > hipsY - 0.05)) fix[gi[i]] = 1; } // 바지의 티셔츠 밑에 들어가는 부분은 펴지 않음(펴다가 티셔츠 밖으로 삐져나옴)
-          const smin = key === 'shirt' ? off * 0.86 : off * 0.6, /* 티셔츠는 바지(0.013)보다 항상 바깥에 있어야 허리에서 바지가 비치지 않음 */ tmp = new Float32Array(gn * 3);
+            gnr[j] = n[0] / l; gnr[j + 1] = n[1] / l; gnr[j + 2] = n[2] / l; g0[j] = gp[j] - gnr[j] * off; g0[j + 1] = gp[j + 1] - gnr[j + 1] * off; g0[j + 2] = gp[j + 2] - gnr[j + 2] * off; if (!ok[i] || ((key === 'shorts' || key === 'bib') && P.getY(i) > hipsY - 0.05)) fix[gi[i]] = 1; } // 바지의 티셔츠 밑에 들어가는 부분은 펴지 않음(펴다가 티셔츠 밖으로 삐져나옴)
+          const smin = key === 'shirt' || key === 'jersey' ? off * 0.86 : off * 0.6, /* 티셔츠는 바지(0.013)보다 항상 바깥에 있어야 허리에서 바지가 비치지 않음 */ tmp = new Float32Array(gn * 3);
           for (let it = 0; it < 4; it++) { tmp.set(gp);
             for (let v = 0; v < gn; v++) { if (fix[v] || !adj[v].size) continue; let sx = 0, sy = 0, sz = 0; for (const u of adj[v]) { sx += gp[u * 3]; sy += gp[u * 3 + 1]; sz += gp[u * 3 + 2]; }
               const m = adj[v].size, j = v * 3; tmp[j] = gp[j] + 0.5 * (sx / m - gp[j]); tmp[j + 1] = gp[j + 1] + 0.5 * (sy / m - gp[j + 1]); tmp[j + 2] = gp[j + 2] + 0.5 * (sz / m - gp[j + 2]); }
@@ -126,7 +132,7 @@ export class Avatar {
         if (key === 'shirt') for (const i of new Set(keep)) if (!ok[i] && pos.getY(i) > neck.y - 0.05 && Math.hypot(pos.getX(i) - neck.x, pos.getZ(i) - neck.z) < 0.09) collar.push({ p: [pos.getX(i), pos.getY(i), pos.getZ(i)], si: [0, 1, 2, 3].map((q) => si.getComponent(i, q)), sw: [0, 1, 2, 3].map((q) => sw.getComponent(i, q)), sm });
         ng.setAttribute('position', pos); ng.setAttribute('skinIndex', si); ng.setAttribute('skinWeight', sw); for (const k of ['normal', 'uv']) if (G.attributes[k]) ng.setAttribute(k, G.attributes[k]);
         ng.setIndex(keep); mats.forEach((_, mi) => ng.addGroup(0, keep.length, mi));
-        const m = new THREE.SkinnedMesh(ng, mats.length > 1 ? mats : mats[0]); m.name = `outfit_${key}`; m.frustumCulled = false; m.castShadow = true; (this.outfitMesh[key] ||= []).push(m); if (key.startsWith('glove')) m.visible = false;
+        const m = new THREE.SkinnedMesh(ng, mats.length > 1 ? mats : mats[0]); m.name = `outfit_${key}`; m.frustumCulled = false; m.castShadow = true; (this.outfitMesh[key] ||= []).push(m); if (/^(glove|bib|jersey)/.test(key)) m.visible = false;
         m.bind(sm.skeleton, sm.bindMatrix); sm.parent.add(m);
       }
       // 깃(목 테두리) (2026-11-28): 목둘레 가장자리는 그물 세모가 커서 선이 물결치고 가운데가 패어 보였음 → 가장자리 점들을 목 둘레 각도 순으로 고르게 다듬어, 그 위에 도톰한 고리(라운드 티의 목 시보리)를 두름
@@ -140,7 +146,7 @@ export class Avatar {
         for (let i = 0; i <= M; i++) { const c = curve.getPointAt((i % M) / M); let best = pts[0], bd = Infinity; for (const q of pts) { const d = (q.p[0] - c.x) ** 2 + (q.p[1] - c.y) ** 2 + (q.p[2] - c.z) ** 2; if (d < bd) { bd = d; best = q; } }
           for (let j = 0; j <= RS; j++) { const v = i * (RS + 1) + j; for (let q = 0; q < 4; q++) { sI[v * 4 + q] = best.si[q]; sW[v * 4 + q] = best.sw[q]; } } }
         tg.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sI, 4)); tg.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sW, 4)); tg.clearGroups(); mats.forEach((_, mi) => tg.addGroup(0, tg.index.count, mi));
-        const sm = pts[0].sm, cm = new THREE.SkinnedMesh(tg, mats.length > 1 ? mats : mats[0]); cm.name = 'outfit_collar'; cm.frustumCulled = false; cm.castShadow = true; cm.bind(sm.skeleton, sm.bindMatrix); sm.parent.add(cm); }
+        const sm = pts[0].sm, cm = new THREE.SkinnedMesh(tg, mats.length > 1 ? mats : mats[0]); cm.name = 'outfit_collar'; (this.outfitMesh.shirt ||= []).push(cm); cm.frustumCulled = false; cm.castShadow = true; cm.bind(sm.skeleton, sm.bindMatrix); sm.parent.add(cm); }
       this.outfit[key] = mats;
     }
     for (const o of hide) o.visible = false;
@@ -276,6 +282,35 @@ export class Avatar {
       rgp.position.copy(g.position); rgp.quaternion.copy(q); rgp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); rgp.visible = false; head.add(rgp);
       this.helmets = { gourd: g, road: rgp, roadMat: rOut }; }
   }
+  /** 상의·하의 종류 바꾸기: tee|jersey, shorts|bib — 같은 색 자리, 껍데기만 바꿔 보임 */
+  setKinds(top, bottom) { const M = this.outfitMesh || {}, show = (k, v) => { for (const m of M[k] || []) m.visible = v; };
+    const j = top === 'jersey', b = bottom === 'bib'; show('shirt', !j); show('jersey', j); show('jerseyZip', j); show('shorts', !b); show('bib', b); }
+  /** 신발 (2026-12-08 아이템샵 3단계): 운동화 = 모델 신발 무늬 그대로 + 색을 반쯤 입힘 / 클릿 = 무늬 없는 매끈한 한 색 + 발등 벨크로 띠 3줄(흰색) + 앞꿈치 밑 클릿(검정)
+   *  띠 자리·크기는 신발 메시 겉면을 z 단면마다 재서 정함(PLAN 규칙: 뼈가 아니라 겉면). 발뼈에 붙어 페달 밟는 발과 같이 움직임 */
+  makeShoes() {
+    const meshes = []; this.vrm.scene.traverse((o) => { if (o.isSkinnedMesh && [].concat(o.material).some((m) => /Shoes/.test(m.name))) meshes.push(o); }); if (!meshes.length) return;
+    const orig = new Map(), cleat = new Map();
+    for (const o of meshes) { const ms = [].concat(o.material); orig.set(o, o.material); cleat.set(o, (() => { const c = ms.map((m) => { const k = m.clone(); if (!/Outline/.test(m.name)) { for (const t of ['map', 'shadeMultiplyTexture']) if (t in k) k[t] = null; } return k; }); return Array.isArray(o.material) ? c : c[0]; })()); }
+    const sk = meshes[0].skeleton, bp = (b) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[sk.bones.indexOf(b)]).invert());
+    const strapM = new THREE.MeshToonMaterial({ color: 0xf2f2f2 }), plateM = new THREE.MeshToonMaterial({ color: 0x1c1c1e }), deco = [];
+    for (const s of ['L', 'R']) { const foot = this.B[bn('Foot', s)], toe = this.B[bn('ToeBase', s)]; if (!foot || !toe || !sk.bones.includes(foot)) continue;
+      const fp = bp(foot), tp = bp(toe), F = Math.sign(tp.z - fp.z) || -1, pts = [];
+      for (const o of meshes) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); if (Math.abs(x - fp.x) < 0.08 && y < fp.y + 0.04 && Math.sign(x) === Math.sign(fp.x || 1)) pts.push([x, y, z]); } }
+      if (pts.length < 20) continue;
+      const ySole = Math.min(...pts.map((p) => p[1])), zs = pts.map((p) => F * p[2]), zMin = Math.min(...zs), zMax = Math.max(...zs), g = new THREE.Group();
+      for (const f of [0.55, 0.66, 0.77]) { /* 0.42 는 발목 구멍 옆 높은 테두리를 재서 띠가 발목까지 솟았음(2026-12-08) → 발등(앞쪽 절반)에만 */ const zt = F * (zMin + (zMax - zMin) * f), sl = pts.filter((p) => Math.abs(p[2] - zt) < 0.007); if (sl.length < 4) continue;
+        const x0 = Math.min(...sl.map((p) => p[0])), x1 = Math.max(...sl.map((p) => p[0])), yT = Math.max(...sl.map((p) => p[1])), cx = (x0 + x1) / 2, rx = (x1 - x0) / 2 + 0.003, yC = Math.max(...sl.filter((p) => Math.abs(p[0] - cx) < 0.012).map((p) => p[1]), ySole + 0.02), ry = yC - ySole - 0.012 + 0.0045, /* 높이는 가운데(발등) 겉면 기준 — 옆 테두리 최고점을 쓰면 띠가 솟거나 낮게 잡으면 신발 속에 묻힘 */ yb = ySole + 0.012;
+        const arc = []; for (let k = 0; k <= 12; k++) { const t = Math.PI * (k / 12); arc.push(new THREE.Vector3(cx - Math.cos(t) * rx, yb + Math.sin(t) * ry, zt)); }
+        g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 16, 0.0042, 5, false), strapM)); }
+      const zc = F * (zMin + (zMax - zMin) * 0.72), plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.04), plateM); plate.position.set(fp.x, ySole - 0.0025, zc); g.add(plate);
+      g.position.copy(fp).negate(); g.visible = false; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); foot.add(g); deco.push(g); }
+    this.shoes = { meshes, orig, cleat, deco, strapM };
+  }
+  setShoes(kind, color) { const S = this.shoes; if (!S) return; const cl = kind === 'cleat', c = new THREE.Color(color ?? 0xffffff);
+    for (const o of S.meshes) { o.material = cl ? S.cleat.get(o) : S.orig.get(o);
+      for (const m of [].concat(o.material)) { if (/Outline/.test(m.name)) continue; const t = cl ? c.clone() : new THREE.Color(0xffffff).lerp(c, color == null ? 0 : 0.55);
+        m.color?.copy(t); m.shadeColorFactor?.copy(t).multiplyScalar(cl ? 0.7 : 0.85); } }
+    for (const g of S.deco) g.visible = cl; S.strapM?.color.setHex(c.r * 0.3 + c.g * 0.55 + c.b * 0.15 > 0.3 ? 0x2a2c30 : 0xf2f2f2); /* 띠는 신발과 반대 밝기 */ }
   /** 고글·선글라스 (2026-12-08 아이템샵): 눈뼈(J_Adj_*_FaceEye) 앞에 코드로 만든 안경. 머리뼈에 붙어 고개와 같이 움직임
    *  sport = 한 장으로 휘어 감싸는 렌즈 + 위 테 + 귀까지 다리 / sun = 둥근 두 알 + 테 + 코다리 + 다리. 테 색 = 아이템 색, 렌즈는 어둡게 비침 */
   makeGoggles() {
@@ -456,7 +491,7 @@ export class Avatar {
     this.setFace(look.eyeM, look.mouthM); this.setNose(look.noseS ?? 1, look.noseH ?? 0);
     const want = !look.hairStyle || look.hairStyle === this.ownHair ? null : look.hairStyle;
     if (want !== (this.hairId || null)) { this.lookNow = look; this.setHair(look.hairStyle).then(() => { if (this.lookNow === look) this.applyLook(look); }).catch((e) => console.warn('[hair]', e)); } // 머리를 불러온 뒤 색을 다시 입힘
-    this.setColors({ shirt: look.shirt, shorts: look.shorts }); this.setHelmet(look.helmet, look.helmetColor); this.setGoggles(look.gogglesKind, look.gogglesColor); this.setGloves(look.gloveKind, look.gloveColor);
+    this.setColors({ shirt: look.shirt, shorts: look.shorts }); this.setHelmet(look.helmet, look.helmetColor); this.setGoggles(look.gogglesKind, look.gogglesColor); this.setGloves(look.gloveKind, look.gloveColor); this.setKinds(look.topKind, look.bottomKind); this.setShoes(look.shoeKind, look.shoeColor);
     const mats = (re) => { const out = new Set(); this.vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (re.test(m.name)) out.add(m); }); return [...out]; };
     if (look.skin !== undefined) for (const m of mats(/_SKIN/)) { m.color?.setHex(look.skin); m.shadeColorFactor?.setHex(look.skin).multiplyScalar(0.82); } // 피부: 원래 살색 그림에 곱함
     this.tintLight(mats(/HAIR|FaceBrow/), look.hair); // 머리·눈썹 (없으면 모델 원래 색으로 되돌림 — 미리 보기 뒤 「취소」해도 원래대로)
@@ -477,6 +512,7 @@ export class Avatar {
   }
   /** 옷 색 바꾸기 { shirt, shorts } (16진 색). 그늘색은 같은 색을 조금 어둡게 */
   setColors(c) {
+    c = { ...c }; if (c.shirt !== undefined) c.jersey = c.shirt; if (c.shorts !== undefined) c.bib = c.shorts; c.jerseyZip = 0xe9e9e9; /* 저지·빕숏은 티·반바지와 같은 색 자리를 씀 */
     const all = { ...(this.outfit || {}), ...(this.helmet ? { helmet: this.helmet.mats } : {}) };
     for (const [k, mats] of Object.entries(all)) { if (c[k] === undefined) continue;
       for (const m of mats) { if (m.color) m.color.setHex(c[k]); if (m.shadeColorFactor) m.shadeColorFactor.setHex(c[k]).multiplyScalar(0.72); if (m.outlineColorFactor) m.outlineColorFactor.setHex(c[k]).multiplyScalar(0.35); } }
