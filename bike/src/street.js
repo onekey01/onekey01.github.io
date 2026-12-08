@@ -247,8 +247,8 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
   }
   const wood = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.9, side: THREE.DoubleSide });
   mk(R1, ri, wood);
-  mk(W, wi, new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 1, side: THREE.DoubleSide }), wuv);
-  if (bank.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(W, 3)); g2.setIndex(bank); g2.computeVertexNormals(); const bm = new THREE.Mesh(g2, new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 1, side: THREE.DoubleSide })); bm.receiveShadow = true; group.add(bm); }
+  { const wm = mk(W, wi, new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 1, side: THREE.DoubleSide }), wuv); if (wm) wm.name = 'rwall'; } /* 이름: 떠 있음 점검이 옹벽(윗면이 높은 게 정상)을 이름으로 가려냄 */
+  if (bank.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(W, 3)); g2.setIndex(bank); g2.computeVertexNormals(); const bm = new THREE.Mesh(g2, new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 1, side: THREE.DoubleSide })); bm.name = 'rwallBank'; bm.receiveShadow = true; group.add(bm); }
   if (posts.length) {
     const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 2.75, 0.12).translate(0, -0.225, 0), wood, posts.length) /* 위 1.15 m + 땅속 1.6 m: 비탈 쪽에서 기둥 밑이 뜨지 않게 */, m = new THREE.Matrix4();
     posts.forEach(([i, sg, c], k) => { const [sx, sz] = side(i), st = mask[sg > 0 ? 'L' : 'R'][i]; m.makeTranslation(path.x[i] + sx * sg * c, path.y[i] + 0.12 + (st ? SC(st) : 0), path.z[i] + sz * sg * c); pm.setMatrixAt(k, m); });
