@@ -481,7 +481,7 @@ function renderMenu() {
   const lv = levelOf(prof.xp);
   $('mLevel').textContent = lv.level; $('mXpBar').style.width = (lv.into / lv.need) * 100 + '%';
   $('mXp').textContent = `${Math.floor(lv.into)} / ${lv.need} 경험치`;
-  $('mNext').textContent = `쓸 수 있는 경험치 ${walletOf(prof.xp, prof.items)}` + (giftOpen(prof.xp, prof.petGift) ? ' · 🎁 상점에 선물이 있어요' : ''); // 상점에서 쓰는 몫 (레벨은 번 경험치 합계라 사도 내려가지 않음)
+  $('mNext').textContent = `쓸 수 있는 경험치 ${walletOf(prof.xp, prof.items)}` + (giftOpen(prof.xp, prof.petGift) ? ' · 🎁 「펫」에 선물이 있어요' : ''); $('btnPets').classList.toggle('gift', giftOpen(prof.xp, prof.petGift)); // 상점에서 쓰는 몫 (레벨은 번 경험치 합계라 사도 내려가지 않음)
   const tabs = ['가상', ...REGIONS, '해외'].filter((t) => COURSES.some((c) => c.tab === t)); // 코스가 있는 탭만 보임(숨긴 해외·코스 없는 권역은 안 보임)
   if (!tabs.includes(cfg.tab)) cfg.tab = course.tab;
   $('tabs').innerHTML = tabs.map((t) => `<button class="${t === cfg.tab ? 'sel' : ''}" data-tab="${t}">${{ 가상: '🎮 가상 코스', 해외: '🌍 해외', 수도권: '🏙️ 수도권', 강원: '⛰️ 강원', 충청: '🌾 충청', 전라: '🍃 전라', 경상: '🏯 경상', 제주: '🍊 제주' }[t] || t}</button>`).join('');
@@ -754,32 +754,41 @@ function renderShop() {
   const list = shopList(), w = walletOf(prof.xp, prof.items), hex = (c) => '#' + c.toString(16).padStart(6, '0'), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift);
   $('shWallet').textContent = `쓸 수 있는 경험치 ${w}`;
   const sec = (title, kind, note = '', type) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid${kind === 'pet' ? ' pets' : ''}">` + list.filter((i) => i.kind === kind && (kind !== 'pet' || (type === 'mine' ? i.mine || !i.value : i.shopBuy && i.type === type))).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
-    const petLock = it.level && lv < it.level, have = it.shopBuy ? petsOwned(prof.items).filter((v) => petBase(v) === it.value).length : 0, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' ? (it.mine ? it.breed : '') : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>${have ? ` · ${have}마리` : ''}`;
+    const petLock = it.level && lv < it.level, have = it.shopBuy ? petsOwned(prof.items).filter((v) => petBase(v) === it.value).length : 0, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' ? (it.mine ? it.breed : '') : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift && shop.mode === 'pet' ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>${have ? ` · ${have}마리` : ''}`;
     return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === (it.key || it.id) ? ' try' : ''}" data-id="${it.key || it.id}">${it.thumb ? `<i class="th" style="background-image:url(${it.thumb})"></i>` : `<i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i>`}<span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
-  $('shBody').innerHTML = sec('🐾 내 동물', 'pet', ' 누르면 그 친구가 함께 달려요. 한 번에 한 마리', 'mine') + sec('🐱 고양이 데려오기', 'pet', lv < PET_LEVEL ? ` 레벨 ${PET_LEVEL}이 되면 고양이나 강아지 한 마리를 선물로 받아요` : gift ? ' 🎁 레벨 3 선물 — 고양이나 강아지 한 마리를 골라 받으세요' : ' 같은 품종도 여러 마리 데려올 수 있어요', 'cat') + sec('🐶 강아지 데려오기', 'pet', '', 'dog')
-    + sec('👕 티셔츠 색', 'shirt') + sec('🩳 반바지 색', 'shorts') + sec('🚲 자전거 색', 'bike') + sec('⛑️ 헬멧', 'helmet') + sec('🎨 자전거 헬멧 색', 'hcolor', ' 자전거 헬멧을 사면 고를 수 있어요');
-  const it = shop.pick && list.find((i) => (i.key || i.id) === shop.pick), asGift = it && it.kind === 'pet' && gift, r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
-  $('shInfo').innerHTML = !it ? '가진 것은 누르면 바로 입어요. 없는 것은 눌러서 입어 본 뒤 살 수 있어요.' : asGift ? `「${it.name}」을 ${see} — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 ${see} — <b>${it.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - it.price} 남음)` : `「${it.name}」을 ${see} — ${r.why}`;
+  const M = shop.mode, wear = ['shirt', 'shorts', 'bike', 'helmet', 'hcolor'], titles = { shirt: '👕 티셔츠 색', shorts: '🩳 반바지 색', bike: '🚲 자전거 색', helmet: '⛑️ 헬멧', hcolor: '🎨 자전거 헬멧 색' };
+  if (M === 'inv') list.splice(0, list.length, ...list.filter((i) => i.kind !== 'pet' && shopOwns(i))); /* 인벤토리: 가진 것만 */
+  else if (M === 'shop') list.splice(0, list.length, ...list.filter((i) => !(i.kind === 'pet' && !i.shopBuy) && !(i.own && i.price === 0 && !i.shopBuy && i.kind !== 'pet' && /:first$/.test(i.id)))); /* 상점: 파는 것만(처음 받은 색·내 동물 빼고) */
+  else list.splice(0, list.length, ...list.filter((i) => i.kind === 'pet' && (!i.shopBuy || gift))); /* 펫: 내 동물 + (선물을 받을 수 있으면) 품종 */
+  const empty = (k) => (list.some((i) => i.kind === k) ? '' : `<p class="lead" style="margin:2px 0 10px;font-size:13px">아직 없어요 — 상점에서 사 보세요</p>`);
+  $('shBody').innerHTML = M === 'inv' ? wear.map((k) => (list.some((i) => i.kind === k) ? sec(titles[k], k, k === 'hcolor' ? ' 자전거 헬멧을 쓸 때' : '') : `<h3>${titles[k]}</h3>` + empty(k))).join('')
+    : M === 'pet' ? sec('🐾 내 동물', 'pet', ' 누르면 그 친구가 함께 달려요. 한 번에 한 마리', 'mine') + (gift ? sec('🎁 첫 친구 — 고양이', 'pet', ' 레벨 3 선물: 고양이나 강아지 한 마리를 골라 받으세요', 'cat') + sec('🎁 첫 친구 — 강아지', 'pet', '', 'dog') : `<p class="lead" style="font-size:13px">${lv < PET_LEVEL ? `레벨 ${PET_LEVEL}이 되면 여기서 고양이나 강아지 한 마리를 선물로 받아요.` : '새 친구는 상점에서 데려올 수 있어요.'}</p>`)
+    : sec('🐱 고양이 데려오기', 'pet', gift ? ' 🎁 레벨 3 선물은 「펫」에서 받아요' : ' 같은 품종도 여러 마리 데려올 수 있어요', 'cat') + sec('🐶 강아지 데려오기', 'pet', '', 'dog') + wear.map((k) => sec(titles[k], k, k === 'hcolor' ? ' 자전거 헬멧을 사면 고를 수 있어요' : '')).join('');
+  const it = shop.pick && list.find((i) => (i.key || i.id) === shop.pick), asGift = it && it.kind === 'pet' && gift && shop.mode === 'pet', r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
+  $('shInfo').innerHTML = !it ? { shop: '눌러서 입어 보거나 만나 본 뒤 살 수 있어요. 산 것은 바로 입고, 나중에 「인벤토리」에서 갈아입어요.', inv: '누르면 바로 갈아입어요.', pet: '누르면 그 친구가 함께 달려요.' }[shop.mode] : asGift ? `「${it.name}」을 ${see} — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 ${see} — <b>${it.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - it.price} 남음)` : `「${it.name}」을 ${see} — ${r.why}`;
   $('shBuy').style.display = it ? '' : 'none'; $('shBuy').disabled = !(r && r.ok); $('shBuy').textContent = !it ? '사기' : asGift ? '🎁 선물로 받기' : `${it.price} 경험치로 사기`;
   // 이름 지어 주기: 함께하는 동물이 있을 때만 보임 (글자 칸은 다시 그리지 않음 — 다시 그리면 쓰던 글자가 끊김)
-  const pid = cfg.pet || ''; $('shNameRow').style.display = pid && !shop.pick ? '' : 'none';
+  const pid = cfg.pet || ''; $('shNameRow').style.display = pid && !shop.pick && shop.mode === 'pet' ? '' : 'none';
   if (pid && $('shPetName').dataset.pet !== pid) { $('shPetName').dataset.pet = pid; $('shPetName').value = (cfg.petNames || {})[pid] || ''; }
 }
-function openShop() {
+/* 2026-12-08 무무 님 「인벤토리, 상점, 펫관리는 분리되어야 해」 — 같은 창을 세 가지로 씀: shop(사기만) · inv(가진 옷·자전거·헬멧을 입기) · pet(내 동물 고르기·이름·Lv3 선물 받기) */
+const SHOP_TITLE = { shop: '🛒 상점', inv: '🎒 인벤토리', pet: '🐾 펫' };
+function openShop(mode = 'shop') {
+  if (typeof mode !== 'string') mode = 'shop';
   const L = lookOf(); if (L.shirt0 === undefined) { cfg.look = { ...L, shirt0: L.shirt, shorts0: L.shorts }; saveCfg(); } // 처음 받은 옷 색을 적어 둠
-  shop = { look: {}, bike: cfg.bike, pet: cfg.pet || '', pick: null }; $('shPetName').dataset.pet = ''; avZoom = false; avYaw = 0; avCam = true; document.body.classList.add('av'); $('mShop').classList.add('show'); renderShop();
+  shop = { mode, look: {}, bike: cfg.bike, pet: cfg.pet || '', pick: null }; $('shTitle').textContent = SHOP_TITLE[mode]; $('mShop').dataset.mode = mode; $('shPetName').dataset.pet = ''; avZoom = false; avYaw = 0; avCam = true; document.body.classList.add('av'); $('mShop').classList.add('show'); renderShop();
 }
 function closeShop() { shop = null; avCam = false; avZoom = false; document.body.classList.remove('av'); $('mShop').classList.remove('show'); applyAvatar(); applyLook(); applyPet(); renderMenu(); }
 $('shBody').addEventListener('click', (e) => {
   const b = e.target.closest('.sitem'); if (!b || !shop) return; const it = shopList().find((i) => (i.key || i.id) === b.dataset.id); if (!it) return;
   shop.look = {}; shop.bike = cfg.bike; shop.pet = cfg.pet || ''; applyPet(); shopTry(it); // 입어 보기는 한 번에 한 가지 (앞서 입어 보던 것은 원래대로)
-  if (shopOwns(it)) { shop.pick = null; shopWear(); } else shop.pick = it.key || it.id;
+  if (shopOwns(it)) { shop.pick = null; if (shop.mode === 'shop') { toast('이미 가진 거예요. 「인벤토리」에서 갈아입을 수 있어요', 2500); shop.look = {}; shop.bike = cfg.bike; applyAvatar(); applyLook(); } else shopWear(); } else shop.pick = it.key || it.id; /* 상점은 사기만 — 가진 것은 입히지 않음 */
   renderShop();
 });
 $('shBuy').onclick = () => { const it = shop && shopList().find((i) => (i.key || i.id) === shop.pick); if (!it) return;
-  const asGift = it.kind === 'pet' && giftOpen(prof.xp, prof.petGift), r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); if (!r.ok) { toast(r.why, 3000); return; }
+  const asGift = it.kind === 'pet' && giftOpen(prof.xp, prof.petGift) && shop.mode === 'pet', r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); if (!r.ok) { toast(r.why, 3000); return; }
   prof.items = r.items; if (asGift) prof.petGift = r.petGift; saveProf(); if (it.kind === 'pet') shop.pet = r.id.slice(4); /* 새로 온 그 마리와 함께 */ shopWear(); applyPet(); shop.pick = null; renderShop();
-  toast(it.kind === 'pet' ? `「${it.name}」와 함께하게 됐어요! 아래에서 이름을 지어 주세요` : `「${it.name}」을 샀어요! 바로 입었어요`, 3500); };
+  toast(it.kind === 'pet' ? `「${it.name}」와 함께하게 됐어요! 「펫」에서 이름을 지어 주세요` : `「${it.name}」을 샀어요! 바로 입었어요`, 3500); };
 $('shPetName').addEventListener('input', (e) => { const id = cfg.pet; if (!id) return; cfg.petNames = { ...(cfg.petNames || {}), [id]: e.target.value.trim().slice(0, 8) }; saveCfg(); applyPet();  renderShop(); }); /* 내 동물 칸의 이름도 바로 바뀜(글자 칸은 다시 그리지 않음) */
 $('shClose').onclick = closeShop;
 
@@ -1022,7 +1031,7 @@ addEventListener('keydown', (e) => { // PC 키보드: Esc·스페이스 = 일시
   if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); pause(!ride.paused); }
   if ((e.key === 'v' || e.key === 'V') && mode === 'ride') toggleView();
 });
-$('btnLocker').onclick = openShop;
+$('btnLocker').onclick = () => openShop('shop'); $('btnInv').onclick = () => openShop('inv'); $('btnPets').onclick = () => openShop('pet');
 $('btnHistory').onclick = showHistory;
 $('btnSettings').onclick = openSettings;
 $('btnSet2').onclick = openSettings;

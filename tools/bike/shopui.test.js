@@ -1,0 +1,61 @@
+// 상점 화면 점검 (2026-11-28; 2026-12-08 상점·인벤토리·펫 분리 — 무무 님 「인벤토리, 상점, 펫관리는 분리되어야 해」): 입어 보기 → 사기 → 입기, 경험치 차감, 레벨 유지, 닫으면 사지 않은 것은 원래대로, 다시 켜도 그대로
+// 사용: node tools/bike/shopui.test.js   (사진: /home/claude/t/shop_*.png)
+const p=require('/home/claude/t/node_modules/puppeteer-core');const http=require('http');const fs=require('fs');const path=require('path');
+const root=path.resolve(__dirname,'../..');const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.glb':'model/gltf-binary','.json':'application/json'};
+const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';
+ fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':types[path.extname(f)]||'application/octet-stream'});r.end(d);});}).listen(8785);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m)=>{console.log(c?'맞음':'틀림!',m);if(!c)bad++;};
+(async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+await pg.evaluateOnNewDocument(()=>{window.__recTest=true;if(!localStorage.getItem('bike2.cfg')){localStorage.setItem('bike2.cfg',JSON.stringify({quality:'high',courseId:'coast',avatarDone:true,bodyAsked:true,look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true}}));localStorage.setItem('bike2.profile',JSON.stringify({xp:300,best:{},done:{}}));}});
+const load=async()=>{await pg.goto('http://localhost:8785/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});await sleep(1500);};
+await load();
+const st=()=>pg.evaluate(()=>({wallet:document.getElementById('shWallet').textContent,look:__bike.cfg.look,bike:__bike.cfg.bike,items:__bike.prof.items,buyShown:document.getElementById('shBuy').style.display!=='none',buyOff:document.getElementById('shBuy').disabled,info:document.getElementById('shInfo').textContent,lv:document.getElementById('mLevel').textContent,
+ road:__bike.rider.avatar.helmets.road.visible,shirtNow:__bike.rider.avatar.outfit.shirt[0].color.getHex()}));
+const tap=async(id)=>{await pg.click(`.sitem[data-id="${id}"]`);await sleep(700);};
+ok(await pg.evaluate(()=>document.getElementById('mNext').textContent)==='쓸 수 있는 경험치 300 · 🎁 「펫」에 선물이 있어요'&&await pg.evaluate(()=>document.getElementById('btnPets').classList.contains('gift')),'홈 프로필에 「쓸 수 있는 경험치 300」과 레벨 3 선물 알림(펫 단추에 🎁)');
+await pg.click('#btnPets');await sleep(1200);let s=await st();await pg.screenshot({path:'/home/claude/t/shop_1open.png'});
+ok(/300/.test(s.wallet)&&!s.buyShown,'펫을 열면 쓸 수 있는 경험치 300, 사기 단추는 숨김');
+// 애완동물: 레벨 5(경험치 300)라 레벨 3 선물을 「펫」에서 받을 수 있음 → 값 없이 받고 이름을 지어 줌
+await tap('buy:cat-Simple');let pt=await pg.evaluate(()=>({btn:document.getElementById('shBuy').textContent,pet:__bike.pet?.id,saved:__bike.cfg.pet||''}));
+ok(/선물로 받기/.test(pt.btn)&&pt.pet==='cat-Simple#new'&&pt.saved==='','동물을 누르면 곁에 나타나 만나 봄(아직 내 것은 아님), 단추는 「선물로 받기」');
+await pg.click('#shBuy');await sleep(700);await pg.type('#shPetName','무무');await sleep(500);
+pt=await pg.evaluate(()=>({wallet:document.getElementById('shWallet').textContent,pet:__bike.cfg.pet,gift:__bike.prof.petGift,paid:__bike.prof.items['pet:cat-Simple'],name:(__bike.cfg.petNames||{})['cat-Simple'],row:document.getElementById('shNameRow').style.display!=='none'}));
+ok(/300/.test(pt.wallet)&&pt.pet==='cat-Simple'&&pt.gift==='pet:cat-Simple'&&pt.paid===0&&pt.name==='무무'&&pt.row,'선물로 받으면 경험치는 그대로 300, 이름 「무무」를 지어 줌');
+await pg.screenshot({path:'/home/claude/t/shop_5pet.png'});
+await pg.click('#shClose');await sleep(700);await pg.click('#btnLocker');await sleep(1200);
+ok(await pg.evaluate(()=>!document.querySelector('.sitem[data-id="shirt:first"]')&&!document.querySelector('.sitem[data-id="pet:cat-Simple"]')),'상점에는 파는 것만(처음 받은 색·내 동물은 없음)');
+await tap('buy:dog-Corgi');pt=await pg.evaluate(()=>({btn:document.getElementById('shBuy').textContent,off:document.getElementById('shBuy').disabled,pet:__bike.pet?.id}));
+ok(/300 경험치로 사기/.test(pt.btn)&&!pt.off&&pt.pet==='dog-Corgi#new','두 번째 동물은 300 경험치로 사야 함');
+await tap('shirt:d64545');s=await st();
+ok(s.buyShown&&!s.buyOff&&s.look.shirt===0x7a9c55&&s.shirtNow===0xd64545,'없는 색을 누르면 캐릭터에만 입혀 봄(저장은 안 됨), 사기 단추가 나옴');
+await pg.screenshot({path:'/home/claude/t/shop_2try.png'});
+await pg.click('#shBuy');await sleep(700);s=await st();
+ok(/250/.test(s.wallet)&&s.look.shirt===0xd64545&&s.items['shirt:d64545']===50,'사면 250 남고 바로 입음');
+await tap('shirt:d64545');s=await st();ok(s.look.shirt===0xd64545&&!s.buyShown,'상점에서 가진 색을 누르면 입히지 않고 인벤토리 안내만');
+await pg.click('#shClose');await sleep(700);await pg.click('#btnInv');await sleep(1200);
+ok(await pg.evaluate(()=>!document.querySelector('.sitem[data-id^="buy:"]')&&!!document.querySelector('.sitem[data-id="shirt:d64545"]')),'인벤토리에는 가진 것만(산 빨간 티셔츠는 있음, 파는 동물은 없음)');
+await tap('shirt:first');s=await st();ok(s.look.shirt===0x7a9c55&&/250/.test(s.wallet),'인벤토리에서 「처음 받은 색」을 누르면 바로 다시 입음');
+await pg.click('#shClose');await sleep(700);await pg.click('#btnLocker');await sleep(1200);
+await tap('hcolor:d8343a');s=await st();ok(s.buyShown&&s.buyOff&&/먼저/.test(s.info),'헬멧 색은 헬멧을 먼저 사야 함: '+s.info);
+await tap('helmet:road');await pg.click('#shBuy');await sleep(700);s=await st();await pg.screenshot({path:'/home/claude/t/shop_3helmet.png'});
+ok(/50$/.test(s.wallet.trim())&&s.look.helmet==='road'&&s.road,'자전거 헬멧을 사면 50 남고 바로 씀');
+await tap('hcolor:d8343a');await pg.click('#shBuy');await sleep(700);s=await st();ok(/ 0$/.test(s.wallet)&&s.look.helmetColor===0xd8343a,'헬멧 색(빨강) 50 → 0 남음');
+ok(s.items['bike:red']===0,'예전 레벨 보상으로 이미 풀려 있던 자전거 색(빨강, 옛 Lv 3)은 가진 것으로 옮겨짐');
+await tap('bike:yellow');s=await st();ok(s.buyShown&&s.buyOff&&/50 모자라/.test(s.info)&&s.bike!=='yellow','경험치가 모자라면 사기 단추가 꺼지고 얼마 모자란지 알려 줌: '+s.info);
+await pg.click('#shClose');await sleep(900);
+const after=await pg.evaluate(()=>({bike:__bike.cfg.bike,lv:document.getElementById('mLevel').textContent,next:document.getElementById('mNext').textContent,page:document.body.classList.contains('av')}));
+ok(after.bike!=='yellow'&&after.lv==='5'&&after.next==='쓸 수 있는 경험치 0'&&!after.page,'닫으면 입어 보던 것은 원래대로, 레벨은 그대로(번 경험치 300 = Lv 5), 쓸 수 있는 경험치 0');
+await load();const re=await pg.evaluate(()=>({look:__bike.cfg.look,items:Object.keys(__bike.prof.items).length,next:document.getElementById('mNext').textContent,road:__bike.rider.avatar.helmets.road.visible}));
+ok(re.look.helmet==='road'&&re.items===5&&re.next==='쓸 수 있는 경험치 0'&&re.road,'앱을 다시 켜도 산 물건·입은 것·남은 경험치가 그대로');
+const rp=await pg.evaluate(()=>({pet:__bike.pet?.id,cfg:__bike.cfg.pet,name:__bike.cfg.petNames['cat-Simple']}));ok(rp.pet==='cat-Simple'&&rp.cfg==='cat-Simple'&&rp.name==='무무','다시 켜도 고양이 「무무」가 함께 있음(사지 않은 강아지는 아님)');
+await pg.evaluate(()=>{__bike.prof.xp+=300;localStorage.setItem('bike2.profile',JSON.stringify(__bike.prof));__bike.openShop('shop');});await sleep(1200);
+// 같은 품종을 한 마리 더 (2026-12-07 무무 님: 「같은 품종 여러마리 가질 수도 있어야 해」): 300 을 내고 둘째 고등어를 데려와 이름을 따로 지음 → 내 동물 칸에 두 마리, 첫째를 누르면 다시 첫째와 함께
+await tap('buy:cat-Simple');await pg.click('#shBuy');await sleep(700);await pg.click('#shClose');await sleep(700);await pg.click('#btnPets');await sleep(1200);await pg.type('#shPetName','나비');await sleep(500);
+pt=await pg.evaluate(()=>({wallet:document.getElementById('shWallet').textContent,pet:__bike.cfg.pet,live:__bike.pet?.id,paid:__bike.prof.items['pet:cat-Simple#2'],names:__bike.cfg.petNames,mine:[...document.querySelectorAll('#shBody .sgrid')][0].querySelectorAll('.sitem').length,label:[...document.querySelectorAll('[data-id="pet:cat-Simple#2"] span')].map(e=>e.textContent)[0]}));
+ok(/ 0$/.test(pt.wallet.trim())&&pt.pet==='cat-Simple#2'&&pt.live==='cat-Simple#2'&&pt.paid===300&&pt.names['cat-Simple']==='무무'&&pt.names['cat-Simple#2']==='나비'&&pt.mine===3&&pt.label==='나비','같은 품종 둘째를 300 에 데려와 이름 「나비」: 내 동물 칸에 혼자 다니기 + 두 마리 '+JSON.stringify(pt));
+await tap('pet:cat-Simple');pt=await pg.evaluate(()=>({pet:__bike.cfg.pet,live:__bike.pet?.id,nm:document.getElementById('shPetName').value}));
+ok(pt.pet==='cat-Simple'&&pt.live==='cat-Simple'&&pt.nm==='무무','내 동물 칸에서 첫째를 누르면 「무무」와 함께');
+await pg.screenshot({path:'/home/claude/t/shop_6two.png'});
+await pg.screenshot({path:'/home/claude/t/shop_4home.png'});
+console.log(bad?'실패 '+bad:'모두 맞음','errors',errs);await b.close();srv.close();process.exit(bad?1:0);})();

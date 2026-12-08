@@ -61,7 +61,7 @@ button.on{background:var(--accent);color:#1b1300;border-color:transparent;font-w
 [data-page=home] #cinfo,[data-page=home] #courseArea,[data-page=home] #rideCol,[data-page=course] #me,[data-page=course] #homeBar,[data-page=course] #btnGo{display:none}
 [data-page=home][data-screen=menu] #credit{display:none}
 #homeBar{grid-column:1/3;grid-row:3;justify-self:start;display:flex;gap:10px;align-items:stretch}
-#homeBar button{text-align:left;padding:12px 20px;min-width:176px;border-radius:16px;background:var(--panel);backdrop-filter:blur(8px)}
+#homeBar button{text-align:left;padding:12px 16px;min-width:0;border-radius:16px;background:var(--panel);backdrop-filter:blur(8px);position:relative}#homeBar button.gift::after{content:'🎁';position:absolute;right:-6px;top:-8px;font-size:20px}
 #homeBar button b{display:block;font-size:20px}#homeBar button small{display:block;color:var(--sub);font-size:12.5px;font-weight:400;margin-top:3px;white-space:nowrap}
 #go{grid-row:3;align-items:flex-end}
 #cinfo{padding:14px;align-self:start;max-height:100%;overflow:auto;min-height:0}
@@ -203,8 +203,10 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   <div id="courseArea"><div id="tabs"></div><div id="courses"></div></div>
   <!-- 홈 화면 아래 줄: 캐릭터 설정·꾸미기 등이 주인공, 오른쪽 아래에 라이딩 가기 (2026-11-28 무무 님 결정) -->
   <div id="homeBar">
-    <button id="btnAvatarHome"><b>🧑 캐릭터 설정</b><small>얼굴·머리 모양·체형</small></button>
-    <button id="btnLocker"><b>🛒 상점</b><small>경험치로 옷 색·자전거 색·헬멧</small></button>
+    <button id="btnAvatarHome"><b>🧑 캐릭터</b><small>탈 캐릭터 고르기</small></button>
+    <button id="btnInv"><b>🎒 인벤토리</b><small>가진 옷·자전거·헬멧</small></button>
+    <button id="btnPets"><b>🐾 펫</b><small>함께 달릴 친구</small></button>
+    <button id="btnLocker"><b>🛒 상점</b><small>경험치로 사기</small></button>
     <button id="btnHistory"><b>📋 운동 기록</b><small>달린 날·거리·시간</small></button>
     <button id="btnSettings"><b>⚙️ 설정</b><small>신체정보·화질·날씨</small></button>
   </div>
@@ -251,7 +253,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div><div id="avHint">캐릭터를 끌어서 돌려 볼 수 있어요</div></div>
 
 <div class="modal fit side" id="mShop"><div class="sheet mab shop">
-  <h2 style="display:flex;justify-content:space-between;align-items:center;gap:10px">🛒 상점 <span id="shWallet"></span></h2>
+  <h2 style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span id="shTitle">🛒 상점</span> <span id="shWallet"></span></h2>
   <div id="shBody"></div>
   <div class="mrow" id="shNameRow" style="display:none"><b>동물 이름</b><input id="shPetName" maxlength="8" placeholder="이름을 지어 주세요 (8자까지)"></div>
   <p class="lead" id="shInfo" style="margin:8px 0 0;font-size:13px;min-height:38px"></p>
@@ -269,7 +271,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 13:24</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 13:27</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">코스 소개 보기<small>코스를 고를 때 위성사진 위로 코스 선이 깔렸다가 도화선처럼 타들어가며 출발점으로 다가가는 소개를 보여 줍니다. 화면을 누르면 건너뛰어요.</small></div><input type="checkbox" id="sIntro"></div>
   <div class="row"><div class="d">소리 크기<small>빗소리·바람·타이어·따르륵 소리와 동물 울음소리의 크기. 맨 왼쪽은 소리 없음.</small></div><input type="range" id="sVol" min="0" max="100" step="5" style="width:180px"></div>
@@ -369,6 +371,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=e2543c31"></script>
+<script src="app.js?b=e79fd5c3"></script>
 </body>
 </html>
