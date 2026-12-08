@@ -662,8 +662,8 @@ $('avRows').addEventListener('click', (e) => {
 $('avRows').addEventListener('input', (e) => { const k = e.target.dataset.s; if (!k || !avDraft) return; avZoom = false; avDraft.shape = { ...avDraft.shape, [k]: +e.target.value }; applyAvatar(avDraft); }); // 막대: 그리기만 다시 함(목록은 그대로)
 // 캐릭터 돌려 보기: 창 바깥(캐릭터 쪽)을 끌면 돎
 for (const el of [$('mAvatar'), $('mShop')]) { let drag = null; // 상점에서도 같은 방법으로 돌려 봄
-  el.addEventListener('pointerdown', (e) => { if (e.target.closest('.sheet')) return; drag = e.clientX; el.setPointerCapture(e.pointerId); $('avHint').style.display = 'none'; });
-  el.addEventListener('pointermove', (e) => { if (drag === null) return; avYaw -= (e.clientX - drag) * 0.008; drag = e.clientX; });
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('.sheet')) return; el.__dragged = false; drag = e.clientX; el.setPointerCapture(e.pointerId); $('avHint').style.display = 'none'; });
+  el.addEventListener('pointermove', (e) => { if (drag === null) return; if (Math.abs(e.clientX - drag) > 2) el.__dragged = true; avYaw -= (e.clientX - drag) * 0.008; drag = e.clientX; });
   const end = () => { drag = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); }
 $('avSave').onclick = () => closeAvatar(true); $('avCancel').onclick = () => closeAvatar(false);
 function showName() { const u = cloud?.user; $('acctName').textContent = u ? (cfg.nick || u.displayName || u.email || '로그인됨') + ' 님' : '로그인 안 됨'; }
@@ -1030,7 +1030,11 @@ $('btnSet2').onclick = openSettings;
 let volWas = null; $('sVol').oninput = () => { cfg.vol = (+$('sVol').value || 0) / 100; }; $('sVol').onchange = () => sfxBlip(cfg.vol);
 $('btnFull').onclick = goLandscape;
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => { b.closest('.modal').classList.remove('show'); if (b.closest('#mSettings')) { cfg.vol = volWas ?? cfg.vol; settingsClosed(); } maybeOnboard(); })); // 달린 뒤 결과 창을 닫으면 미뤄 둔 첫 로그인 질문을 이어서
-document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target !== m) return; if (m.id === 'mPause') pause(false); else { m.classList.remove('show'); if (m.id === 'mSettings') { cfg.vol = volWas ?? cfg.vol; settingsClosed(); } } })); /* 설정 창 바깥을 눌러 닫으면 「닫기」와 같음(저장 안 한 소리 크기는 원래대로) — 2026-12-07 무무 님: 「저장을 누르지 않고 바깥화면을 눌러 나가면 멈추는 증상」(그때 판은 설정을 열면 주행을 멈추고 저장·닫기에서만 다시 움직였음) */ // 일시정지 창 바깥을 누르면 이어 타기
+document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target !== m) return;
+  /* 상점·캐릭터 창: 바깥을 끌면 캐릭터를 돌림 — 끌기 끝의 「클릭」으로 창이 닫히면서 캐릭터 시점(body.av)이 남아 화면이 멈춘 듯 보였음
+     (2026-12-08 무무 님 「상점 이용 중 케릭터를 돌려보면 그대로 멈춰서 조작이 되지 않는 문제」). 끌었으면 무시, 그냥 누르면 상점은 제대로 닫기, 캐릭터 만들기는 단추로만 */
+  if (m.id === 'mShop' || m.id === 'mAvatar') { const dragged = m.__dragged; m.__dragged = false; if (dragged || m.id === 'mAvatar') return; closeShop(); return; }
+  if (m.id === 'mPause') pause(false); else { m.classList.remove('show'); if (m.id === 'mSettings') { cfg.vol = volWas ?? cfg.vol; settingsClosed(); } } })); /* 설정 창 바깥을 눌러 닫으면 「닫기」와 같음(저장 안 한 소리 크기는 원래대로) — 2026-12-07 무무 님: 「저장을 누르지 않고 바깥화면을 눌러 나가면 멈추는 증상」(그때 판은 설정을 열면 주행을 멈추고 저장·닫기에서만 다시 움직였음) */ // 일시정지 창 바깥을 누르면 이어 타기
 addEventListener('beforeunload', (e) => { if (mode === 'ride' && ride.moving > 10) { e.preventDefault(); e.returnValue = ''; } });
 // 처음 화면을 누르면 가로·전체화면 시도 (안드로이드 크롬)
 document.addEventListener('pointerdown', function first() { goLandscape(); document.removeEventListener('pointerdown', first); }, { once: true });
