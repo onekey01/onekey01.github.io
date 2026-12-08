@@ -14,14 +14,18 @@ const check=(sel,groups)=>{const out=[];const W=innerWidth,H=innerHeight;
   if(a.left<c.right-2&&c.left<a.right-2&&a.top<c.bottom-2&&c.top<a.bottom-2)out.push('겹침: '+rs[i][0]+'↔'+rs[j][0]);}
  return out;};
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const pg=await b.newPage();await pg.setViewport({width:1280,height:800});pg.on('dialog',d=>d.accept());const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});pg.on('dialog',d=>d.accept());const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.goto('http://localhost:8769/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'));
 await pg.evaluate(()=>{__bike.cfg.test=true;document.body.classList.add('testing')});
 let bad=0;
 for(const [w,h] of sizes){await pg.setViewport({width:w,height:h});await sleep(400);
- const m=await pg.evaluate(check,'#menu button, .course',['brand','me','courses','go','status']);
+ await pg.evaluate(()=>__bike.setPage('home'));await sleep(200);
+ const m=(await pg.evaluate(check,'#menu button',['brand','me','homeBar','btnGo','status'])).map(x=>'홈 '+x); // 홈: 프로필·아래 단추 줄·라이딩 가기 (2026-11-28 로비형으로 바꿈)
+ await pg.evaluate(()=>__bike.setPage('course'));await sleep(200);
+ m.push(...(await pg.evaluate(check,'#menu button, .course',['brand','cinfo','courses','go','status'])).map(x=>'코스 '+x)); // 코스 고르기: 설명 창·코스 카드·달리기
  await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(600);
- const r=await pg.evaluate(check,'#hud button, .tile',['topL','topC','topR','knob','bottom','status','navR']);
+ // 주행 위쪽: 왼쪽 거리 칸 · 가운데 경험치 칸(lvBox) · 오른쪽 고도·진행도 칸+단추(topR) — 2026-11-29 가운데와 오른쪽을 맞바꿈
+ const r=await pg.evaluate(check,'#hud button, .tile',['topL','lvBox','topR','bottom','status','navR','credit']);
  await pg.screenshot({path:`fit_${w}x${h}.png`});
  await pg.evaluate(()=>{document.getElementById('btnEnd').click();document.getElementById('pSave').click()});await sleep(300);
  await pg.evaluate(()=>document.getElementById('mSummary').classList.remove('show'));

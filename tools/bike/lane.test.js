@@ -6,7 +6,7 @@ const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.ur
  fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':types[path.extname(f)]||'application/octet-stream'});r.end(d);});}).listen(8774);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const id=process.argv[2]||'bunwon';const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const pg=await b.newPage();await pg.setViewport({width:640,height:400});
+const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});
 await pg.evaluateOnNewDocument((id,cc)=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:id}));if(cc)window.__countryOverride=cc;},id,process.argv[3]||'');
 await pg.goto('http://localhost:8774/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:180000});
 await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500); /* 2026-11-28: 메뉴에서는 쉼터 광장에 서 있으므로 달리기를 누른 뒤 차선을 잼 */

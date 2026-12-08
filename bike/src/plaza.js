@@ -54,7 +54,7 @@ export function buildPlaza(scene) {
     for (let i = 0; i < 2; i++) add(new THREE.BoxGeometry(1.7, 0.13, 0.04), wood, 0, 0.68 + i * 0.17, -0.27 - i * 0.03, { to: b });
     for (const sx of [-0.72, 0.72]) { add(new THREE.BoxGeometry(0.05, 0.46, 0.42), metal, sx, 0.23, 0, { to: b }); add(new THREE.BoxGeometry(0.05, 0.5, 0.05), metal, sx, 0.68, -0.27, { to: b }); }
     g.add(b); };
-  bench(-4.6, -5.4, 0.5); bench(4.9, -5.2, -0.55);
+  bench(-4.6, -5.4, 0.5); bench(6.6, -1.6, -1.15); // 오른쪽 벤치는 안내판 뒤에 가리지 않게 옆으로
 
   // 자전거 거치대 (∩ 모양 쇠 대롱 4개)
   { const rack = new THREE.Group(); rack.position.set(5.9, 0, 1.2); rack.rotation.y = -1.0;
@@ -63,14 +63,14 @@ export function buildPlaza(scene) {
     g.add(rack); }
 
   // 안내판 (기둥 둘 + 판 + 작은 지붕)
-  { const sign = new THREE.Group(); sign.position.set(-5.6, 0, 0.6); sign.rotation.y = 0.75;
+  { const sign = new THREE.Group(); sign.position.set(3.4, 0, -2.6); sign.rotation.y = -0.45; /* 캐릭터 오른쪽 뒤 — 처음엔 왼쪽 앞(-5.6, 0.6)에 뒀더니 첫 화면에서 앱 제목 바로 뒤에 겹쳐 글자가 뒤섞였음(2026-11-28) */
     const tex = canvasTex(512, 320, (x) => { x.fillStyle = '#f6f1e3'; x.fillRect(0, 0, 512, 320); x.fillStyle = '#2f6b4f'; x.fillRect(0, 0, 512, 74); x.fillStyle = '#fff'; x.font = 'bold 44px sans-serif'; x.textAlign = 'center'; x.fillText('무무 라이딩 쉼터', 256, 52);
       x.strokeStyle = '#d98a3a'; x.lineWidth = 8; x.lineCap = 'round'; x.beginPath(); x.moveTo(50, 250); x.bezierCurveTo(140, 120, 230, 300, 320, 170); x.bezierCurveTo(370, 110, 430, 190, 465, 130); x.stroke(); // 길 그림
       x.fillStyle = '#d94f4f'; x.beginPath(); x.arc(50, 250, 11, 0, 7); x.fill(); x.fillStyle = '#2f6b4f'; x.beginPath(); x.arc(465, 130, 11, 0, 7); x.fill();
       x.fillStyle = '#5b6470'; x.font = '24px sans-serif'; x.textAlign = 'left'; x.fillText('오늘도 안전하게, 바가지는 꼭!', 150, 296); });
-    add(new THREE.BoxGeometry(1.9, 1.2, 0.06), mat(0xffffff, { map: tex }), 0, 1.55, 0, { to: sign });
-    for (const sx of [-0.88, 0.88]) add(new THREE.BoxGeometry(0.09, 2.3, 0.09), wood, sx, 1.15, -0.02, { to: sign });
-    add(new THREE.BoxGeometry(2.2, 0.07, 0.5), mat(0x7a4f2c), 0, 2.32, 0, { to: sign });
+    add(new THREE.BoxGeometry(1.9, 1.2, 0.06), mat(0xffffff, { map: tex }), 0, 1.35, 0, { to: sign });
+    for (const sx of [-0.88, 0.88]) add(new THREE.BoxGeometry(0.09, 2.05, 0.09), wood, sx, 1.025, -0.02, { to: sign });
+    add(new THREE.BoxGeometry(2.2, 0.07, 0.5), mat(0x7a4f2c), 0, 2.07, 0, { to: sign });
     g.add(sign); }
 
   // 가로등 둘, 꽃밭 둘, 공기 펌프

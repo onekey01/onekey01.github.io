@@ -68,20 +68,26 @@ export function makePrecip(kind, amount) {
   }
   obj.frustumCulled = false;
   const fall = kind === 'snow' ? 1.2 : 9.5;
+  const last = new THREE.Vector3(); let seen = false;
   return {
     obj,
-    update(cam, dt, wind) {
+    /* 빗방울·눈송이는 「땅에 대해」 떨어짐 — 카메라가 움직인 만큼 상자 안에서 거꾸로 밀어 줌.
+       (2026-12-07 무무 님: 「비가 내리는 모습이 바이크의 속도가 빠르든, 느리든 보이는 모습이 똑같이 연출」 — 전에는 상자가 카메라에 붙어 다녀 달려도 비가 제자리에서 수직으로만 떨어졌음)
+       빗줄기 모양도 보는 사람 기준의 움직임(떨어짐 + 바람 − 내 속도)을 0.05초 늘인 것 → 빨리 달릴수록 앞에서 비스듬히 달려들고 줄기가 길어짐 */
+    update(cam, dt, wind, speed = 0) {
+      let mx = cam.x - last.x, my = cam.y - last.y, mz = cam.z - last.z; last.copy(cam); if (!seen || mx * mx + mz * mz > 25 || !dt) { mx = my = mz = 0; seen = true; } // 처음·순간 이동(시선 바꿈, 코스 바꿈)은 밀지 않음
       obj.position.set(cam.x, cam.y - H * 0.5, cam.z);
       const wx = wind.x * (kind === 'snow' ? 0.5 : 0.25), wz = wind.y * (kind === 'snow' ? 0.5 : 0.25);
       for (let i = 0; i < N; i++) {
-        let x = pos[i * 3] + wx * dt, y = pos[i * 3 + 1] - fall * dt, z = pos[i * 3 + 2] + wz * dt;
+        let x = pos[i * 3] + wx * dt - mx, y = pos[i * 3 + 1] - fall * dt - my, z = pos[i * 3 + 2] + wz * dt - mz;
         if (kind === 'snow') { x += Math.sin(y * 1.7 + i) * 0.3 * dt; }
-        if (y < 0) { y += H; x = (Math.random() - 0.5) * BOX * 2; z = (Math.random() - 0.5) * BOX * 2; }
+        if (y < 0) { y += H; x = (Math.random() - 0.5) * BOX * 2; z = (Math.random() - 0.5) * BOX * 2; } else if (y > H) y -= H;
         if (x > BOX) x -= BOX * 2; else if (x < -BOX) x += BOX * 2; if (z > BOX) z -= BOX * 2; else if (z < -BOX) z += BOX * 2;
         pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
       }
       const a = obj.geometry.attributes.position;
-      if (kind !== 'snow') { const s = a.array, L = 0.55; for (let i = 0; i < N; i++) { const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]; s.set([x, y, z, x - wx * 0.06, y + L, z - wz * 0.06], i * 6); } }
+      if (kind !== 'snow') { const s = a.array, TAU = 0.05, vx = dt ? mx / dt : 0, vz = dt ? mz / dt : 0, tx = (wx - vx) * TAU, tz = (wz - vz) * TAU, ty = fall * TAU;
+        for (let i = 0; i < N; i++) { const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]; s[i * 6] = x; s[i * 6 + 1] = y; s[i * 6 + 2] = z; s[i * 6 + 3] = x - tx; s[i * 6 + 4] = y + ty; s[i * 6 + 5] = z - tz; } }
       a.needsUpdate = true;
     },
     dispose() { obj.geometry.dispose(); obj.material.dispose(); },

@@ -7,10 +7,10 @@ const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.ur
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const id=process.argv[2]||'namsan',q=process.argv[3]||'high';
 const b=await p.launch({executablePath:'/usr/bin/google-chrome',protocolTimeout:1200000,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const pg=await b.newPage();await pg.setViewport({width:320,height:200});
+const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:320,height:200});
 await pg.evaluateOnNewDocument((id,q)=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:q,courseId:id,test:true}))},id,q);
 await pg.goto('http://localhost:8776/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
-await pg.click('#btnRide');await sleep(1500);await pg.click('#btnPause');await sleep(500);
+await pg.evaluate(()=>__bike.setPage('course'));await pg.click('#btnRide');await sleep(1500);await pg.click('#btnEnd');await sleep(500);
 const r=await pg.evaluate(()=>{const W=__bike.world,P=W.path,out=[];const v=new (W.sun.position.constructor)();
  const run=(from,to)=>{const s=Math.sign(to-from);for(let d=from;s>0?d<to:d>to;d+=0.2*s){P.at(d,v);const t=performance.now();W.followSun(v);out.push([d,performance.now()-t]);}};
  run(0,P.fwd);run(P.fwd,0);return {out,fwd:P.fwd};});

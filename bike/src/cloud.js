@@ -59,9 +59,9 @@ export function initCloud(hooks) {
 }
 
 import { LOOK, clean, lookDoc } from './clouddoc.js';
-const profileDoc = (local) => ({ xp: local.prof.xp ?? 0, best: clean(local.prof.best ?? {}), done: clean(local.prof.done ?? {}), look: lookDoc(local.cfg), updatedAt: serverTimestamp() });
+const profileDoc = (local) => ({ xp: local.prof.xp ?? 0, xpFix: local.prof.xpFix ? 1 : 0, bestFix: local.prof.bestFix ? 1 : 0, best: clean(local.prof.best ?? {}), done: clean(local.prof.done ?? {}), items: clean(local.prof.items ?? {}), shopV: local.prof.shopV ?? 1, petGift: local.prof.petGift ?? null, look: lookDoc(local.cfg), updatedAt: serverTimestamp() });
 
-/** 이 기기 자료와 계정 자료를 합침: 경험치는 큰 쪽, 최고 기록은 빠른 쪽, 완주 표시는 둘 다, 운동 기록은 합집합 */
+/** 이 기기 자료와 계정 자료를 합침: 경험치는 큰 쪽, 최고 기록은 빠른 쪽, 완주 표시·산 물건은 둘 다, 운동 기록은 합집합 */
 async function sync(hooks) {
   const local = hooks.getLocal();
   const ref = doc(db, 'users', user.uid);
@@ -71,9 +71,13 @@ async function sync(hooks) {
   const cfg = { ...local.cfg };
   if (remote) {
     prof.xp = Math.max(local.prof.xp || 0, remote.xp || 0);
+    prof.bestFix = local.prof.bestFix && remote.bestFix ? 1 : 0; /* 최고 기록·완주 표시 정리(2026-12-05): 양쪽 다 지운 뒤의 값일 때만 믿음 */
+    prof.xpFix = local.prof.xpFix && remote.xpFix ? 1 : 0; // 시험 경험치 정리: 양쪽 다 정리된 값일 때만 그대로 믿음 — 아니면 앱이 합친 기록으로 다시 셈
     prof.best = { ...(remote.best || {}) };
     for (const [k, v] of Object.entries(local.prof.best || {})) if (!prof.best[k] || v < prof.best[k]) prof.best[k] = v;
     prof.done = { ...(remote.done || {}), ...(local.prof.done || {}) };
+    prof.petGift = local.prof.petGift || remote.petGift || null; // 레벨 3 선물은 한 번만
+    prof.items = { ...(remote.items || {}), ...(local.prof.items || {}) }; // 산 물건은 합집합 → 쓴 경험치(낸 값의 합)도 저절로 맞음
     if (remote.look) for (const k of LOOK) if (remote.look[k] !== undefined) cfg[k] = remote.look[k]; // 꾸미기·몸무게는 계정 쪽을 따름
   }
   // 운동 기록 합치기

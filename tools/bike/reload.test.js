@@ -1,0 +1,26 @@
+// 세계가 비지 않는지 (2026-12-05 무무 님: S23 Ultra 에서 「두 번째부터 하늘과 자전거만 보임」) — 다시 열기·설정 바꾸기·코스 바꾸기 뒤에도 세계 그물이 장면에 붙어 있고 햇빛이 있어야 함. 빨간 진단 상자가 뜨면 틀림
+const p=require('puppeteer-core');const http=require('http');const fs=require('fs');const path=require('path');
+const root=path.resolve(__dirname,'../..');const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.glb':'model/gltf-binary','.json':'application/json'};
+const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':types[path.extname(f)]||'application/octet-stream'});r.end(d);});}).listen(8791);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m)=>{console.log((c?'맞음 ':'틀림! ')+m);if(!c)bad++;};
+(async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1160,height:540,deviceScaleFactor:1,isMobile:true,hasTouch:true});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+await pg.evaluateOnNewDocument(()=>{if(!localStorage.getItem('bike2.cfg'))localStorage.setItem('bike2.cfg',JSON.stringify({quality:'high',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,realWeather:true,view:'fp'}));window.__wx={kind:'clear',wind:1,windFrom:0,precip:0,temp:3,cloud:10};});
+const state=()=>pg.evaluate(()=>{const w=__bike.world,sc=w.group.parent;let lights=0;if(sc)sc.traverse(o=>{if(o.isDirectionalLight&&o.intensity>0)lights++;});return {inScene:!!sc,kids:w.group.children.length,lights,box:document.getElementById('errBox').style.display!=='none'?document.getElementById('errBox').textContent.slice(0,300):''};});
+const check=async(t)=>{const s=await state();ok(s.inScene&&s.kids>20&&s.lights>0&&!s.box,`${t}: 세계가 장면에 있음(그물 ${s.kids}개, 햇빛 ${s.lights}) ${s.box?'· 진단 상자: '+s.box:''}`);};
+const load=async()=>{await pg.goto('http://localhost:8791/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:150000});await sleep(800);};
+await load();await check('처음 열기');
+await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);await check('첫 라이딩');
+await load();await check('다시 열기(두 번째)');
+await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);await check('두 번째 라이딩');
+await pg.evaluate(()=>{document.getElementById('btnEnd').click();});await sleep(400);await pg.evaluate(()=>{document.getElementById('pQuit').click();});await sleep(300);await pg.evaluate(()=>{const y=document.getElementById('pQuitYes');if(y)y.click();});await sleep(1500);
+await pg.evaluate(()=>{__bike.openSettings();document.getElementById('sWeather').checked=false;document.getElementById('btnSaveSettings').click();});await sleep(500);await pg.waitForFunction(()=>__bike.world&&__bike.world.group.parent,{timeout:150000}).catch(()=>{});await sleep(6000);await check('실제 날씨 끄기 뒤');
+await pg.evaluate(()=>{__bike.openSettings();document.getElementById('sQuality').value='low';document.getElementById('btnSaveSettings').click();});await sleep(6000);await check('그래픽 보통으로 바꾼 뒤');
+const trees=()=>pg.evaluate(()=>{let n=0;__bike.world.group.traverse(o=>{if(o.isInstancedMesh&&o.customDepthMaterial)n+=o.count;});return n;});
+const tHi=await trees();
+await pg.evaluate(()=>{__bike.openSettings();document.getElementById('sQuality').value='min';document.getElementById('btnSaveSettings').click();});await sleep(9000);await check('그래픽 낮음으로 바꾼 뒤');
+const tMin=await trees(),pr=await pg.evaluate(()=>__bike.camera.far);ok(tMin<tHi*0.75&&tMin>tHi*0.25&&pr===1800,`낮음: 나무·덤불 ${tHi} → ${tMin}그루(절반쯤), 보이는 거리 ${pr} m`);
+await load();await check('세 번째 열기(보통·날씨 끔)');
+await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);await check('세 번째 라이딩');
+ok(errs.length===0,'페이지 오류 없음 '+JSON.stringify(errs).slice(0,300));
+console.log(bad?`틀림 ${bad}건`:'모두 맞음');await b.close();srv.close();})();

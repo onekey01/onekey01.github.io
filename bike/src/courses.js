@@ -1,4 +1,5 @@
 // 코스 정의: 가상 코스(평면 모양 + 높이 함수) + 실제 코스(realcourses.js)
+import { COURSE_DESC } from './coursedesc.js';
 import { REAL } from './realcourses.js';
 const TAU = Math.PI * 2;
 /** 육상 트랙 모양(직선 둘 + 반원 둘). 직선 한가운데에서 출발. 반원 반지름 R, 직선 길이 S, 점 n개 */
@@ -64,6 +65,7 @@ VIRTUAL.forEach((c) => { c.tab = '가상'; c.kind = 'loop'; c.flag = '🎮'; c.c
 // 2026-11-27 무무 님 결정: 코스를 한국으로 제한(해외 코스는 지우지 않고 숨김). 다시 열려면 SHOW_ABROAD = true
 export const SHOW_ABROAD = false;
 export const COURSES = [...VIRTUAL, ...REAL.map(normalize)].filter((c) => SHOW_ABROAD || c.country === 'KR');
+for (const c of COURSES) if (COURSE_DESC[c.id]) c.desc = COURSE_DESC[c.id]; /* 코스 소개 화면 아래 설명 (coursedesc.js) */
 
 /** 순환 코스 방향 (2026-11-26 무무 님 요청: 순환 코스는 고를 때 방향 선택창)
  *  'rev'면 출발점은 그대로 두고 반대 방향으로 도는 코스를 만들어 줌. 기록은 recId(id@rev)로 따로 */
@@ -117,3 +119,11 @@ export function drawProfile(canvas, c, pos) {
     ctx.lineWidth = 3; ctx.strokeStyle = '#ff5a3c'; ctx.stroke();
   }
 }
+
+/* 코스 열림 (2026-12-08 무무 님 결정): 「처음부터 무조건 아무 구간이나 열리는게 아니라 일정 레벨이 도달할 때마다 단계적으로」 → 2레벨마다 한 코스.
+   처음부터: 가상 코스 전부 + 평지 실측 3곳(올림픽공원·강릉·한강). 순서는 오르막 높이·거리로 쉬운 것부터(Claude 판단, 무무 님께 보여 드림).
+   잠긴 코스는 목록에 🔒 「레벨 N에 열려요」로 보이고 설명·고도 그림은 볼 수 있지만 출발(시험 주행 포함)은 못 함. 무무 님 계정도 같은 규칙 */
+/* 2026-12-08 12:16 무무 님 수정: 「가상코스는 1레벨때 모두」, 「올림픽공원·한강·춘천·강릉 … 여기도 다 레벨조건 달아야 해」 → 실측 11곳 전부 잠금.
+   간격(무무 님 선택 ③): 처음 3곳은 레벨마다(Lv2·3·4), 그 뒤 2레벨마다(Lv6 … Lv20). 쉬운 순서는 Claude 판단(오르막·거리) */
+export const UNLOCK = { olympic: 2, gangneung: 3, hangang: 4, chuncheon: 6, jeju1: 8, namsan: 10, bukak: 12, gyeongju: 14, jeju2: 16, bunwon: 18, hangye: 20 };
+export const unlockLv = (c) => UNLOCK[c?.id] || 1;
