@@ -25,7 +25,7 @@ export function playIntro(o) {
   /* 투영: 위경도는 지도 타일 좌표(웹 메르카토르), 가상 코스는 m 를 그대로 — 화면의 [위 72 px ~ 아래 설명칸 위] 사이에 코스가 꽉 차게 */
   const geo = !!o.lonlat, P0 = geo ? o.lonlat.map(([lo, la]) => [tileX(lo, 0) * 256, tileY(la, 0) * 256]) : o.xy.map(([x, z]) => [x, z]);
   let mx = Infinity, Mx = -Infinity, my = Infinity, My = -Infinity; for (const [x, y] of P0) { mx = Math.min(mx, x); Mx = Math.max(Mx, x); my = Math.min(my, y); My = Math.max(My, y); }
-  const view = () => { const top = 76, bot = Math.min(H * 0.34, 230), w = W * 0.86, h = H - top - bot - 20, s = Math.min(w / Math.max(1e-9, Mx - mx), h / Math.max(1e-9, My - my)); return { s, cx: W / 2, cy: top + 10 + h / 2 }; };
+  const view = () => { const top = 76, bot = (root.querySelector('.ib').offsetHeight || 200) + 40, /* 아래 설명 칸 실제 높이만큼 비움 */ w = W * 0.86, h = H - top - bot - 20, s = Math.min(w / Math.max(1e-9, Mx - mx), h / Math.max(1e-9, My - my)); return { s, cx: W / 2, cy: top + 10 + h / 2 }; };
   let V = view(); const z = geo ? Math.max(1, Math.min(18, Math.floor(Math.log2(V.s)))) : 0, k = geo ? V.s / 2 ** z : 1; /* 타일 z 단계 + 늘림 배율 k(1~2) */
   const ox = (mx + Mx) / 2, oy = (my + My) / 2, scr = ([x, y]) => [V.cx + (x - ox) * V.s, V.cy + (y - oy) * V.s];
   const tiles = new Map(); let failed = 0;

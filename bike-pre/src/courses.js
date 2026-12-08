@@ -1,4 +1,5 @@
 // 코스 정의: 가상 코스(평면 모양 + 높이 함수) + 실제 코스(realcourses.js)
+import { COURSE_DESC } from './coursedesc.js';
 import { REAL } from './realcourses.js';
 const TAU = Math.PI * 2;
 /** 육상 트랙 모양(직선 둘 + 반원 둘). 직선 한가운데에서 출발. 반원 반지름 R, 직선 길이 S, 점 n개 */
@@ -64,6 +65,7 @@ VIRTUAL.forEach((c) => { c.tab = '가상'; c.kind = 'loop'; c.flag = '🎮'; c.c
 // 2026-11-27 무무 님 결정: 코스를 한국으로 제한(해외 코스는 지우지 않고 숨김). 다시 열려면 SHOW_ABROAD = true
 export const SHOW_ABROAD = false;
 export const COURSES = [...VIRTUAL, ...REAL.map(normalize)].filter((c) => SHOW_ABROAD || c.country === 'KR');
+for (const c of COURSES) if (COURSE_DESC[c.id]) c.desc = COURSE_DESC[c.id]; /* 코스 소개 화면 아래 설명 (coursedesc.js) */
 
 /** 순환 코스 방향 (2026-11-26 무무 님 요청: 순환 코스는 고를 때 방향 선택창)
  *  'rev'면 출발점은 그대로 두고 반대 방향으로 도는 코스를 만들어 줌. 기록은 recId(id@rev)로 따로 */

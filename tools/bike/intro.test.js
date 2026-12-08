@@ -1,0 +1,21 @@
+// 코스 소개(2026-12-08 무무 님): 코스를 고르면 소개 덮개가 뜨고(잠긴 코스도), 누르면 건너뛰며, 설정 「코스 소개 보기」를 끄면 안 뜸
+const p=require('puppeteer-core'),http=require('http'),fs=require('fs'),path=require('path');
+const root=path.join(__dirname,'../..');const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(d);});}).listen(8796);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{if(!c)bad++;console.log(c?'맞음':'틀림',m,x!==undefined?JSON.stringify(x):'');};
+(async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,realWeather:false,tab:'수도권'}));localStorage.setItem('bike2.profile',JSON.stringify({xp:80,best:{},done:{},xpFix:1}));});
+await pg.goto('http://localhost:8796/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.evaluate(()=>{__bike.setPage('course');document.querySelector('[data-tab="수도권"]').click()});await sleep(800);
+const pick=(n)=>pg.evaluate((n)=>[...document.querySelectorAll('#courses .course')].find(e=>e.textContent.includes(n)).click(),n);
+await pick('남산');await sleep(400);
+ok(await pg.evaluate(()=>document.getElementById('intro').classList.contains('show')),'잠긴 남산을 골라도 소개가 뜸');
+ok(await pg.evaluate(()=>/남산/.test(document.querySelector('#intro .it').textContent)&&/레벨 10/.test(document.querySelector('#intro .il').textContent)),'소개에 코스 이름과 「레벨 10에 열려요」',await pg.evaluate(()=>document.querySelector('#intro .ib').innerText));
+await pg.waitForFunction(()=>__bike.course.id==='namsan',{timeout:300000});await sleep(1500);
+const before=await pg.evaluate(()=>document.getElementById('intro').classList.contains('show'));
+await pg.mouse.click(640,300);await sleep(2500);
+ok(before&&await pg.evaluate(()=>!document.getElementById('intro').classList.contains('show')),'화면을 누르면 건너뜀(덮개 사라짐)');
+await pg.evaluate(()=>{__bike.openSettings?.()});await sleep(300);
+const hasToggle=await pg.evaluate(()=>!!document.getElementById('sIntro'));ok(hasToggle,'설정에 「코스 소개 보기」 칸이 있음');
+await pg.evaluate(()=>{__bike.cfg.intro=false});await pick('올림픽');await sleep(600);
+ok(await pg.evaluate(()=>!document.getElementById('intro').classList.contains('show')),'「코스 소개 보기」를 끄면 안 뜸');
+console.log(bad?'틀린 것 '+bad:'모두 맞음','errors',errs);await b.close();srv.close();process.exit(bad?1:0);})();
