@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{if
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,realWeather:false}));localStorage.setItem('bike2.profile',JSON.stringify({xp:500,best:{},done:{},xpFix:1}));});
 await pg.goto('http://localhost:8798/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 const open=()=>pg.evaluate(()=>document.getElementById('mShop').classList.contains('show')),av=()=>pg.evaluate(()=>document.body.classList.contains('av'));
-await pg.click('#btnLocker');await sleep(1200);ok(await open(),'상점 열림');
+await pg.click('#btnItemShop');await sleep(1200);ok(await open(),'상점 열림');
 await pg.mouse.move(300,400);await pg.mouse.down();for(let i=0;i<10;i++){await pg.mouse.move(300+i*20,400);await sleep(30);}await pg.mouse.up();await sleep(600);
 ok(await open()&&await av(),'캐릭터를 끌어 돌린 뒤에도 상점이 열려 있음');
 await pg.mouse.click(300,400);await sleep(800);

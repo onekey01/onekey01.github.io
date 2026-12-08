@@ -5,7 +5,7 @@ import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
-import { ITEMS, BIKE_COLORS, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById, needFor } from './shop.js';
+import { ITEMS, GEAR, SLOTS, PALETTE, PAINT, GEAR_DEFAULT, randomColor, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById, needFor } from './shop.js';
 import { makePet } from './pets.js';
 import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
@@ -123,7 +123,15 @@ const rider = new Rider(); scene.add(rider.root);
 const plaza = buildPlaza(scene); // 전용 출발 장소 (첫 화면·캐릭터 만들기의 배경). 메뉴에서는 코스 세계를 숨기고 이곳을 보여 줌
 // 아바타(VRoid CC0 모델) — 2026-11-28 무무 님이 올리기로 정해 기본으로 켬(DEF.avatar = 'm1'). 캐릭터 만들기 화면(2단계)이 생기면 그 선택을 따름
 // 모습은 cfg.look (캐릭터 만들기에서 고름, 없으면 DEFAULT_LOOK). 모델은 한 번 불러오면 담아 두고 다시 씀(성별을 바꿔도 다시 받지 않음)
-const avCache = {}, lookOf = () => ({ ...DEFAULT_LOOK, ...(cfg.look || {}) });
+/* 입은 아이템(2026-12-08 아이템샵): cfg.look.gear = { 칸: value }, cfg.look.colors = { 아이템 id: 색 } — 캐릭터마다. 자전거 소재는 cfg.bike(계정), 그 색은 colors['bike:<소재>'].
+   나머지 코드(아바타)는 예전처럼 shirt·shorts·helmet·helmetColor 를 보므로 여기서 아이템으로부터 채워 줌. 반팔 티·반바지의 처음 색 = 예전에 받은 무작위 옷 색 */
+const gearOf = (L, over = {}) => ({ ...GEAR_DEFAULT, ...(L.helmet === 'road' ? { helmet: 'road' } : {}), ...(L.gear || {}), ...over }); /* 전에 자전거 헬멧을 쓰던 사람은 그대로 */
+function colorOf(L, id, over = {}) { if (over[id] !== undefined) return over[id]; const g = GEAR.find((x) => x.id === id); if (g?.fixColor !== undefined) return g.fixColor; const c = (L.colors || {})[id]; if (c !== undefined) return c;
+  return id === 'top:tee' ? L.shirt : id === 'bottom:shorts' ? L.shorts : id === 'helmet:road' ? L.helmetColor ?? 0xf4f4f4 : g?.defColor ?? 0x8a9099; }
+function dressed(L, gOver = {}, cOver = {}) { const g = gearOf(L, gOver); return { ...L, gear: g, shirt: colorOf(L, 'top:' + g.top, cOver), shorts: colorOf(L, 'bottom:' + g.bottom, cOver), helmet: g.helmet, helmetColor: colorOf(L, 'helmet:road', cOver),
+  gogglesKind: g.goggle, gogglesColor: colorOf(L, 'goggle:' + g.goggle, cOver), gloveKind: g.glove, gloveColor: colorOf(L, 'glove:' + g.glove, cOver), shoeKind: g.shoe, shoeColor: colorOf(L, 'shoe:' + g.shoe, cOver), topKind: g.top, bottomKind: g.bottom }; }
+const avCache = {}, lookOf = () => dressed({ ...DEFAULT_LOOK, ...(cfg.look || {}) });
+const bikeMat = () => (GEAR.some((g) => g.id === 'bike:' + (shop?.tryBike || cfg.bike)) ? shop?.tryBike || cfg.bike : 'bamboo'); /* 예전 자전거 색 값(white 등)은 대나무로 */
 function applyAvatar(look = lookOf()) {
   const id = look.model || cfg.avatar; if (!id) { rider.setAvatar(null); return; }
   const put = (a) => { a.applyLook({ ...look, ...faceOf(look) }); if (rider.avatar !== a) rider.setAvatar(a); rider.setHeight(look.shape?.height ?? 1); rider.updateLegs(); };
@@ -137,7 +145,7 @@ rider.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 rider.blob = rider.root.children[rider.root.children.length - 1]; rider.blob.castShadow = false;
 let world = null, course = null;
 function applyLook() {
-  const j = JERSEYS.find((x) => x.id === cfg.jersey) || JERSEYS[0], b = BIKE_COLORS.find((x) => x.id === (shop ? shop.bike : cfg.bike)) || BIKE_COLORS[0]; // 상점에서 입어 보는 중이면 그 색
+  const mat = bikeMat(), id = 'bike:' + mat, j = JERSEYS.find((x) => x.id === cfg.jersey) || JERSEYS[0], b = { id: mat, color: colorOf({ ...DEFAULT_LOOK, ...(cfg.look || {}) }, id, shop?.tryColor || {}), metal: mat === 'ti' || mat === 'steel', matte: mat === 'bamboo' || mat === 'ti', mat }; // 상점에서 입어 보는 중이면 그 소재
   rider.setLook(j, b);
 }
 /* 날씨: 실제 날씨 연동(기본) 또는 늘 맑음. 가상 코스는 실제 장소가 없어 서울 날씨를 씀 */
@@ -759,62 +767,85 @@ function petAlert(text) {
   const K = PET_KINDS.find((k) => k.id === petBase(pet.id)), f = K.type === 'cat' ? ((petAlert.n = (petAlert.n || 0) + 1) % 2 ? 'meow' : 'meow2') : K.tall < 0.4 ? 'bark_s' : 'bark';
   try { const a = (SND[f] ||= new Audio(`snd/${f}.mp3`)); a.currentTime = 0; a.volume = Math.min(1, (cfg.vol ?? 0.8) * 1.12); a.play()?.catch(() => {}); (window.__petSnd ||= []).push(f); } catch (e) { /* 소리가 안 나도 달리기는 계속 */ }
 }
-/* ---------------- 상점 (2026-11-28 무무 님 결정: 「꾸미기」를 「상점」 하나로 — 한 창에서 입어 보기·사기·갈아입기) ----------------
-   값·가진 것·사기 규칙은 shop.js. 입는 값은 cfg.look.shirt / shorts / helmet / helmetColor 와 cfg.bike 에 저장
-   가진 것은 누르면 바로 입음, 없는 것은 누르면 캐릭터에 입혀 보기만 하고(파란 테) 「사기」를 눌러야 삼. 닫으면 사지 않은 것은 원래대로 */
-let shop = null; // 열려 있는 동안: { look: 입어 보는 옷·헬멧, bike: 입어 보는 자전거 색, pick: 사려고 고른 물건 id }
-const SHOP_KEY = { shirt: 'shirt', shorts: 'shorts', helmet: 'helmet', hcolor: 'helmetColor' };
-function shopList() { // 처음 받은(무작위) 옷 색은 파는 목록에 없으므로 「처음 받은 색」으로 맨 앞에 보여 줌 — 다른 색을 산 뒤에도 돌아갈 수 있게
-  const L = lookOf(), first = (kind, c) => ({ id: kind + ':first', kind, name: '처음 받은 색', color: c, value: c, price: 0, own: true });
-  /* 동물: 「내 동물」(가진 마리 — 누르면 함께 달림)과 품종 칸(사는 곳 — 같은 품종을 또 살 수 있음)을 따로 둠. 품종 칸은 key 가 `buy:<품종>` */
+/* ---------------- 상점·인벤토리·펫 (2026-12-08 무무 님: 「인벤토리, 상점, 펫관리는 분리」, 「상점을 팻샵과 아이템샵으로 분리」) ----------------
+   한 창(mShop)을 네 가지로 씀: item(아이템샵 — 파는 아이템만, 사면 색이 무작위로 정해지고 바로 입음) · petshop(펫샵 — 동물 데려오기) · inv(인벤토리 — 가진 아이템을 칸마다 입고, 입은 것의 색을 색표에서 골라 50 에 바꿈) · pet(내 동물·이름·Lv3 선물)
+   값·가진 것은 shop.js(GEAR). 입은 것은 cfg.look.gear / colors(캐릭터마다), 자전거 소재는 cfg.bike */
+let shop = null; // 열려 있는 동안: { mode, tryGear: 입어 보는 칸 값, tryBike, tryColor: { id: 색 }, pet, pick: 고른 것(아이템 id · 동물 key · 'paint:<id>:<색>') }
+const SHOP_TITLE = { item: '🧢 아이템샵', petshop: '🐈 펫샵', inv: '🎒 인벤토리', pet: '🐾 펫' };
+const hexc = (c) => '#' + (c >>> 0).toString(16).padStart(6, '0');
+function petList() { /* 동물: 「내 동물」(가진 마리)과 품종 칸(사는 곳 — key 가 buy:<품종>) */
   const mine = petsOwned(prof.items).map((v) => { const it = itemById('pet:' + v); return { ...it, id: 'pet:' + v, value: v, mine: true, own: true, breed: it.name, name: (cfg.petNames || {})[v] || it.name }; });
-  return [first('shirt', L.shirt0 ?? L.shirt), first('shorts', L.shorts0 ?? L.shorts), ...mine, ...ITEMS.map((it) => (it.kind === 'pet' && it.value ? { ...it, key: 'buy:' + it.value, shopBuy: true } : it))];
+  return [ITEMS.find((i) => i.id === 'pet:none'), ...mine, ...ITEMS.filter((i) => i.kind === 'pet' && i.value).map((it) => ({ ...it, key: 'buy:' + it.value, shopBuy: true }))];
 }
-const shopOwns = (it) => !it.shopBuy && (it.own || owns(prof.items, it.id));
-function shopWorn(it) { const L = lookOf(); return it.kind === 'pet' ? !it.shopBuy && (cfg.pet || '') === it.value : it.kind === 'bike' ? cfg.bike === it.value : it.kind === 'helmet' ? (L.helmet || 'gourd') === it.value : it.kind === 'hcolor' ? (L.helmet === 'road' && (L.helmetColor ?? 0xf4f4f4) === it.value) : L[it.kind] === it.value; }
-function shopTry(it) { if (it.kind === 'pet') { shop.pet = it.shopBuy ? it.value + '#new' : it.value; applyPet(); } /* 사려고 만나 보는 동물은 아직 이름이 없는 새 마리 */ else if (it.kind === 'bike') shop.bike = it.value; else { shop.look[SHOP_KEY[it.kind]] = it.value; if (it.kind === 'hcolor') shop.look.helmet = 'road'; } // 헬멧 색을 고르면 자전거 헬멧을 씀
-  avZoom = it.kind === 'helmet' || it.kind === 'hcolor'; applyAvatar({ ...lookOf(), ...shop.look }); applyLook(); }
-function shopWear() { cfg.look = JSON.parse(JSON.stringify({ ...lookOf(), ...shop.look })); cfg.bike = shop.bike; cfg.pet = shop.pet; saveCfg(); } // 입어 보던 것을 진짜로 입음(가진 것만 불림)
+const curLook = () => ({ ...DEFAULT_LOOK, ...(cfg.look || {}) });
+function preview() { const L = curLook(), g = { ...(shop?.tryGear || {}) }; applyAvatar(dressed(L, g, shop?.tryColor || {})); applyLook(); avZoom = !!(shop?.zoom); }
+function wearGear(slot, value) { const L = curLook(); if (slot === 'bike') cfg.bike = value; else L.gear = { ...gearOf(L), [slot]: value };
+  const id = slot + ':' + value, g = GEAR.find((x) => x.id === id); if (g && !g.noColor && g.fixColor === undefined && (L.colors || {})[id] === undefined && !['top:tee', 'bottom:shorts', 'helmet:road'].includes(id) && g.defColor === undefined) L.colors = { ...(L.colors || {}), [id]: randomColor() }; /* 처음 입는 아이템의 색은 무작위 */
+  cfg.look = JSON.parse(JSON.stringify(L)); saveCfg(); }
+const worn = (g) => (g.slot === 'bike' ? bikeMat() === g.value && !shop?.tryBike : gearOf(curLook())[g.slot] === g.value);
 function renderShop() {
-  const list = shopList(), w = walletOf(prof.xp, prof.items), hex = (c) => '#' + c.toString(16).padStart(6, '0'), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift);
+  const w = walletOf(prof.xp, prof.items), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift), M = shop.mode, L = curLook();
   $('shWallet').textContent = `쓸 수 있는 경험치 ${w}`;
-  const sec = (title, kind, note = '', type) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid${kind === 'pet' ? ' pets' : ''}">` + list.filter((i) => i.kind === kind && (kind !== 'pet' || (type === 'mine' ? i.mine || !i.value : i.shopBuy && i.type === type))).map((it) => { const own = shopOwns(it), worn = own && shopWorn(it), lock = it.needs && !owns(prof.items, it.needs);
-    const petLock = it.level && lv < it.level, have = it.shopBuy ? petsOwned(prof.items).filter((v) => petBase(v) === it.value).length : 0, tag = worn ? (kind === 'pet' ? (it.value ? '함께하는 중' : '지금') : '입는 중') : own ? (kind === 'pet' ? (it.mine ? it.breed : '') : '가짐') : petLock ? `🔒 Lv ${it.level}` : kind === 'pet' && gift && shop.mode === 'pet' ? '🎁 선물' : lock ? `🔒${it.price ? ' ' + it.price : ''}` : `<b class="pr">${it.price}</b>${have ? ` · ${have}마리` : ''}`;
-    return `<button class="sitem${worn ? ' worn' : ''}${shop.pick === (it.key || it.id) ? ' try' : ''}" data-id="${it.key || it.id}">${it.thumb ? `<i class="th" style="background-image:url(${it.thumb})"></i>` : `<i style="background:${hex(it.color)}">${it.emoji || (it.kind === 'helmet' ? (it.value === 'road' ? '⛑️' : '🥣') : '')}</i>`}<span>${it.name}</span><small>${tag}</small></button>`; }).join('') + '</div>';
-  const M = shop.mode, wear = ['shirt', 'shorts', 'bike', 'helmet', 'hcolor'], titles = { shirt: '👕 티셔츠 색', shorts: '🩳 반바지 색', bike: '🚲 자전거 색', helmet: '⛑️ 헬멧', hcolor: '🎨 자전거 헬멧 색' };
-  if (M === 'inv') list.splice(0, list.length, ...list.filter((i) => i.kind !== 'pet' && shopOwns(i))); /* 인벤토리: 가진 것만 */
-  else if (M === 'shop') list.splice(0, list.length, ...list.filter((i) => !(i.kind === 'pet' && !i.shopBuy) && !(i.own && i.price === 0 && !i.shopBuy && i.kind !== 'pet' && /:first$/.test(i.id)))); /* 상점: 파는 것만(처음 받은 색·내 동물 빼고) */
-  else list.splice(0, list.length, ...list.filter((i) => i.kind === 'pet' && (!i.shopBuy || gift))); /* 펫: 내 동물 + (선물을 받을 수 있으면) 품종 */
-  const empty = (k) => (list.some((i) => i.kind === k) ? '' : `<p class="lead" style="margin:2px 0 10px;font-size:13px">아직 없어요 — 상점에서 사 보세요</p>`);
-  $('shBody').innerHTML = M === 'inv' ? wear.map((k) => (list.some((i) => i.kind === k) ? sec(titles[k], k, k === 'hcolor' ? ' 자전거 헬멧을 쓸 때' : '') : `<h3>${titles[k]}</h3>` + empty(k))).join('')
-    : M === 'pet' ? sec('🐾 내 동물', 'pet', ' 누르면 그 친구가 함께 달려요. 한 번에 한 마리', 'mine') + (gift ? sec('🎁 첫 친구 — 고양이', 'pet', ' 레벨 3 선물: 고양이나 강아지 한 마리를 골라 받으세요', 'cat') + sec('🎁 첫 친구 — 강아지', 'pet', '', 'dog') : `<p class="lead" style="font-size:13px">${lv < PET_LEVEL ? `레벨 ${PET_LEVEL}이 되면 여기서 고양이나 강아지 한 마리를 선물로 받아요.` : '새 친구는 상점에서 데려올 수 있어요.'}</p>`)
-    : sec('🐱 고양이 데려오기', 'pet', gift ? ' 🎁 레벨 3 선물은 「펫」에서 받아요' : ' 같은 품종도 여러 마리 데려올 수 있어요', 'cat') + sec('🐶 강아지 데려오기', 'pet', '', 'dog') + wear.map((k) => sec(titles[k], k, k === 'hcolor' ? ' 자전거 헬멧을 사면 고를 수 있어요' : '')).join('');
-  const it = shop.pick && list.find((i) => (i.key || i.id) === shop.pick), asGift = it && it.kind === 'pet' && gift && shop.mode === 'pet', r = it ? (asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id)) : null, see = it && it.kind === 'pet' ? '만나 보는 중' : '입어 보는 중';
-  $('shInfo').innerHTML = !it ? { shop: '눌러서 입어 보거나 만나 본 뒤 살 수 있어요. 산 것은 바로 입고, 나중에 「인벤토리」에서 갈아입어요.', inv: '누르면 바로 갈아입어요.', pet: '누르면 그 친구가 함께 달려요.' }[shop.mode] : asGift ? `「${it.name}」을 ${see} — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 ${see} — <b>${it.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - it.price} 남음)` : `「${it.name}」을 ${see} — ${r.why}`;
-  $('shBuy').style.display = it ? '' : 'none'; $('shBuy').disabled = !(r && r.ok); $('shBuy').textContent = !it ? '사기' : asGift ? '🎁 선물로 받기' : `${it.price} 경험치로 사기`;
-  // 이름 지어 주기: 함께하는 동물이 있을 때만 보임 (글자 칸은 다시 그리지 않음 — 다시 그리면 쓰던 글자가 끊김)
-  const pid = cfg.pet || ''; $('shNameRow').style.display = pid && !shop.pick && shop.mode === 'pet' ? '' : 'none';
+  const btn = (key, icon, bg, name, tag, cls = '') => `<button class="sitem${cls}${shop.pick === key ? ' try' : ''}" data-id="${key}">${icon.startsWith('pets/') ? `<i class="th" style="background-image:url(${icon})"></i>` : `<i style="background:${bg}">${icon}</i>`}<span>${name}</span><small>${tag}</small></button>`;
+  const petSec = (title, note, filter) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid pets">` + petList().filter(filter).map((it) => { const own = !it.shopBuy, w2 = own && (cfg.pet || '') === it.value, have = it.shopBuy ? petsOwned(prof.items).filter((v) => petBase(v) === it.value).length : 0, petLock = it.shopBuy && it.level && lv < it.level;
+    const tag = w2 ? (it.value ? '함께하는 중' : '지금') : own ? (it.mine ? it.breed : '') : petLock ? `🔒 Lv ${it.level}` : M === 'pet' && gift ? '🎁 선물' : `<b class="pr">${it.price}</b>${have ? ` · ${have}마리` : ''}`;
+    return btn(it.key || it.id, it.thumb || '🐾', '#2a3340', it.name, tag, w2 ? ' worn' : ''); }).join('') + '</div>';
+  let html = '';
+  if (M === 'item' || M === 'inv') for (const [slot, title] of SLOTS) {
+    const list = GEAR.filter((g) => g.slot === slot && (M === 'inv' ? owns(prof.items, g.id) : g.price > 0)); if (!list.length) continue;
+    html += `<h3>${title}${M === 'item' ? '<small> 색은 사면 무작위로 정해져요</small>' : ''}</h3><div class="sgrid">` + list.map((g) => { const own = owns(prof.items, g.id), on = M === 'inv' && worn(g);
+      const bg = g.noColor ? '#2a3340' : M === 'item' && !own ? '#3a4250' : hexc(colorOf(L, g.id)), tag = M === 'inv' ? (on ? '입는 중' : '') : own ? '가짐' : `<b class="pr">${g.price}</b>`;
+      return btn(g.id, g.emoji, bg, g.name, tag, on ? ' worn' : ''); }).join('') + '</div>';
+    if (M === 'inv') { const g = list.find(worn); if (g && !g.noColor && g.fixColor === undefined) { const cur = colorOf(L, g.id); /* 입은 것의 색 바꾸기: 색표에서 골라 50 */
+      html += `<div class="pal" data-gid="${g.id}">🎨 <b>${g.name}</b> 색 바꾸기 <small>(한 번에 ${PAINT})</small><div>` + PALETTE.map((p) => `<button class="sw${p.c === cur ? ' cur' : ''}${shop.pick === `paint:${g.id}:${p.c}` ? ' try' : ''}" data-paint="${p.c}" title="${p.n}" style="background:${hexc(p.c)}"></button>`).join('') + '</div></div>'; } }
+  }
+  else if (M === 'petshop') html = petSec('🐱 고양이 데려오기', gift ? ' 🎁 레벨 3 선물은 「펫」에서 받아요' : ' 같은 품종도 여러 마리 데려올 수 있어요', (i) => i.shopBuy && i.type === 'cat') + petSec('🐶 강아지 데려오기', '', (i) => i.shopBuy && i.type === 'dog');
+  else html = petSec('🐾 내 동물', ' 누르면 그 친구가 함께 달려요. 한 번에 한 마리', (i) => !i.shopBuy) + (gift ? petSec('🎁 첫 친구 — 고양이', ' 레벨 3 선물: 고양이나 강아지 한 마리를 골라 받으세요', (i) => i.shopBuy && i.type === 'cat') + petSec('🎁 첫 친구 — 강아지', '', (i) => i.shopBuy && i.type === 'dog') : `<p class="lead" style="font-size:13px">${lv < PET_LEVEL ? `레벨 ${PET_LEVEL}이 되면 여기서 고양이나 강아지 한 마리를 선물로 받아요.` : '새 친구는 「펫샵」에서 데려올 수 있어요.'}</p>`);
+  $('shBody').innerHTML = html;
+  /* 아래 안내·단추 */
+  let info = { item: '눌러서 입어 본 뒤 살 수 있어요. 산 것은 바로 입고, 색은 무작위로 정해져요. 「인벤토리」에서 색을 바꿀 수 있어요.', petshop: '눌러서 만나 본 뒤 데려올 수 있어요.', inv: '누르면 바로 갈아입어요. 입은 아이템은 아래 색표에서 색을 바꿀 수 있어요.', pet: '누르면 그 친구가 함께 달려요.' }[M], label = '', ok = false;
+  const p = shop.pick;
+  if (p && p.startsWith('paint:')) { const [, gid, c] = p.match(/^paint:(.+):(\d+)$/), g = GEAR.find((x) => x.id === gid), nm = PALETTE.find((x) => x.c === +c)?.n; ok = w >= PAINT; info = `「${g.name}」을 「${nm}」으로 바꿔 보는 중 — ` + (ok ? `<b>${PAINT} 경험치</b>로 바꿀 수 있어요` : `경험치가 ${PAINT - w} 모자라요`); label = `${PAINT} 경험치로 색 바꾸기`; }
+  else if (p && GEAR.some((g) => g.id === p)) { const g = GEAR.find((x) => x.id === p), r = buy(prof.xp, prof.items, p); ok = r.ok; info = `「${g.name}」을 입어 보는 중 — ` + (r.ok ? `<b>${g.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - g.price} 남음, 색은 무작위)` : r.why); label = `${g.price} 경험치로 사기`; }
+  else if (p) { const it = petList().find((i) => (i.key || i.id) === p), asGift = M === 'pet' && gift, r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); ok = r.ok;
+    info = asGift ? `「${it.name}」을 만나 보는 중 — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 만나 보는 중 — <b>${it.price} 경험치</b>로 데려올 수 있어요 (그러면 ${w - it.price} 남음)` : `「${it.name}」을 만나 보는 중 — ${r.why}`; label = asGift ? '🎁 선물로 받기' : `${it.price} 경험치로 데려오기`; }
+  $('shInfo').innerHTML = info; $('shBuy').style.display = p ? '' : 'none'; $('shBuy').disabled = !ok; $('shBuy').textContent = label || '사기';
+  const pid = cfg.pet || ''; $('shNameRow').style.display = pid && !p && M === 'pet' ? '' : 'none';
   if (pid && $('shPetName').dataset.pet !== pid) { $('shPetName').dataset.pet = pid; $('shPetName').value = (cfg.petNames || {})[pid] || ''; }
 }
-/* 2026-12-08 무무 님 「인벤토리, 상점, 펫관리는 분리되어야 해」 — 같은 창을 세 가지로 씀: shop(사기만) · inv(가진 옷·자전거·헬멧을 입기) · pet(내 동물 고르기·이름·Lv3 선물 받기) */
-const SHOP_TITLE = { shop: '🛒 상점', inv: '🎒 인벤토리', pet: '🐾 펫' };
-function openShop(mode = 'shop') {
-  if (typeof mode !== 'string') mode = 'shop';
-  const L = lookOf(); if (L.shirt0 === undefined) { cfg.look = { ...L, shirt0: L.shirt, shorts0: L.shorts }; saveCfg(); } // 처음 받은 옷 색을 적어 둠
-  shop = { mode, look: {}, bike: cfg.bike, pet: cfg.pet || '', pick: null }; $('shTitle').textContent = SHOP_TITLE[mode]; $('mShop').dataset.mode = mode; $('shPetName').dataset.pet = ''; avZoom = false; avYaw = 0; avCam = true; document.body.classList.add('av'); $('mShop').classList.add('show'); renderShop();
+function openShop(mode = 'item') {
+  if (typeof mode !== 'string' || mode === 'shop') mode = 'item';
+  shop = { mode, tryGear: {}, tryColor: {}, tryBike: null, pet: cfg.pet || '', pick: null }; $('shTitle').textContent = SHOP_TITLE[mode]; $('mShop').dataset.mode = mode; $('shPetName').dataset.pet = '';
+  avZoom = false; avYaw = 0; avCam = true; document.body.classList.add('av'); $('mShop').classList.add('show'); renderShop();
 }
 function closeShop() { shop = null; avCam = false; avZoom = false; document.body.classList.remove('av'); $('mShop').classList.remove('show'); applyAvatar(); applyLook(); applyPet(); renderMenu(); }
+const resetTry = () => { shop.tryGear = {}; shop.tryColor = {}; shop.tryBike = null; shop.pet = cfg.pet || ''; };
 $('shBody').addEventListener('click', (e) => {
-  const b = e.target.closest('.sitem'); if (!b || !shop) return; const it = shopList().find((i) => (i.key || i.id) === b.dataset.id); if (!it) return;
-  shop.look = {}; shop.bike = cfg.bike; shop.pet = cfg.pet || ''; applyPet(); shopTry(it); // 입어 보기는 한 번에 한 가지 (앞서 입어 보던 것은 원래대로)
-  if (shopOwns(it)) { shop.pick = null; if (shop.mode === 'shop') { toast('이미 가진 거예요. 「인벤토리」에서 갈아입을 수 있어요', 2500); shop.look = {}; shop.bike = cfg.bike; applyAvatar(); applyLook(); } else shopWear(); } else shop.pick = it.key || it.id; /* 상점은 사기만 — 가진 것은 입히지 않음 */
-  renderShop();
+  if (!shop) return;
+  const sw = e.target.closest('.sw'); if (sw) { const gid = sw.closest('.pal').dataset.gid, c = +sw.dataset.paint; resetTry(); if (c === colorOf(curLook(), gid)) shop.pick = null; else { shop.pick = `paint:${gid}:${c}`; shop.tryColor = { [gid]: c }; } preview(); renderShop(); return; }
+  const b = e.target.closest('.sitem'); if (!b) return; const key = b.dataset.id; resetTry();
+  const g = GEAR.find((x) => x.id === key);
+  if (g) { shop.zoom = g.slot === 'helmet' || g.slot === 'goggle';
+    if (shop.mode === 'inv') { shop.pick = null; wearGear(g.slot, g.value); }
+    else if (owns(prof.items, g.id)) { shop.pick = null; toast('이미 가진 거예요. 「인벤토리」에서 입을 수 있어요', 2500); }
+    else { shop.pick = key; if (g.slot === 'bike') shop.tryBike = g.value; else shop.tryGear = { [g.slot]: g.value }; shop.tryColor = { [g.id]: 0x9aa3ad }; } /* 입어 보기: 아직 색이 없으니 회색으로 */
+    preview(); applyPet(); renderShop(); return; }
+  const it = petList().find((i) => (i.key || i.id) === key); if (!it) return;
+  if (!it.shopBuy) { shop.pick = null; cfg.pet = it.value; shop.pet = it.value; saveCfg(); } else { shop.pick = key; shop.pet = it.value + '#new'; } /* 사려고 만나 보는 동물은 아직 이름이 없는 새 마리 */
+  applyPet(); preview(); renderShop();
 });
-$('shBuy').onclick = () => { const it = shop && shopList().find((i) => (i.key || i.id) === shop.pick); if (!it) return;
-  const asGift = it.kind === 'pet' && giftOpen(prof.xp, prof.petGift) && shop.mode === 'pet', r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); if (!r.ok) { toast(r.why, 3000); return; }
-  prof.items = r.items; if (asGift) prof.petGift = r.petGift; saveProf(); if (it.kind === 'pet') shop.pet = r.id.slice(4); /* 새로 온 그 마리와 함께 */ shopWear(); applyPet(); shop.pick = null; renderShop();
-  toast(it.kind === 'pet' ? `「${it.name}」와 함께하게 됐어요! 「펫」에서 이름을 지어 주세요` : `「${it.name}」을 샀어요! 바로 입었어요`, 3500); };
-$('shPetName').addEventListener('input', (e) => { const id = cfg.pet; if (!id) return; cfg.petNames = { ...(cfg.petNames || {}), [id]: e.target.value.trim().slice(0, 8) }; saveCfg(); applyPet();  renderShop(); }); /* 내 동물 칸의 이름도 바로 바뀜(글자 칸은 다시 그리지 않음) */
+$('shBuy').onclick = () => { if (!shop || !shop.pick) return; const p = shop.pick, w = walletOf(prof.xp, prof.items);
+  if (p.startsWith('paint:')) { if (w < PAINT) { toast(`경험치가 ${PAINT - w} 모자라요`, 3000); return; } const [, gid, c] = p.match(/^paint:(.+):(\d+)$/), L = curLook();
+    prof.items = { ...prof.items, ['paint:' + Date.now()]: PAINT }; saveProf(); L.colors = { ...(L.colors || {}), [gid]: +c }; cfg.look = JSON.parse(JSON.stringify(L)); saveCfg(); resetTry(); shop.pick = null; preview(); renderShop(); toast('색을 바꿨어요!', 2500); return; }
+  const g = GEAR.find((x) => x.id === p);
+  if (g) { const r = buy(prof.xp, prof.items, p); if (!r.ok) { toast(r.why, 3000); return; } prof.items = r.items; saveProf();
+    const L = curLook(); L.colors = { ...(L.colors || {}), [g.id]: randomColor() }; cfg.look = JSON.parse(JSON.stringify(L)); wearGear(g.slot, g.value); resetTry(); shop.pick = null; preview(); renderShop();
+    toast(`「${g.name}」을 샀어요! 색은 「${PALETTE.find((x) => x.c === curLook().colors[g.id])?.n}」 — 바로 입었어요`, 3500); return; }
+  const it = petList().find((i) => (i.key || i.id) === p); if (!it) return;
+  const asGift = shop.mode === 'pet' && giftOpen(prof.xp, prof.petGift), r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); if (!r.ok) { toast(r.why, 3000); return; }
+  prof.items = r.items; if (asGift) prof.petGift = r.petGift; saveProf(); cfg.pet = r.id.slice(4); shop.pet = cfg.pet; saveCfg(); applyPet(); shop.pick = null; renderShop();
+  toast(`「${it.name}」와 함께하게 됐어요! 「펫」에서 이름을 지어 주세요`, 3500); };
+$('shPetName').addEventListener('input', (e) => { const id = cfg.pet; if (!id) return; cfg.petNames = { ...(cfg.petNames || {}), [id]: e.target.value.trim().slice(0, 8) }; saveCfg(); applyPet(); renderShop(); });
 $('shClose').onclick = closeShop;
 
 /* ---------------- 시작·끝 ---------------- */
@@ -1057,7 +1088,7 @@ addEventListener('keydown', (e) => { // PC 키보드: Esc·스페이스 = 일시
   if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); pause(!ride.paused); }
   if ((e.key === 'v' || e.key === 'V') && mode === 'ride') toggleView();
 });
-$('btnLocker').onclick = () => openShop('shop'); $('btnInv').onclick = () => openShop('inv'); $('btnPets').onclick = () => openShop('pet');
+$('btnItemShop').onclick = () => openShop('item'); $('btnPetShop').onclick = () => openShop('petshop'); $('btnInv').onclick = () => openShop('inv'); $('btnPets').onclick = () => openShop('pet');
 $('btnHistory').onclick = showHistory;
 $('btnSettings').onclick = openSettings;
 $('btnSet2').onclick = openSettings;
