@@ -47,11 +47,11 @@ button.on{background:var(--accent);color:#1b1300;border-color:transparent;font-w
 #acct{margin:12px 0 4px;padding:10px;border-radius:12px;background:rgba(255,255,255,.06)}#acct .an{display:flex;align-items:center;gap:8px}#acct small{margin-top:4px}#acct button{margin-top:8px;background:#fff;color:#222;font-weight:700}
 #courseArea{align-self:end;min-width:0;display:flex;flex-direction:column;gap:10px}
 #tabs{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}#tabs button{padding:8px 14px;font-size:16px}#tabs button.sel{background:var(--accent);color:#1b1300;font-weight:800}
-#courses{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:min(300px,40vh);width:min(560px,100%);align-self:flex-end;padding-right:4px} /* 2026-12-08 한 줄 목록 */
+#courses{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:min(300px,40vh);width:min(280px,100%);align-self:flex-end;padding-right:4px} /* 2026-12-08 한 줄 목록 — 12:40 무무 님 「폭을 절반으로」 560→280 */
 #courses::-webkit-scrollbar{width:6px}#courses::-webkit-scrollbar-thumb{background:rgba(255,255,255,.3);border-radius:3px}
 .course{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;padding:9px 14px;border-radius:14px;background:var(--panel);border:2px solid var(--line);backdrop-filter:blur(8px);cursor:pointer;flex:0 0 auto}.course .ckm,.course .cup{font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right}.course .cbest{margin:0;min-height:0;text-align:right;font-weight:700}
 .course.sel{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,176,32,.25)}.course.locked{opacity:.55;filter:grayscale(.7)}.course.locked .cbest{color:#ffd27a;font-weight:700}#btnRide.locked{background:#555b63;color:#d8dde3;cursor:not-allowed}#rideCol{display:flex;flex-direction:column;align-items:center;gap:6px}#rideLock{font-size:15px;font-weight:700;color:#ffd27a;min-height:0}#rideLock:empty{display:none}
-.cname{font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.csub{color:var(--sub);font-size:14px;margin:2px 0 8px}
+.cname{font-size:17px;font-weight:800;line-height:1.25;word-break:keep-all} /* 긴 이름은 두 줄로(폭 280 px) */.csub{color:var(--sub);font-size:14px;margin:2px 0 8px}
 .course canvas{width:100%;height:70px;display:block}
 .course.loading{opacity:.5}.ctag{font-size:12px;color:var(--sub);margin-top:4px;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cstat{display:flex;justify-content:space-between;font-size:14px;margin-top:6px}.cbest{color:var(--accent);font-size:14px;margin-top:4px;min-height:18px}
@@ -269,7 +269,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 12:39</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 12:41</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">코스 소개 보기<small>코스를 고를 때 위성사진 위로 코스 선이 깔렸다가 도화선처럼 타들어가며 출발점으로 다가가는 소개를 보여 줍니다. 화면을 누르면 건너뛰어요.</small></div><input type="checkbox" id="sIntro"></div>
   <div class="row"><div class="d">소리 크기<small>빗소리·바람·타이어·따르륵 소리와 동물 울음소리의 크기. 맨 왼쪽은 소리 없음.</small></div><input type="range" id="sVol" min="0" max="100" step="5" style="width:180px"></div>
