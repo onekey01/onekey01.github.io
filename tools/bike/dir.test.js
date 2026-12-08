@@ -5,20 +5,21 @@ const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.ur
  fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':types[path.extname(f)]||'application/octet-stream'});r.end(d);});}).listen(8778);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));const fail=[];const ok=(c,m)=>{if(!c)fail.push(m)};
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',protocolTimeout:900000,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',test:true,testMode:'steady',level:6}))});
 await pg.goto('http://localhost:8778/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.screenshot({path:'home.png'});await pg.click('#btnExit');await sleep(300);ok(await pg.evaluate(()=>document.getElementById('mExit').classList.contains('show')),'종료 확인창');
 await pg.click('#xYes');await sleep(900);await pg.screenshot({path:'exit_modal.png'});ok(await pg.evaluate(()=>document.getElementById('xYes').style.display==='none'),'창 닫기 막힘 안내');await pg.click('#xNo');await sleep(200);
 await pg.evaluate(()=>document.querySelector('[data-tab="수도권"]').click());await sleep(400);
 const cards=await pg.evaluate(()=>[...document.querySelectorAll('#courses .course .cname')].map(e=>e.textContent));console.log('순환 탭',cards);
-await pg.evaluate(()=>{[...document.querySelectorAll('#courses .course')].find(e=>e.textContent.includes('분원리')).click()});await sleep(500);
-ok(await pg.evaluate(()=>document.getElementById('mDir').classList.contains('show')),'방향 선택창 열림');
+// 2026-12-08 무무 님: 순환 코스는 고를 때가 아니라 「달리기 누른 후 방향을 묻는 창」 — 고르기만 하면 창이 뜨지 않고, 달리기를 누르면 뜸, 고르면 바로 출발
+await pg.evaluate(()=>{[...document.querySelectorAll('#courses .course')].find(e=>e.textContent.includes('분원리')).click()});await pg.waitForFunction(()=>__bike.course.id==='bunwon',{timeout:180000});await sleep(500);
+ok(await pg.evaluate(()=>!document.getElementById('mDir').classList.contains('show')),'코스를 고를 때는 방향 창이 안 뜸');
+await pg.evaluate(()=>__bike.setPage('course'));await pg.click('#btnRide');await sleep(600);
+ok(await pg.evaluate(()=>document.getElementById('mDir').classList.contains('show')&&document.body.dataset.screen!=='ride'),'달리기를 누르면 방향 창이 뜨고 아직 출발 안 함');
 await pg.screenshot({path:'dir_modal.png'});
-await pg.click('#dRev');await pg.waitForFunction(()=>__bike.course.id==='bunwon',{timeout:180000});await sleep(500);
-ok(await pg.evaluate(()=>__bike.course.dir==='rev'),'역방향 적용');
-const tag=await pg.evaluate(()=>[...document.querySelectorAll('#courses .course')].find(e=>e.textContent.includes('분원리')).querySelector('.ctag').textContent);console.log('카드',tag);
-await pg.click('#btnRide');await sleep(800);
+await pg.click('#dRev');await pg.waitForFunction(()=>__bike.course.dir==='rev'&&document.body.dataset.screen==='ride',{timeout:180000});await sleep(800);
+ok(await pg.evaluate(()=>__bike.course.dir==='rev'&&document.body.dataset.screen==='ride'),'역방향으로 다시 불러와 바로 출발');
 await pg.evaluate(()=>{const P=__bike.world.path,T=P.turns[0];__bike.ride.d=T-60;__bike.ride.v=7;__bike.ride.lastY=null;window.__tl=[];
  const f=()=>{const r=__bike.rider.root;__tl.push([__bike.ride.d-T,__bike.ride.v*3.6,r.rotation.y,r.position.x,r.position.z]);if(__bike.ride.d<T+40)requestAnimationFrame(f);else window.__done=1;};requestAnimationFrame(f);});
 const shots=[-20,-2,1,20];let si=0;

@@ -492,16 +492,16 @@ function renderMenu() {
     const one = c.kind === 'outback' && c.real, dl = c.oneway ? '실내 · 한 방향' : c.kind === 'loop' ? dirLabels(c)[rev ? 1 : 0][0] : '';
     const need = unlockLv(c), lock = !window.__unlockAll && levelOf(prof.xp).level < need; /* 잠긴 코스 (__unlockAll: 자동 시험용) */
     const el = document.createElement('div'); el.className = 'course' + (i === cfg.course ? ' sel' : '') + (lock ? ' locked' : '');
-    el.innerHTML = `<div class="cname">${c.flag || ''} ${c.name}</div><div class="csub">${c.sub}</div><canvas width="300" height="64"></canvas>
-      <div class="cstat"><span>${one ? '편도 ' + (c.len / 1000).toFixed(1) : (c.length / 1000).toFixed(1)} km</span><span>오르막 ${st.climb} m</span><span>최대 ${st.maxGrade.toFixed(0)}%</span></div>
-      <div class="ctag">${c.real ? (one ? '왕복' : '순환 · ' + dl) + ' · 실제 지도' + (c.note ? ' · ' + c.note : '') : '가상 코스 · ' + dl}</div>
-      <div class="cbest">${lock ? `🔒 레벨 ${need}에 열려요` : best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
-    drawProfile(el.querySelector('canvas'), cd);
-    el.onclick = () => { if (c.kind === 'loop' && !c.oneway) { openDir(c, i, el); return; } if (cfg.course !== i) { el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); }, 30); } };
+    /* 2026-12-08 무무 님: 「지역명 눌렀을 때 나오는 하단의 정보들은 중복이 되기에 나올 필요가 없고 목록화」 — 고도 그림·설명은 왼쪽 정보창에만, 여기는 한 줄 목록 */
+    el.innerHTML = `<span class="cname">${c.flag || ''} ${c.name}</span><span class="ckm">${one ? '편도 ' + (c.len / 1000).toFixed(1) : (c.length / 1000).toFixed(1)} km</span><span class="cup">↗ ${st.climb} m</span>
+      <span class="cbest">${lock ? `🔒 Lv ${need}` : best ? fmtTime(best) : prof.done[rk] ? '✓ 완주' : '첫 완주 +30'}</span>`;
+    el.title = lock ? `레벨 ${need}에 열려요` : best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '완주함' : '첫 완주 보너스 +30';
+    /* 2026-12-08 무무 님: 「순서를 달리기 누른 후 방향을 묻는 창이 나와야 자연스러울 것」 — 고를 때는 마지막에 고른 방향으로 바로 불러옴 */
+    el.onclick = () => { if (cfg.course !== i) { el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); }, 30); } };
     box.appendChild(el);
   });
   $('btnTest').classList.toggle('on', cfg.test);
-  { const need = unlockLv(course), lock = !window.__unlockAll && levelOf(prof.xp).level < need; $('btnRide').classList.toggle('locked', lock); $('btnRide').dataset.lock = lock ? `🔒 레벨 ${need}에 열려요` : ''; }
+  { const need = unlockLv(course), lock = !window.__unlockAll && levelOf(prof.xp).level < need; $('btnRide').classList.toggle('locked', lock); $('rideLock').textContent = lock ? `🔒 레벨 ${need}에 열려요` : ''; } /* 2026-12-08 무무 님: 달리기 단추 아래에 */
   renderCourseInfo();
 }
 /** 코스 고르기 화면의 왼쪽 설명 창: 지금 고른 코스의 이름·한 줄 소개·고도 그림·수치·방향·날씨·내 기록 (있는 자료만 보여 줌 — 새 소개 글·난이도 등급은 정해진 기준이 없어 넣지 않음) */
@@ -578,17 +578,17 @@ const exitApp = async () => {
 };
 
 /** 순환 코스 방향 선택창 */
-function openDir(c, i, el) {
+function openDir(c, i, then) { /* 달리기를 누르면 뜸: 방향을 고르면(바뀌었으면 다시 불러온 뒤) 바로 출발 */
   const L = dirLabels(c), cur = (cfg.dirs || {})[c.id] === 'rev' ? 1 : 0;
   $('dTitle').textContent = `🔁 ${c.name} — 어느 방향으로 돌까요?`;
   $('dSub').textContent = `한 바퀴 ${(c.length / 1000).toFixed(1)} km · 출발점은 같아요`;
   ['dFwd', 'dRev'].forEach((id, k) => {
-    const b = $(id); b.innerHTML = `${L[k][0]}<small>${L[k][1]}</small>`; b.classList.toggle('sel', cfg.course === i && cur === k);
+    const b = $(id); b.innerHTML = `${L[k][0]}<small>${L[k][1]}</small>`; b.classList.toggle('sel', cur === k);
     b.onclick = () => {
       $('mDir').classList.remove('show'); const dir = k ? 'rev' : 'fwd';
-      if (cfg.course === i && cur === k) return;
+      if (cfg.course === i && cur === k) { then(); return; }
       cfg.dirs = cfg.dirs || {}; cfg.dirs[c.id] = dir; saveCfg();
-      el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(`${L[k][0]} · ${wxText()}`, 3000); }, 30);
+      setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); then(); }, 30);
     };
   });
   $('dCancel').onclick = () => $('mDir').classList.remove('show');
@@ -791,6 +791,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function startRide() {
   { const need = unlockLv(course); if (!window.__unlockAll && levelOf(prof.xp).level < need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요`, 2600); return; } } /* 잠긴 코스는 출발 못 함(시험 주행 포함) */
+  { const base = COURSES[cfg.course]; if (base.kind === 'loop' && !base.oneway && !startRide.dirOk) { openDir(base, cfg.course, () => { startRide.dirOk = true; try { startRide(); } finally { startRide.dirOk = false; } }); return; } } /* 순환 코스: 달리기를 누른 뒤 방향을 물음 */
   goLandscape();
   resetRide(); simT = 0; P.cam.set(0, 0, 0); P.look.set(0, 0, 0);
   mode = 'ride'; document.body.dataset.screen = 'ride';
@@ -969,21 +970,20 @@ $('dgCopy').onclick = async () => {
 };
 $('btnRide').onclick = startRide;
 $('btnGo').onclick = () => setPage('course'); $('btnHome').onclick = () => setPage('home'); $('btnAvatarHome').onclick = () => openAvatar(false);
-/* 코스 목록: 마우스로 끌기·휠로 좌우 넘기기 (터치는 원래 밀어서 넘어감) */
+/* 코스 목록: 마우스로 끌어 위아래로 넘기기 (2026-12-08 한 줄 목록으로 바뀌어 세로로) */
 (() => {
   const box = $('courses'); let down = false, moved = false, x0 = 0, s0 = 0, vx = 0, lastX = 0, lastT = 0;
-  box.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') return; down = true; moved = false; x0 = lastX = e.clientX; s0 = box.scrollLeft; vx = 0; lastT = performance.now(); box.style.scrollSnapType = 'none'; });
+  box.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') return; down = true; moved = false; x0 = lastX = e.clientY; s0 = box.scrollTop; vx = 0; lastT = performance.now(); box.style.scrollSnapType = 'none'; });
   addEventListener('pointermove', (e) => {
-    if (!down) return; const dx = e.clientX - x0;
+    if (!down) return; const dx = e.clientY - x0;
     if (Math.abs(dx) > 6) moved = true;
-    if (moved) { box.scrollLeft = s0 - dx; const t = performance.now(); vx = (e.clientX - lastX) / Math.max(1, t - lastT); lastX = e.clientX; lastT = t; box.classList.add('dragging'); }
+    if (moved) { box.scrollTop = s0 - dx; const t = performance.now(); vx = (e.clientY - lastX) / Math.max(1, t - lastT); lastX = e.clientY; lastT = t; box.classList.add('dragging'); }
   });
   addEventListener('pointerup', () => {
     if (!down) return; down = false; box.classList.remove('dragging');
-    let v = vx * 16; const glide = () => { if (Math.abs(v) < 0.5) { box.style.scrollSnapType = ''; return; } box.scrollLeft -= v; v *= 0.92; requestAnimationFrame(glide); }; glide(); // 손을 놓으면 미끄러지듯 멈춤
+    let v = vx * 16; const glide = () => { if (Math.abs(v) < 0.5) { box.style.scrollSnapType = ''; return; } box.scrollTop -= v; v *= 0.92; requestAnimationFrame(glide); }; glide(); // 손을 놓으면 미끄러지듯 멈춤
   });
   box.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true); // 끌기 끝에 카드가 눌리지 않게
-  box.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 })();
 $('tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (!t) return; cfg.tab = t.dataset.tab; saveCfg(); renderMenu(); });
 /* 일시정지·그만하기 (브라우저 확인창 대신 앱 안의 창을 씀 — 확인창은 화면을 멈추게 할 수 있음) */
