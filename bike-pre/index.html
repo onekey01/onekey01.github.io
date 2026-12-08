@@ -49,7 +49,7 @@ button.on{background:var(--accent);color:#1b1300;border-color:transparent;font-w
 #tabs{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}#tabs button{padding:8px 14px;font-size:16px}#tabs button.sel{background:var(--accent);color:#1b1300;font-weight:800}
 #courses{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:min(300px,40vh);width:min(560px,100%);align-self:flex-end;padding-right:4px} /* 2026-12-08 한 줄 목록 */
 #courses::-webkit-scrollbar{width:6px}#courses::-webkit-scrollbar-thumb{background:rgba(255,255,255,.3);border-radius:3px}
-.course{display:grid;grid-template-columns:1fr auto auto 104px;gap:14px;align-items:center;padding:9px 14px;border-radius:14px;background:var(--panel);border:2px solid var(--line);backdrop-filter:blur(8px);cursor:pointer;flex:0 0 auto}.course .ckm,.course .cup{font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right}.course .cbest{margin:0;min-height:0;text-align:right;font-weight:700}
+.course{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;padding:9px 14px;border-radius:14px;background:var(--panel);border:2px solid var(--line);backdrop-filter:blur(8px);cursor:pointer;flex:0 0 auto}.course .ckm,.course .cup{font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right}.course .cbest{margin:0;min-height:0;text-align:right;font-weight:700}
 .course.sel{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,176,32,.25)}.course.locked{opacity:.55;filter:grayscale(.7)}.course.locked .cbest{color:#ffd27a;font-weight:700}#btnRide.locked{background:#555b63;color:#d8dde3;cursor:not-allowed}#rideCol{display:flex;flex-direction:column;align-items:center;gap:6px}#rideLock{font-size:15px;font-weight:700;color:#ffd27a;min-height:0}#rideLock:empty{display:none}
 .cname{font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.csub{color:var(--sub);font-size:14px;margin:2px 0 8px}
 .course canvas{width:100%;height:70px;display:block}
@@ -163,10 +163,14 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 #rotate .ph{width:90px;height:150px;border:5px solid var(--accent);border-radius:16px;animation:turn 2s ease-in-out infinite}
 @keyframes turn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (orientation:portrait){#rotate{display:flex}}
+#intro{position:fixed;inset:0;z-index:40;display:none;cursor:pointer;touch-action:none}#intro.show{display:block}#intro canvas{position:absolute;inset:0}
+#intro .ib{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:min(860px,92vw);box-sizing:border-box;background:rgba(10,14,20,.8);border:1px solid var(--line);border-radius:18px;padding:14px 22px;backdrop-filter:blur(6px);max-height:min(34vh,230px);overflow:hidden}
+#intro .it{font-size:24px;font-weight:800}#intro .is{color:var(--accent);font-size:14px;font-weight:700;margin:2px 0 8px}#intro .id{font-size:16px;line-height:1.55;white-space:pre-line}#intro .il{color:#ffd27a;font-weight:800;margin-top:6px}#intro .il:empty{display:none}#intro .ih{position:absolute;right:16px;top:12px;font-size:12px;color:var(--sub)}
 </style>
 </head>
 <body data-screen="menu" data-page="home">
 <canvas id="gl"></canvas>
+<div id="intro"><canvas></canvas><div class="ib"><div class="it"></div><div class="is"></div><div class="id"></div><div class="il"></div><div class="ih">화면을 누르면 건너뛰어요</div></div></div>
 <div id="loading">3D 세계를 준비하고 있어요…</div>
 
 <div id="rotate"><div class="ph"></div><div style="font-size:24px;font-weight:800">태블릿을 가로로 돌려 주세요</div><div style="color:var(--sub)">무무 라이딩은 가로 화면에서만 동작해요</div></div>
@@ -265,8 +269,9 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 12:33</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 12:39</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
+  <div class="row"><div class="d">코스 소개 보기<small>코스를 고를 때 위성사진 위로 코스 선이 깔렸다가 도화선처럼 타들어가며 출발점으로 다가가는 소개를 보여 줍니다. 화면을 누르면 건너뛰어요.</small></div><input type="checkbox" id="sIntro"></div>
   <div class="row"><div class="d">소리 크기<small>빗소리·바람·타이어·따르륵 소리와 동물 울음소리의 크기. 맨 왼쪽은 소리 없음.</small></div><input type="range" id="sVol" min="0" max="100" step="5" style="width:180px"></div>
   <div class="row"><div class="d">밤낮<small>「자동」은 지금 시각과 그 코스가 있는 곳의 해 뜨고 지는 때를 따라갑니다. 밤에는 가로등이 켜져요. 저녁에 타도 낮 풍경으로 달리고 싶으면 「늘 낮」을 고르세요.</small></div><select id="sDay" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="auto">자동 (실제 시각)</option><option value="day">늘 낮</option><option value="dusk">노을</option><option value="night">밤</option></select></div>
   <div class="row"><div class="d">그래픽 품질<small>「높음」은 그림자와 선명한 화면, 「보통」은 그림자를 끄고 가볍게, 「낮음」은 화면을 조금 흐리게 하고 나무·풀을 줄여 느린 기기에서도 돌아가게 합니다. 버벅이면 자동으로 한 단계씩 낮아져요.</small></div><select id="sQuality" style="font-size:18px;padding:8px;border-radius:10px;background:#0f1720;color:#fff;border:1px solid var(--line)"><option value="high">높음</option><option value="low">보통</option><option value="min">낮음</option></select></div>
@@ -364,6 +369,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=79c8c6d0"></script>
+<script src="app.js?b=92a1a146"></script>
 </body>
 </html>

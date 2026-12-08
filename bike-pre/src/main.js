@@ -19,6 +19,7 @@ import { sfxStart, sfxUpdate, sfxThunder, sfxBlip } from './sfx.js';
 import { makeThunder } from './thunder.js';
 addEventListener('pointerdown', () => { sfxStart(); }, { passive: true }); /* 소리는 화면을 한 번 누른 뒤에야 낼 수 있음(브라우저 규칙) */
 import { loadHiresIndex, HIRES_CREDIT, liveUrl } from './hires.js';
+import { playIntro } from './intro.js';
 import { BLDG_CREDIT, loadOsmBuildings } from './bldg.js';
 import { makeMinimap } from './minimap.js';
 import { stepSpeed } from './physics.js';
@@ -492,12 +493,11 @@ function renderMenu() {
     const one = c.kind === 'outback' && c.real, dl = c.oneway ? '실내 · 한 방향' : c.kind === 'loop' ? dirLabels(c)[rev ? 1 : 0][0] : '';
     const need = unlockLv(c), lock = !window.__unlockAll && levelOf(prof.xp).level < need; /* 잠긴 코스 (__unlockAll: 자동 시험용) */
     const el = document.createElement('div'); el.className = 'course' + (i === cfg.course ? ' sel' : '') + (lock ? ' locked' : '');
-    /* 2026-12-08 무무 님: 「지역명 눌렀을 때 나오는 하단의 정보들은 중복이 되기에 나올 필요가 없고 목록화」 — 고도 그림·설명은 왼쪽 정보창에만, 여기는 한 줄 목록 */
-    el.innerHTML = `<span class="cname">${c.flag || ''} ${c.name}</span><span class="ckm">${one ? '편도 ' + (c.len / 1000).toFixed(1) : (c.length / 1000).toFixed(1)} km</span><span class="cup">↗ ${st.climb} m</span>
-      <span class="cbest">${lock ? `🔒 Lv ${need}` : best ? fmtTime(best) : prof.done[rk] ? '✓ 완주' : '첫 완주 +30'}</span>`;
+    /* 2026-12-08 무무 님: 「지역명 눌렀을 때 나오는 하단의 정보들은 중복이 되기에 나올 필요가 없고 목록화」 — 고도 그림·설명은 왼쪽 정보창에만, 여기는 한 줄 목록. 12:38 「목록에 편도거리, 화살표 거리 표시하지 마. 왼쪽의 코스 정보에 표기된 사항들이야」 → 이름 + 잠금/기록만 */
+    el.innerHTML = `<span class="cname">${c.flag || ''} ${c.name}</span><span class="cbest">${lock ? `🔒 Lv ${need}` : best ? fmtTime(best) : prof.done[rk] ? '✓ 완주' : '첫 완주 +30'}</span>`;
     el.title = lock ? `레벨 ${need}에 열려요` : best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '완주함' : '첫 완주 보너스 +30';
     /* 2026-12-08 무무 님: 「순서를 달리기 누른 후 방향을 묻는 창이 나와야 자연스러울 것」 — 고를 때는 마지막에 고른 방향으로 바로 불러옴 */
-    el.onclick = () => { if (cfg.course !== i) { el.classList.add('loading'); setTimeout(async () => { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); }, 30); } };
+    el.onclick = () => { if (cfg.course !== i) { el.classList.add('loading'); const pr = new Promise((res) => setTimeout(async () => { try { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); } finally { res(); } }, 30)); courseIntro(i, pr); } };
     box.appendChild(el);
   });
   $('btnTest').classList.toggle('on', cfg.test);
@@ -578,6 +578,16 @@ const exitApp = async () => {
 };
 
 /** 순환 코스 방향 선택창 */
+/* 코스 소개(위성사진·도화선·설명 → 출발점으로 확대) — 2026-12-08 무무 님. 그림은 intro.js. 고를 때마다, 잠긴 코스도, 설정 「코스 소개 보기」로 끔 */
+let introRun = null;
+function courseIntro(i, loading) {
+  if (cfg.intro === false) return;
+  const c0 = COURSES[i], c = withDir(c0, (cfg.dirs || {})[c0.id]), need = unlockLv(c0), lock = !window.__unlockAll && levelOf(prof.xp).level < need, st = courseStats(c);
+  const base = { root: $('intro'), title: `${c0.flag || ''} ${c0.name}`, sub: `${c0.kind === 'outback' && c0.real ? '편도 ' + (c0.len / 1000).toFixed(1) : (c0.length / 1000).toFixed(1)} km · 오르막 ${st.climb} m · 최대 경사 ${st.maxGrade.toFixed(0)}%${c0.kind === 'loop' ? ' · 순환' : c0.kind === 'outback' ? ' · 왕복' : ''}`, desc: c0.desc || c0.sub, lock: lock ? `🔒 레벨 ${need}에 열려요` : '' };
+  introRun?.stop();
+  if (c.real && c.pts) { introRun = playIntro({ ...base, lonlat: c.pts, tile: c.country === 'KR' ? liveUrl : null, ready: loading }); return; }
+  loading.then(() => { if (cfg.course !== i || mode !== 'menu' || !world?.path) return; const P = world.path, xy = []; for (let j = 0; j <= P.n; j += Math.max(1, Math.floor(P.n / 600))) xy.push([P.x[j], P.z[j]]); introRun = playIntro({ ...base, xy, ready: true }); }); /* 가상 코스: 위성사진이 없어 다 지은 뒤 길 모양으로 */
+}
 function openDir(c, i, then) { /* 달리기를 누르면 뜸: 방향을 고르면(바뀌었으면 다시 불러온 뒤) 바로 출발 */
   const L = dirLabels(c), cur = (cfg.dirs || {})[c.id] === 'rev' ? 1 : 0;
   $('dTitle').textContent = `🔁 ${c.name} — 어느 방향으로 돌까요?`;
@@ -790,6 +800,7 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode === 'ride') keepAwake(true); });
 
 function startRide() {
+  introRun?.stop();
   { const need = unlockLv(course); if (!window.__unlockAll && levelOf(prof.xp).level < need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요`, 2600); return; } } /* 잠긴 코스는 출발 못 함(시험 주행 포함) */
   { const base = COURSES[cfg.course]; if (base.kind === 'loop' && !base.oneway && !startRide.dirOk) { openDir(base, cfg.course, () => { startRide.dirOk = true; try { startRide(); } finally { startRide.dirOk = false; } }); return; } } /* 순환 코스: 달리기를 누른 뒤 방향을 물음 */
   goLandscape();
@@ -885,7 +896,7 @@ function maybeOnboard() {
    설정을 열어도 주행은 멈추지 않고 이어짐 (2026-12-07 무무 님 22:09: 「라이딩 중 설정창을 띄워도 일시정지 되지 않도록, 라이딩은 계속 이어지도록」 — 처음엔 Claude 판단으로 멈추게 했었음).
    달리는 중에는 「실제 날씨 연동」을 못 바꾸게 잠금 — 바꾸면 코스를 통째로 다시 짓기 때문(대기실에서 바꿈) */
 const settingsClosed = () => {};
-function openSettings() { $('sWeather').disabled = mode === 'ride'; volWas = cfg.vol ?? 0.8; $('sVol').value = Math.round(volWas * 100); $('sWeather').checked = cfg.realWeather !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
+function openSettings() { $('sWeather').disabled = mode === 'ride'; volWas = cfg.vol ?? 0.8; $('sVol').value = Math.round(volWas * 100); $('sWeather').checked = cfg.realWeather !== false; $('sIntro').checked = cfg.intro !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
   $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
@@ -896,6 +907,7 @@ $('btnSaveSettings').onclick = () => {
   /* 효과음·동물 울음소리 선택은 없앰(2026-12-07 무무 님: 「기본값이 적용이어야 맞아」) — 늘 켜짐. 전에 꺼 둔 값이 남아 있어도 켬 */
   delete cfg.petSound; delete cfg.sfx;
   cfg.vol = (+$('sVol').value || 0) / 100; volWas = cfg.vol;
+  cfg.intro = $('sIntro').checked; /* 코스 소개 보기 (2026-12-08 무무 님 「이 모션을 끄고 켤 수 있도록 설정에서」) */
   const rw = $('sWeather').checked; if (rw !== cfg.realWeather && mode !== 'ride') { cfg.realWeather = rw; saveCfg(); loadCourse(cfg.course).then(() => { if (mode === 'menu') renderMenu(); toast(wxText(), 4000); }); }
   saveCfg();
   $('mSettings').classList.remove('show'); settingsClosed(); toast('설정을 저장했어요');
@@ -1097,4 +1109,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, levelPop, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, levelPop, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
