@@ -8,7 +8,7 @@ export const PATTERNS = { solid: 0, tabby: 1, spots: 2, cow: 3, calico: 4, torti
 export const PATTERN_NAMES = { solid: '민무늬', tabby: '줄무늬', spots: '점박이', cow: '젖소 얼룩', calico: '삼색', tortie: '카오스', point: '포인트' };
 
 const HEAD = /* glsl */`
-uniform vec3 cBase, cPat, cPat2, cWhite, uMin, uSize; uniform int uType; uniform vec4 uWhiteAmt; uniform float uSeed, uFine;
+uniform vec3 cBase, cPat, cPat2, cWhite, cEye, uMin, uSize; uniform int uType, uOrig; varying float vFur; uniform vec4 uWhiteAmt; uniform float uSeed, uFine;
 varying vec3 vP0; varying vec3 vN0;
 float h31(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -25,7 +25,7 @@ vec3 coatColor(){
     m *= mix(0.55, 1.0, back); col = mix(cBase, cPat, m); }
   else if (uType == 2) { float n = fbm(p * 7.5); col = mix(cBase, cPat, smoothstep(0.56, 0.62, n) * mix(0.5, 1.0, back)); }
   else if (uType == 3) { float n = fbm(p * 2.3 + 11.0); col = mix(cWhite, cPat, smoothstep(0.5, 0.53, n)); }
-  else if (uType == 4) { float w = fbm(p * 1.9 + 5.0), k = fbm(p * 2.6 + 21.0); col = w < 0.47 ? cWhite : (k < 0.5 ? cBase : cPat); col = mix(col, cWhite, smoothstep(0.42, 0.2, h)); }
+  else if (uType == 4) { float w = fbm(p * 1.9 + 5.0), k = fbm(p * 2.6 + 21.0); col = mix(cWhite, mix(cBase, cPat, smoothstep(0.48, 0.52, k)), smoothstep(0.45, 0.49, w)); /* 칸 경계를 살짝 풀어 계단처럼 보이지 않게(2026-12-08) */ col = mix(col, cWhite, smoothstep(0.42, 0.2, h)); }
   else if (uType == 5) { float k = fbm(p * 6.5) * 0.6 + fbm(p * 15.0) * 0.4; col = mix(cPat, cBase, smoothstep(0.44, 0.56, k)); }
   else if (uType == 6) { float e = max(max(smoothstep(0.8, 0.93, l), smoothstep(0.16, 0.04, l)), max(smoothstep(0.3, 0.1, h), smoothstep(0.9, 0.97, h) * step(0.6, l))); col = mix(cBase, cPat, clamp(e + (fbm(p * 4.0) - 0.5) * 0.25, 0.0, 1.0)); }
   /* 흰 부분: x 양말, y 가슴, z 입 주변, w 배 */
@@ -38,18 +38,20 @@ vec3 coatColor(){
   return col;
 }`;
 
+/** 2026-12-08 펫 모습 고르기: 모델은 색판(텍스처 한 장에 색 칸) 방식이라 눈·코·입·발바닥까지 한 재질 → 꼭짓점마다 aFur(0 = 원래 색 그대로, 1 = 털, 2 = 눈동자)를 붙여 털만 무늬로, 눈동자는 고른 색으로.
+ *  type 'orig' = 품종 원래 무늬 그대로(눈 색만 바꿈). cfg.eye = 눈 색 */
 /** 털 재질에 무늬 입히기. box = 가만히 선 자세의 몸 상자(Box3, 모델 좌표), cfg = { type, base, pat, pat2, white:[양말,가슴,입,배], seed, fine } */
 export function applyCoat(material, box, cfg) {
   const U = material.userData.coat || (material.userData.coat = {
-    cBase: { value: new THREE.Color() }, cPat: { value: new THREE.Color() }, cPat2: { value: new THREE.Color() }, cWhite: { value: new THREE.Color(0xf4f1ea) },
+    cBase: { value: new THREE.Color() }, cPat: { value: new THREE.Color() }, cPat2: { value: new THREE.Color() }, cWhite: { value: new THREE.Color(0xf4f1ea) }, cEye: { value: new THREE.Color() }, uOrig: { value: 0 },
     uMin: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(1, 1, 1) }, uType: { value: 0 }, uWhiteAmt: { value: new THREE.Vector4() }, uSeed: { value: 0 }, uFine: { value: 1 } });
   U.cBase.value.set(cfg.base ?? 0xd9903d); U.cPat.value.set(cfg.pat ?? 0x8a4a14); U.cPat2.value.set(cfg.pat2 ?? 0x222222);
   U.uMin.value.copy(box.min); U.uSize.value.copy(box.max).sub(box.min); U.uType.value = PATTERNS[cfg.type] ?? 0;
-  U.uWhiteAmt.value.set(...(cfg.white || [0, 0, 0, 0])); U.uSeed.value = cfg.seed ?? 0; U.uFine.value = cfg.fine ?? 1;
+  U.uWhiteAmt.value.set(...(cfg.white || [0, 0, 0, 0])); U.uOrig.value = cfg.type === 'orig' ? 1 : 0; U.cEye.value.set(cfg.eye ?? 0x5fa84a); U.uSeed.value = cfg.seed ?? 0; U.uFine.value = cfg.fine ?? 1;
   if (!material.userData.coatOn) { material.userData.coatOn = true; material.color.set(0xffffff);
     material.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'varying vec3 vP0; varying vec3 vN0;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vP0 = position; vN0 = normal;');
-      sh.fragmentShader = HEAD + '\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = coatColor();'); };
-    material.customProgramCacheKey = () => 'coat1'; material.needsUpdate = true; }
+      sh.vertexShader = 'attribute float aFur; varying vec3 vP0; varying vec3 vN0; varying float vFur;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vP0 = position; vN0 = normal; vFur = aFur;');
+      sh.fragmentShader = HEAD + '\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (vFur > 1.5) diffuseColor.rgb = cEye; else if (vFur > 0.5 && uOrig == 0) diffuseColor.rgb = coatColor();'); };
+    material.customProgramCacheKey = () => 'coat2'; material.needsUpdate = true; }
   return material;
 }

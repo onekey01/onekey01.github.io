@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PET_KEY } from './petkey.js';
 import { PET_KINDS, petBase } from './shop.js';
+import { applyCoat } from './coat.js';
 const loads = {};
 /* 산 모델은 암호화한 묶음(pets/p/<이름>.bin)으로 실음 — 사용 조건: 사용자가 모델 파일을 꺼내 갈 수 없게(약관 21A.3). 묶는 도구: tools/bike/petbuild.sh → petpack.mjs. 원본·glb 는 저장소에 넣지 않음 */
 async function loadPack(name) {
@@ -77,10 +78,27 @@ function planT(P, ph) { const i = Math.min(P.M - 1, Math.max(0, Math.floor(ph / 
 function phaseIn(t, W0, W1, D) { for (const s of [0, D, -D]) { const tt = t + s; if (tt >= W0 && tt < W1) return (tt - W0) / (W1 - W0); } return -1; }
 /** 달리기 동작을 넘기는 빠르기: 창 밖은 r, 창 안은 코사인으로 r → x(가운데) → r */
 function warpRate(t, r, x, W0, W1) { const u = phaseIn(t, W0, W1, warpRate.D || 1); if (u < 0) return r; const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * u); return r + (x - r) * w; }
+/** 꼭짓점마다 털(1)·눈동자(2)·그대로(0) 가르기 — 색판의 같은 색 칸을 쓰는 꼭짓점끼리 묶어, 머리 앞의 작은 묶음(눈·코·입·귀 안쪽)과 발바닥은 그대로,
+ *  그중 흰색·검정·분홍이 아니고 양 귀만큼 넓지 않은 묶음 가운데 가장 높이 있고 짙은 것을 눈동자로 봄(2026-12-08 고양이·강아지 5종 색판을 재서 정함). 모델(품종)마다 한 번 */
+function furMask(mesh) {
+  const G = mesh.geometry; if (G.attributes.aFur) return; const map = mesh.material.map, im = map?.image, uv = G.attributes.uv, P = G.attributes.position, N = P.count, f = new Float32Array(N).fill(1);
+  if (im && uv) { const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const x = cv.getContext('2d'); x.drawImage(im, 0, 0); const D = x.getImageData(0, 0, im.width, im.height).data;
+    G.computeBoundingBox(); const bb = G.boundingBox, sz = new THREE.Vector3().subVectors(bb.max, bb.min), S = new Map(), key = new Array(N);
+    for (let i = 0; i < N; i++) { const px = Math.min(im.width - 1, Math.floor(uv.getX(i) * im.width)), py = Math.min(im.height - 1, Math.floor((map.flipY ? 1 - uv.getY(i) : uv.getY(i)) * im.height)), o = (py * im.width + px) * 4;
+      const k = (D[o] >> 3) + ',' + (D[o + 1] >> 3) + ',' + (D[o + 2] >> 3); key[i] = k; let s = S.get(k); if (!s) S.set(k, s = { c: [D[o], D[o + 1], D[o + 2]], mn: [1, 1, 1], mx: [0, 0, 0], idx: [] }); s.idx.push(i);
+      const q = [(P.getX(i) - bb.min.x) / sz.x, (P.getY(i) - bb.min.y) / sz.y, (P.getZ(i) - bb.min.z) / sz.z]; for (let a = 0; a < 3; a++) { s.mn[a] = Math.min(s.mn[a], q[a]); s.mx[a] = Math.max(s.mx[a], q[a]); } }
+    let eye = null, best = -1;
+    for (const s of S.values()) { const feat = (s.mn[2] > 0.8 && s.mx[1] - s.mn[1] < 0.3) || s.mx[1] < 0.06; if (!feat) continue; for (const i of s.idx) f[i] = 0;
+      const [r, g, b] = s.c, mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx ? (mx - mn) / mx : 0;
+      if (s.mx[1] < 0.06 || mn > 200 || mx < 30 || (r > 200 && g < 175 && b > 60) /* 분홍(코·혀)만 — 노란·주황 눈(파랑 0)은 남김: 처음엔 빠져 러시안 블루·브리티시·스핑크스 눈을 못 찾았음 */ || s.mx[0] - s.mn[0] > 0.85) continue;
+      const sc = (s.mn[1] + s.mx[1]) / 2 + 0.3 * sat; if (sc > best) { best = sc; eye = s; } }
+    if (eye) for (const i of eye.idx) f[i] = 2; }
+  G.setAttribute('aFur', new THREE.BufferAttribute(f, 1));
+}
 function model(kind) {
   kind = petBase(kind); /* `cat-Simple#2` 같은 마리 번호는 떼고 품종으로 */ const K = PET_KINDS.find((k) => k.id === kind), cat = K.type === 'cat', tall = K.tall, names = cat ? CAT_CLIPS : DOG_CLIPS, g = new THREE.Group(); let mixer = null, acts = null, cur = null, dead = false, gait = 0, nat = null, cut = null, lim = 3, rate = 1, hang = 0, inner = null, baseY = 0, dur3 = 1, ph3 = 0, gaitWarp = {}, runWins = [], oldWin = [], plan = null, air = { n: 60, start: 0, len: 0 };
   Promise.all([pack(K.pack), cat ? pack('cat_anim') : null]).then(([gltf, anim]) => { if (dead) return;
-    const sc = cloneSkinned(gltf.scene); sc.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(sc, true), k = tall / (box.max.y - box.min.y);
+    const sc = cloneSkinned(gltf.scene); sc.updateMatrixWorld(true); furMesh = null; sc.traverse((o) => { if (o.isSkinnedMesh || o.isMesh) furMesh ||= o; }); const box = new THREE.Box3().setFromObject(sc, true), k = tall / (box.max.y - box.min.y);
     sc.scale.multiplyScalar(k); sc.position.y = -box.min.y * k; inner = sc; baseY = sc.position.y; sc.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); g.add(sc);
     const clips = (anim || gltf).animations;
     (window.__petDbg ||= {})[kind] = { sc, clips, names }; /* 시험용: 동작을 한 장면씩 재 보는 데 씀(화면에는 영향 없음) */
@@ -98,8 +116,13 @@ function model(kind) {
       const A = sp.air || []; let best = 0, s0 = 0; for (let i = 0; i < A.length; i++) if (A[i]) { let j = i; while (j < A.length && A[j]) j++; if (j - i > best) { best = j - i; s0 = i; } i = j; }
       if (best) W.push({ c: (s0 + best / 2) * fr, half: (best / 2 + 1) * fr, share: W.length ? 0.3 : 1 }); /* ④ 편 채 뜸: 뜬 장 + 앞뒤 한 장 */ runWins = W; oldWin = best ? [{ c: (s0 + best / 2) * fr, half: best * 1.5 * fr, share: 1 }] : []; /* oldWin: 12-07 22:23 판 방식(편 채 뜬 구간만 넓게) — 비교 사진용 */ } { const A = sp.air || []; let best = 0, s0 = 0; for (let i = 0; i < A.length; i++) if (A[i]) { let j = i; while (j < A.length && A[j]) j++; if (j - i > best) { best = j - i; s0 = i; } i = j; } air = { n: A.length || 60, start: s0, len: best }; } /* 가장 긴 체공 구간 하나 */
     (window.__petGait ||= {})[kind] = { nat: nat.map((x) => +x.toFixed(2)), cut: cut.map((x) => +x.toFixed(2)), lim: +lim.toFixed(2), measured: Object.keys(sp).length - 1, airFrac: sp.airFrac, air: (sp.air || []).join('') };
+    if (coat) setCoat(coat);
     mixer = new THREE.AnimationMixer(sc); acts = {}; for (const c of clips) acts[c.name] = mixer.clipAction(c);
   }).catch((e) => { console.warn('[pet]', e); window.__report?.('동물', e); });
+  let furMesh = null, coat = null, origMat = null; /* 펫 모습(무늬·색·눈) — 고르기 전(coat 없음)에는 모델 원래 모습 */
+  const setCoat = (c) => { coat = c; if (!furMesh) return; origMat ||= furMesh.material;
+    if (!c) { furMesh.material = origMat; return; } furMask(furMesh); if (furMesh.material === origMat) furMesh.material = origMat.clone();
+    furMesh.geometry.computeBoundingBox(); applyCoat(furMesh.material, furMesh.geometry.boundingBox, { white: c.type === 'cow' ? [0.3, 0.6, 0.6, 0.6] : [0, 0, 0, 0], seed: 3.1, ...c }); };
   const play = (name, speed) => { const a = acts[name] || acts[names[0]]; if (!a) return; a.timeScale = speed; if (cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, 0.3, false); cur = a; };
   /* 속도 → 걸음(0 서 있기 · 1 걷기 · 2 빠른 걸음 · 3 달리기). 경계에서 왔다 갔다 하지 않게 내려갈 때는 12% 낮은 속도에서 바뀜.
      동작 빠르기 = 속도 ÷ 그 동작이 어울리는 속도 → 발이 땅을 미는 빠르기가 이동 속도와 같아져 미끄러지지 않음.
@@ -114,7 +137,7 @@ function model(kind) {
     const e = lookT < 0.35 ? lookT / 0.35 : lookT < 1.45 ? 1 : (T - lookT) / 0.45, k = e * e * (3 - 2 * e);
     lookBones ||= LOOK.map(([re, deg]) => { let b = null; g.traverse((o) => { if (o.isBone && re.test(o.name)) b = o; }); return b && [b, deg * Math.PI / 180]; }).filter(Boolean);
     for (const [b, a] of lookBones) { b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(qp); qy.setFromAxisAngle(UP, a * k); b.quaternion.premultiply(qp.clone().invert().multiply(qy).multiply(qp)); } };
-  return { group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get hang() { return hang; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, /* 시험용: 속도 v 에서 한 바퀴를 n 등분한 [동작 시각, 몸 높이] */ debugAt(v, ts, cap) { const r = v / nat[3], P = makePlan(Math.max(r, 0.6), lim, dur3, runWins, tall, gaitCache[kind]?.footRange || 0, cap); return { T: P.T, f: ts.map((t) => { const s = planPh(P, ((t % P.T) + P.T) % P.T); return [s.ph, s.lift]; }) }; }, debugPlan(v, n = 12, onlyAir) { const r = v / nat[3], P = makePlan(Math.max(r, 0.6), lim, dur3, onlyAir ? oldWin : runWins, tall, onlyAir ? 0 : gaitCache[kind]?.footRange || 0); return { T: P.T, hang: P.hang, amp: P.amp, wins: runWins, dur: dur3, sep: gaitCache[kind]?.sep, air: gaitCache[kind]?.air, frames: [...Array(n)].map((_, i) => { const s = planPh(P, i / n * P.T); return [s.ph, s.lift]; }) }; }, update(dt, v) { if (!mixer) return;
+  return { setCoat, group: g, top: tall, get gait() { return gait; }, get rate() { return rate; }, get hang() { return hang; }, get looking() { return lookT >= 0; }, lookBack() { lookT = 0; }, /* 시험용: 속도 v 에서 한 바퀴를 n 등분한 [동작 시각, 몸 높이] */ debugAt(v, ts, cap) { const r = v / nat[3], P = makePlan(Math.max(r, 0.6), lim, dur3, runWins, tall, gaitCache[kind]?.footRange || 0, cap); return { T: P.T, f: ts.map((t) => { const s = planPh(P, ((t % P.T) + P.T) % P.T); return [s.ph, s.lift]; }) }; }, debugPlan(v, n = 12, onlyAir) { const r = v / nat[3], P = makePlan(Math.max(r, 0.6), lim, dur3, onlyAir ? oldWin : runWins, tall, onlyAir ? 0 : gaitCache[kind]?.footRange || 0); return { T: P.T, hang: P.hang, amp: P.amp, wins: runWins, dur: dur3, sep: gaitCache[kind]?.sep, air: gaitCache[kind]?.air, frames: [...Array(n)].map((_, i) => { const s = planPh(P, i / n * P.T); return [s.ph, s.lift]; }) }; }, update(dt, v) { if (!mixer) return;
       let up = gait; while (up < 3 && v >= cut[up]) up++; while (up > 0 && v < cut[up - 1] * 0.88) up--; gait = up;
       const r = gait ? v / nat[gait] : 1; let lift = 0; hang = 0;
       if (gait < 3) { rate = gait ? THREE.MathUtils.clamp(r, 0.55, 1.9) : 1; play(names[gait], rate); }
@@ -128,8 +151,8 @@ function model(kind) {
 }
 
 /** 동물 하나 만들기 → { group, update(dt, 속도), setName(이름), dispose() }. 이름표는 머리 위에 뜨는 작은 글자(앉아 있을 때만 보임) */
-export function makePet(kind) {
-  const p = model(kind);
+export function makePet(kind, coat = null) {
+  const p = model(kind); if (coat) p.setCoat(coat);
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false })); label.scale.set(0.5, 0.125, 1); label.position.y = p.top + 0.07; label.visible = false; p.group.add(label);
   let named = false, sayT = 0;
@@ -142,6 +165,7 @@ export function makePet(kind) {
       x.fillStyle = '#fff'; x.strokeStyle = 'rgba(15,20,28,.85)'; x.lineWidth = 5; x.beginPath(); x.roundRect(128 - w / 2, 6, w, 72, 30); x.fill(); x.stroke();
       x.beginPath(); x.moveTo(112, 76); x.lineTo(128, 104); x.lineTo(146, 76); x.closePath(); x.fill(); x.stroke(); x.fillRect(110, 66, 40, 12); // 꼬리(테두리 이음매 덮음)
       x.fillStyle = '#16202b'; x.fillText(text, 128, 44, 230); btex.needsUpdate = true; sayT = sec; bubble.visible = true; },
+    setCoat: (c) => p.setCoat(c),
     setName(name) { named = !!name; const x = cv.getContext('2d'); x.clearRect(0, 0, 256, 64); if (!name) { tex.needsUpdate = true; return; }
       x.font = '700 30px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = Math.min(240, x.measureText(name).width + 28);
       x.fillStyle = 'rgba(15,20,28,.72)'; x.beginPath(); x.roundRect(128 - w / 2, 10, w, 44, 22); x.fill(); x.fillStyle = '#fff'; x.fillText(name, 128, 33, 220); tex.needsUpdate = true; },

@@ -168,6 +168,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 #intro .it{font-size:24px;font-weight:800}#intro .is{color:var(--accent);font-size:14px;font-weight:700;margin:2px 0 8px}#intro .id{font-size:16px;line-height:1.55;white-space:pre-line;word-break:keep-all}#intro .il{color:#ffd27a;font-weight:800;margin-top:6px}#intro .il:empty{display:none}#intro .ih{position:absolute;right:16px;top:12px;font-size:12px;color:var(--sub)}
 #chList{display:flex;flex-direction:column;gap:10px;margin:8px 0}.chslot{display:block;width:100%;text-align:left;padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.06);border:2px solid var(--line)}.chslot b{display:block;font-size:18px}.chslot small{display:block;color:var(--sub);font-size:13px;margin-top:3px}.chslot.cur{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.chslot.add{border-style:dashed;border-color:var(--accent)}.chslot.lock{opacity:.55}
 #mOk{z-index:35}
+.cbox{margin:10px 0 6px;padding:10px;border-radius:12px;background:rgba(255,255,255,.05)}.cbox h3{margin:0 0 8px}.crow{display:flex;gap:10px;align-items:flex-start;margin:6px 0;font-size:13px}.crow>b{min-width:74px;padding-top:6px}.crow>div{display:flex;flex-wrap:wrap;gap:6px}.crow .cs{width:28px;height:28px;padding:0;min-width:0;border-radius:50%;border:2px solid rgba(255,255,255,.25)}.crow .cs.cur{border:3px solid #fff;box-shadow:0 0 0 2px var(--accent)}.crow .ct{padding:5px 10px;font-size:13px;min-width:0}.crow .ct.cur{background:var(--accent);color:#111}.cbox .cok{margin-top:8px;width:100%}
 .pal{margin:2px 0 12px;font-size:13px}.pal>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.pal .sw{width:30px;height:30px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.25);min-width:0}.pal .sw.cur{border:3px solid #fff;box-shadow:0 0 0 2px var(--accent)}.pal .sw.try{border:3px solid #4aa8ff}
 </style>
 </head>
@@ -285,7 +286,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 16:07</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 16:32</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">코스 소개 보기<small>코스를 고를 때 위성사진 위로 코스 선이 깔렸다가 도화선처럼 타들어가며 출발점으로 다가가는 소개를 보여 줍니다. 화면을 누르면 건너뛰어요.</small></div><input type="checkbox" id="sIntro"></div>
   <div class="row"><div class="d">소리 크기<small>빗소리·바람·타이어·따르륵 소리와 동물 울음소리의 크기. 맨 왼쪽은 소리 없음.</small></div><input type="range" id="sVol" min="0" max="100" step="5" style="width:180px"></div>
@@ -385,6 +386,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=cf3bc034"></script>
+<script src="app.js?b=03425d48"></script>
 </body>
 </html>

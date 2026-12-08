@@ -1,0 +1,21 @@
+// 펫 모습 고르기 시험 (2026-12-08): 「데려올 때 한 번, 무료, 정하면 바꿀 수 없음」 — 고르기 칸이 보이고, 고른 무늬가 입혀지고, 정하면 칸이 사라지고 다시 켜도 그대로인지
+const p=require('/home/claude/t/node_modules/puppeteer-core');const http=require('http');const fs=require('fs');const path=require('path');
+const root=path.resolve(__dirname,'../..');const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(d);});}).listen(8811);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x='')=>{console.log(c?'맞음':'틀림',m,x);if(!c)bad++;};
+(async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+await pg.evaluateOnNewDocument(()=>{if(sessionStorage.getItem('done'))return;sessionStorage.setItem('done',1);window.__day={f:1,warm:0};localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true},pet:'cat-Simple'}));localStorage.setItem('bike2.profile',JSON.stringify({xp:5000,best:{},done:{},xpFix:1,items:{'pet:cat-Simple':300}}));});
+const go=async()=>{await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1200);};
+await pg.goto('http://localhost:8811/bike/');await go();await pg.click('#btnPets');await sleep(800);
+ok(!!await pg.$('.cbox'),'아직 안 고른 펫이면 「모습 고르기」 칸이 보임');
+await pg.click('[data-ct=calico]');await sleep(300);await pg.click('[data-ce="4885208"]');await pg.waitForFunction(()=>__petDbg&&__petDbg['cat-Simple'],{timeout:60000});await sleep(500);
+const coat=()=>pg.evaluate(()=>{let m;__petDbg['cat-Simple'].sc.traverse(o=>{if(o.isMesh)m=o});const U=m.material.userData.coat;return U?{type:U.uType.value,eye:U.cEye.value.getHex(),fur:!!m.geometry.attributes.aFur}:null;});
+let c=await coat();ok(c&&c.type===4&&c.fur,'삼색을 누르면 바로 입혀 봄(무늬 4 = 삼색, 털 가름 있음)',JSON.stringify(c));
+await pg.click('[data-cok]');await sleep(400);ok(await pg.evaluate(()=>document.getElementById('mOk').classList.contains('show')),'정하기 → 「바꿀 수 없어요」 확인 창');
+await pg.click('#okYes');await sleep(600);
+const cfg=await pg.evaluate(()=>JSON.parse(localStorage.getItem('bike2.cfg')).petLooks);ok(cfg&&cfg['cat-Simple']&&cfg['cat-Simple'].type==='calico'&&cfg['cat-Simple'].eye===4885208,'정한 모습이 저장됨',JSON.stringify(cfg));
+ok(!await pg.$('.cbox'),'정한 뒤에는 고르기 칸이 사라짐(바꿀 수 없음)');
+const w=await pg.evaluate(()=>document.getElementById('shWallet').textContent);ok(/4700/.test(w),'무료 — 경험치 그대로(5000 − 고양이 300)',w);
+await pg.reload();await go();await pg.waitForFunction(()=>window.__petDbg&&__petDbg['cat-Simple'],{timeout:60000});await sleep(800);
+c=await coat();ok(c&&c.type===4&&c.eye===4885208,'다시 켜도 삼색·파란 눈 그대로',JSON.stringify(c));
+await pg.click('#btnPets');await sleep(800);ok(!await pg.$('.cbox'),'다시 켜도 고르기 칸 없음');
+console.log(bad?'틀린 것 있음':'모두 맞음','errors',errs);await b.close();srv.close();process.exit(bad?1:0);})();
