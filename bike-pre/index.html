@@ -166,6 +166,8 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 #intro{position:fixed;inset:0;z-index:40;display:none;cursor:pointer;touch-action:none}#intro.show{display:block}#intro canvas{position:absolute;inset:0}
 #intro .ib{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);width:min(860px,92vw);box-sizing:border-box;background:rgba(10,14,20,.8);border:1px solid var(--line);border-radius:18px;padding:14px 22px;backdrop-filter:blur(6px);max-height:min(34vh,230px);overflow:hidden}
 #intro .it{font-size:24px;font-weight:800}#intro .is{color:var(--accent);font-size:14px;font-weight:700;margin:2px 0 8px}#intro .id{font-size:16px;line-height:1.55;white-space:pre-line;word-break:keep-all}#intro .il{color:#ffd27a;font-weight:800;margin-top:6px}#intro .il:empty{display:none}#intro .ih{position:absolute;right:16px;top:12px;font-size:12px;color:var(--sub)}
+#chList{display:flex;flex-direction:column;gap:10px;margin:8px 0}.chslot{display:block;width:100%;text-align:left;padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.06);border:2px solid var(--line)}.chslot b{display:block;font-size:18px}.chslot small{display:block;color:var(--sub);font-size:13px;margin-top:3px}.chslot.cur{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.chslot.add{border-style:dashed;border-color:var(--accent)}.chslot.lock{opacity:.55}
+#mOk{z-index:35}
 </style>
 </head>
 <body data-screen="menu" data-page="home">
@@ -252,6 +254,16 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   <div class="actions"><button id="avCancel">취소</button><button class="primary" id="avSave">완료</button></div>
 </div><div id="avHint">캐릭터를 끌어서 돌려 볼 수 있어요</div></div>
 
+<div class="modal fit" id="mChars"><div class="sheet" style="width:min(460px,92%)">
+  <h2>🧑 캐릭터</h2>
+  <p class="lead" style="font-size:14px">처음 만든 캐릭터는 그대로 고정이에요. 레벨 10과 20이 되면 캐릭터를 하나씩 더 만들 수 있어요. 산 옷·자전거·헬멧은 모든 캐릭터가 같이 써요.</p>
+  <div id="chList"></div>
+  <div class="actions"><button id="chClose">닫기</button></div>
+</div></div>
+<div class="modal fit" id="mOk"><div class="sheet" style="width:min(420px,92%);text-align:center">
+  <h2 id="okTitle"></h2><p class="lead" id="okText"></p>
+  <div class="actions"><button id="okNo">다시 볼게요</button><button class="primary" id="okYes">네, 만들게요</button></div>
+</div></div>
 <div class="modal fit side" id="mShop"><div class="sheet mab shop">
   <h2 style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span id="shTitle">🛒 상점</span> <span id="shWallet"></span></h2>
   <div id="shBody"></div>
@@ -271,7 +283,7 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
 </div></div>
 
 <div class="modal fit" id="mSettings"><div class="sheet">
-  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 13:27</small></h2>
+  <h2>설정 <small id="buildTag" style="font-size:13px;font-weight:400;color:var(--sub);margin-left:8px">판 12-08 13:42</small></h2>
   <div class="row"><div class="d">실제 날씨 연동<small>코스 현지의 지금 날씨(비·눈·안개·구름)와 바람을 그대로 가져옵니다. 맞바람이면 느려지고 뒷바람이면 빨라져요. 끄면 늘 맑고 바람이 없어요.</small></div><input type="checkbox" id="sWeather" style="width:34px;height:34px"></div>
   <div class="row"><div class="d">코스 소개 보기<small>코스를 고를 때 위성사진 위로 코스 선이 깔렸다가 도화선처럼 타들어가며 출발점으로 다가가는 소개를 보여 줍니다. 화면을 누르면 건너뛰어요.</small></div><input type="checkbox" id="sIntro"></div>
   <div class="row"><div class="d">소리 크기<small>빗소리·바람·타이어·따르륵 소리와 동물 울음소리의 크기. 맨 왼쪽은 소리 없음.</small></div><input type="range" id="sVol" min="0" max="100" step="5" style="width:180px"></div>
@@ -371,6 +383,6 @@ td em{font-style:normal;font-size:12px;background:rgba(255,176,32,.25);color:var
   window.addEventListener('unhandledrejection',function(e){var r=e.reason;window.__report('약속 거절',(r&&r.message?r.message:String(r))+(r&&r.stack?'\n'+String(r.stack).split('\n').slice(0,4).join('\n'):''));});
 })();
 </script>
-<script src="app.js?b=e79fd5c3"></script>
+<script src="app.js?b=cbf1029f"></script>
 </body>
 </html>

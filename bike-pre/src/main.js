@@ -40,7 +40,9 @@ const DEF = { quality: 'high', weight: 70, ratio: 3.5, test: false, realWeather:
 const cfg = Object.assign({}, DEF, store.get('bike2.cfg', {}));
 let cloud = null;
 const localData = () => ({ prof, cfg, history: store.get('bike2.history', []) });
-const saveCfg = () => { store.set('bike2.cfg', cfg); cloud?.push(localData()); };
+/* 캐릭터 여러 개(2026-12-08): cfg.chars[i] = { look, nick }, cfg.char = 지금 타는 캐릭터. 나머지 코드는 늘 cfg.look·cfg.nick(지금 캐릭터)을 보므로 저장할 때 그 칸에 되적어 둠 */
+const syncChar = () => { if (cfg.chars && cfg.chars[cfg.char | 0]) cfg.chars[cfg.char | 0] = JSON.parse(JSON.stringify({ look: cfg.look || {}, nick: cfg.nick || '' })); };
+const saveCfg = () => { syncChar(); store.set('bike2.cfg', cfg); cloud?.push(localData()); };
 const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profile', {}));
 // 코스 자료가 바뀐 코스는 예전 최고 기록을 비교할 수 없으므로 지움 (길이·높이가 달라짐)
 const COURSE_VER = { namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
@@ -640,17 +642,40 @@ function renderAvatarUI() {
     return `<div class="mrow"><b>${label}</b><div class="sd"><small>${x.left}</small><input type="range" data-s="${key}" min="${x.lo}" max="${x.hi}" step="0.01" value="${avDraft.shape?.[key] ?? 1}"><small>${x.right}</small></div></div>`;
   }).join('');
 }
+/* 캐릭터는 처음 만든 대로 고정(2026-12-08 무무 님 「케릭터 설정은 최초 구글 로그인 했을 때 기준으로 고정」) — 만들기 창은 ① 첫 로그인(first) ② 새 캐릭터(new, Lv10·Lv20)에만 열림.
+   저장 전에 「나중에 바꿀 수 없어요」 확인. 첫 캐릭터는 건너뛸 수 없음(건너뛰면 기본 모습으로 영원히 고정되므로) */
+let avNew = false;
 function openAvatar(first) {
-  avZoom = false; avYaw = 0; $('avHint').style.display = ''; avFirst = !!first; avDraft = { ...lookOf() }; avDraft.shape = { ...DEFAULT_LOOK.shape, ...(avDraft.shape || {}) }; for (const m of MODELS) avLoad(m.id).catch(() => {}); // 다른 성별 모델도 미리 불러 둠 → 누르면 바로 바뀜 $('avNick').value = cfg.nick || '';
-  $('avCancel').textContent = first ? '기본 모습으로 시작' : '취소'; $('avTitle').textContent = first ? '내 캐릭터 만들기' : '캐릭터 바꾸기';
+  if (!first) return openChars();
+  avNew = first === 'new';
+  avZoom = false; avYaw = 0; $('avHint').style.display = ''; avFirst = first === true; avDraft = avNew ? { ...DEFAULT_LOOK, ...randomClothes() } : { ...lookOf() }; avDraft.shape = { ...DEFAULT_LOOK.shape, ...(avDraft.shape || {}) }; for (const m of MODELS) avLoad(m.id).catch(() => {}); // 다른 성별 모델도 미리 불러 둠 → 누르면 바로 바뀜 $('avNick').value = cfg.nick || '';
+  $('avNick').value = avNew ? '' : cfg.nick || ''; $('avCancel').textContent = '취소'; $('avCancel').style.display = avNew ? '' : 'none'; $('avTitle').textContent = avNew ? `새 캐릭터 만들기 (${(cfg.chars || []).length + 1}번째)` : '내 캐릭터 만들기';
   renderAvatarUI(); avCam = true; $('mAvatar').classList.add('show'); document.body.classList.add('av'); // 메뉴를 숨겨 캐릭터가 가리지 않게 (data-screen 을 바꾸면 달리기 화면이 보임)
 }
 function closeAvatar(save) {
-  if (save) { cfg.look = JSON.parse(JSON.stringify(avDraft)); cfg.nick = $('avNick').value.trim().slice(0, 12); } // JSON: 계정 저장소는 빈 값(undefined)을 못 받음
-  if (save || avFirst) cfg.avatarDone = true;
-  saveCfg(); avDraft = null; avCam = false; $('mAvatar').classList.remove('show'); document.body.classList.remove('av'); applyAvatar(); showName();
-  toast(save ? '캐릭터를 저장했어요. 「캐릭터 설정」에서 다시 바꿀 수 있어요' : avFirst ? '기본 모습으로 시작해요. 「캐릭터 설정」에서 언제든 바꿀 수 있어요' : '바꾸지 않았어요', 3500);
+  if (save && !closeAvatar.ok) { askOk('이대로 만들까요?', '캐릭터 모습과 이름은 나중에 바꿀 수 없어요.', () => { closeAvatar.ok = true; try { closeAvatar(true); } finally { closeAvatar.ok = false; } }); return; }
+  const look = save ? JSON.parse(JSON.stringify(avDraft)) : null, nick = $('avNick').value.trim().slice(0, 12); // JSON: 계정 저장소는 빈 값(undefined)을 못 받음
+  if (save && avNew) { syncChar(); cfg.chars.push({ look, nick }); cfg.char = cfg.chars.length - 1; cfg.look = look; cfg.nick = nick; }
+  else if (save) { cfg.look = look; cfg.nick = nick; cfg.avatarDone = true; cfg.chars = [{ look, nick }]; cfg.char = 0; }
+  saveCfg(); avDraft = null; avCam = false; $('mAvatar').classList.remove('show'); document.body.classList.remove('av'); applyAvatar(); applyLook(); showName();
+  toast(save ? (avNew ? '새 캐릭터를 만들었어요! 지금 이 캐릭터로 달려요' : '캐릭터를 만들었어요!') : '만들지 않았어요', 3500); avNew = false;
 }
+/* 확인 창(앱 안 — 브라우저 확인창은 화면을 멈추게 할 수 있음) */
+function askOk(title, text, yes) { $('okTitle').textContent = title; $('okText').textContent = text; $('okYes').onclick = () => { $('mOk').classList.remove('show'); yes(); }; $('okNo').onclick = () => $('mOk').classList.remove('show'); $('mOk').classList.add('show'); }
+/* 캐릭터 고르기·추가 (2026-12-08 무무 님 「케릭터 추가를 가능하되 레벨 10마다 하나씩 추가 가능」 — 처음 것 + Lv10 + Lv20, 최대 3) */
+const CHAR_LV = [1, 10, 20];
+function charsInit() { if (!cfg.chars && cfg.avatarDone) { cfg.chars = [JSON.parse(JSON.stringify({ look: lookOf(), nick: cfg.nick || '' }))]; cfg.char = 0; store.set('bike2.cfg', cfg); } } /* 전부터 쓰던 계정: 지금 모습이 첫 캐릭터로 고정 */
+function useChar(i) { syncChar(); cfg.char = i; cfg.look = JSON.parse(JSON.stringify(cfg.chars[i].look)); cfg.nick = cfg.chars[i].nick || ''; saveCfg(); applyAvatar(); applyLook(); showName(); }
+function openChars() {
+  charsInit(); const lv = levelOf(prof.xp).level, ch = cfg.chars || [];
+  $('chList').innerHTML = CHAR_LV.map((need, i) => { const c = ch[i];
+    if (c) return `<button class="chslot${(cfg.char | 0) === i ? ' cur' : ''}" data-i="${i}"><b>${i + 1}. ${c.nick || '이름 없음'}</b><small>${(cfg.char | 0) === i ? '지금 타는 중' : '누르면 이 캐릭터로 달려요'}</small></button>`;
+    if (i === ch.length && lv >= need) return `<button class="chslot add" data-new="1"><b>＋ 새 캐릭터 만들기</b><small>레벨 ${need} 보상</small></button>`;
+    return `<div class="chslot lock"><b>🔒 ${i + 1}번째 캐릭터</b><small>레벨 ${need}에 만들 수 있어요</small></div>`; }).join('');
+  $('mChars').classList.add('show');
+}
+$('chList').addEventListener('click', (e) => { const b = e.target.closest('.chslot'); if (!b) return; if (b.dataset.new) { $('mChars').classList.remove('show'); openAvatar('new'); return; } const i = +b.dataset.i; if (isNaN(i)) return; if (i !== (cfg.char | 0)) { useChar(i); toast(`「${cfg.nick || (i + 1) + '번째 캐릭터'}」로 바꿨어요`, 2500); } openChars(); });
+$('chClose').onclick = () => $('mChars').classList.remove('show');
 $('avRows').addEventListener('click', (e) => {
   const b = e.target.closest('button'), box = b?.parentElement, key = box?.dataset.key; if (!b || !key || !avDraft) return;
   const row = AV_ROWS.find((r) => r[2] === key);
@@ -898,6 +923,7 @@ function maybeOnboard() {
   if (!cfg.bodyAsked) return openBody();
   if (!cfg.look?.rolled) { cfg.look = { ...(cfg.look || {}), ...randomClothes() }; saveCfg(); applyAvatar(); } // 옷 색: 계정마다 처음 한 번만 무작위로 정함
   if (!cfg.avatarDone) return openAvatar(true);
+  charsInit();
 }
 
 /* ---------------- 설정 ---------------- */
@@ -1122,4 +1148,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, levelPop, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
