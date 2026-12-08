@@ -166,6 +166,7 @@ export function makePet(kind, coat = null) {
       x.beginPath(); x.moveTo(112, 76); x.lineTo(128, 104); x.lineTo(146, 76); x.closePath(); x.fill(); x.stroke(); x.fillRect(110, 66, 40, 12); // 꼬리(테두리 이음매 덮음)
       x.fillStyle = '#16202b'; x.fillText(text, 128, 44, 230); btex.needsUpdate = true; sayT = sec; bubble.visible = true; },
     setCoat: (c) => p.setCoat(c),
+    quiet(on) { if (on) { bubble.visible = false; label.visible = false; } }, /* 인증샷 찍는 순간: 말풍선·이름표가 사진에 떠 보이지 않게(다음 장면에 update 가 되살림) */
     setName(name) { named = !!name; const x = cv.getContext('2d'); x.clearRect(0, 0, 256, 64); if (!name) { tex.needsUpdate = true; return; }
       x.font = '700 30px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = Math.min(240, x.measureText(name).width + 28);
       x.fillStyle = 'rgba(15,20,28,.72)'; x.beginPath(); x.roundRect(128 - w / 2, 10, w, 44, 22); x.fill(); x.fillStyle = '#fff'; x.fillText(name, 128, 33, 220); tex.needsUpdate = true; },

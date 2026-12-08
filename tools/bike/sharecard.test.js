@@ -1,0 +1,20 @@
+// 인증샷 시험 (2026-12-08): 라이딩 끝 화면에 사진+지도+기록 카드(1080×1350)가 뜨고, 달리는 중 사진을 찍어 두었고, 내려받기 이름이 날짜로 되는지
+const p=require('/home/claude/t/node_modules/puppeteer-core'),http=require('http'),fs=require('fs'),path=require('path');
+const root='/home/claude/onekey01.github.io';const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(d);});}).listen(8812);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{const course=process.argv[2]||'namsan',D=+(process.argv[3]||900);const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));pg.on('console',m=>{if(m.type()==='warning'||m.type()==='error')errs.push(m.text().slice(0,200))});
+await pg.evaluateOnNewDocument((c)=>{window.__unlockAll=1;window.__day={f:1,warm:0};localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:c,test:true,avatarDone:true,bodyAsked:true,nick:'무무',look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true},pet:'cat-Simple',petLooks:{'cat-Simple':{type:'calico',base:14258237,pat:2236448,eye:4885208}}}));localStorage.setItem('bike2.profile',JSON.stringify({xp:5000,best:{},done:{},xpFix:1,items:{'pet:cat-Simple':300}}));},course);
+await pg.goto('http://localhost:8812/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1500);
+await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(1500);await pg.evaluate(()=>{const b=document.getElementById('dFwd');if(b&&b.offsetParent)b.click();});await sleep(2500);
+await pg.evaluate((D)=>{const r=__bike.ride;r.d=D;r.moving=260;r.v=7;r.climb=84;r.kj=96;},D);await sleep(2500);
+const shot=await pg.evaluate(()=>!!__bike.ride.photo);
+await pg.evaluate(()=>__bike.endRide());await sleep(1500);
+await pg.screenshot({path:'/tmp/card_modal.png'});
+const src=await pg.evaluate(()=>document.getElementById('sumCard').src);fs.writeFileSync('/tmp/card.png',Buffer.from(src.split(',')[1],'base64'));
+let bad=0;const ok=(c,m,x='')=>{console.log(c?'맞음':'틀림',m,x);if(!c)bad++;};
+ok(shot,'달리는 중에 사진을 찍어 둠');
+const info=await pg.evaluate(()=>new Promise(r=>{const im=document.getElementById('sumCard');const f=()=>r({w:im.naturalWidth,h:im.naturalHeight,fn:im.dataset.fn,show:document.getElementById('mSummary').classList.contains('show')});im.complete?f():im.onload=f;}));
+ok(info.show&&info.w===1080&&info.h===1350,'끝 화면에 인증샷 카드 1080×1350',JSON.stringify(info));
+ok(/^무무라이딩_\d{8}_\d{4}\.png$/.test(info.fn),'내려받기 이름 = 무무라이딩_날짜_시각.png',info.fn);
+const pe=errs.filter(e=>!/Failed to load|net::|ERR_|403/.test(e));ok(!pe.length,'오류 없음',pe.join(' | '));
+console.log(bad?'틀린 것 있음':'모두 맞음');await b.close();srv.close();process.exit(bad?1:0);})();

@@ -7,6 +7,7 @@ import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
 import { ITEMS, GEAR, SLOTS, PALETTE, PAINT, GEAR_DEFAULT, randomColor, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById, needFor } from './shop.js';
 import { makePet } from './pets.js';
+import { snapRider, drawCard, photoPose } from './sharecard.js';
 import { loadAvatar } from './avatar.js';
 import { MODELS, SKINS, HAIRS, EYES, SHIRTS, SHORTS, SHAPES, HAIRSTYLES, EYESHAPES, NOSES, MOUTHS, faceOf, randomClothes, DEFAULT_LOOK } from './looks.js';
 import { loadSky } from './sky.js';
@@ -901,7 +902,9 @@ function startRide() {
   if (!cfg.test && BT.sensor.state !== 'on') bt.resume(); /* 지난번 센서가 꺼져 있다가 켜졌을 수 있음 */
   toast(cfg.test ? '시험 모드로 출발! (센서 없이 흉내 내는 중)' : BT.sensor.state === 'on' ? '페달을 밟으면 출발해요' : '센서가 연결되지 않았어요. 왼쪽 위 「센서」 표시를 확인해 주세요', cfg.test || BT.sensor.state === 'on' ? 3500 : 6000);
 }
+function takePhoto() { pet?.obj.quiet?.(true); try { ride.photo = snapRider(renderer, camera, () => (post ? post.render() : renderer.render(scene, camera)), photoPose(rider, ride.shotN || 0)); } catch (e) { console.warn('[photo]', e); } }
 function endRide() {
+  if (!ride.photo && ride.moving >= 3) { ride.shotN = 1; takePhoto(); } /* 짧게 달려 아직 사진이 없으면 지금 한 장 */
   const gained = ride.test ? 0 : rideXp(); /* 시험 모드 주행은 경험치 없음 */
   const lvBefore = ride.startLevel;
   if (!ride.test) { prof.xp += gained; saveProf(); }
@@ -922,11 +925,22 @@ function endRide() {
   ];
   $('sumRows').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
   $('sumNote').textContent = ride.test ? '시험 모드로 달려서 기록·경험치는 남기지 않았어요.' : ride.moving < 10 ? '10초 미만이라 기록은 저장하지 않았어요.' : saved ? (ride.test ? '기록에 저장했어요 (시험 모드 표시).' : '기록에 저장했어요.') : '기록 저장에 실패했어요 (저장 공간 문제).';
+  { /* 인증샷 카드 */ const P = world.path, n = P.x.length, step = Math.max(1, Math.floor(n / 600)), pts = []; for (let i = 0; i < n; i += step) pts.push([P.x[i], P.z[i]]);
+    const L = P.len || (n - 1) * P.step, laps = ride.d >= L ? 1 : 0, done = laps ? pts.length - 1 : Math.round((ride.d / L) * (pts.length - 1)), dt = new Date();
+    const card = drawCard({ photo: ride.photo, pts, done, title: course.name, date: `${dt.getFullYear()}. ${dt.getMonth() + 1}. ${dt.getDate()}  ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
+      rows: [['거리', (ride.d / 1000).toFixed(2) + ' km'], ['운동 시간', fmtTime(ride.moving)], ['평균 속도', ride.moving ? ((ride.d / 1000) / (ride.moving / 3600)).toFixed(1) + ' km/h' : '-'], ['오른 높이', Math.round(ride.climb) + ' m'], [ride.kcalEst ? '칼로리(추정)' : '칼로리', Math.round(ride.kj) + ' kcal'], ['평균 심박', ride.hrN ? Math.round(ride.hrSum / ride.hrN) + ' bpm' : '-']],
+      nick: cfg.nick, level: lvAfter, xp: gained });
+    const fn = `무무라이딩_${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}_${String(dt.getHours()).padStart(2, '0')}${String(dt.getMinutes()).padStart(2, '0')}.png`;
+    $('sumCard').src = card.toDataURL('image/png'); $('sumCard').dataset.fn = fn; ride.card = card;
+    $('sumShare').style.display = navigator.canShare ? '' : 'none'; }
   $('mSummary').classList.add('show');
   mode = 'menu'; document.body.dataset.screen = 'menu'; page = 'home'; document.body.dataset.page = 'home'; menuBoxAt = -1e9; keepAwake(false);
-  ride.d = 0; ride.v = 0; cadence = 0; renderMenu();
+  ride.d = 0; ride.v = 0; cadence = 0; ride.photo = null; ride.shotAt = null; ride.shotN = 0; renderMenu();
 }
 
+$('sumSave').onclick = () => { const a = document.createElement('a'); a.href = $('sumCard').src; a.download = $('sumCard').dataset.fn || '무무라이딩.png'; a.click(); toast('사진을 내려받았어요', 2000); };
+$('sumShare').onclick = () => { const c = ride.card; if (!c) return; c.toBlob(async (b) => { const f = new File([b], $('sumCard').dataset.fn || '무무라이딩.png', { type: 'image/png' });
+  try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: '무무 라이딩', text: '오늘의 라이딩 🚴' }); else toast('이 기기에서는 바로 공유가 안 돼요. 「사진 내려받기」로 저장해 올려 주세요', 3500); } catch (e) { if (e.name !== 'AbortError') toast('공유하지 못했어요', 2500); } }, 'image/png'); };
 /* ---------------- 기록 ---------------- */
 function showHistory() {
   const h = store.get('bike2.history', []), now = new Date();
@@ -1167,6 +1181,8 @@ function loop() {
   { const ry = rider.root.rotation.y; /* 효과음(sfx.js): 비 = 날씨 강수량, 바람 = 날씨 바람 − 내 속도(몸이 느끼는 바람), 타이어·라쳇 = 속도·페달 */
     sfxUpdate({ on: mode === 'ride' && !ride.paused, v: ride.v, cadence, rain: wxKind === 'rain' ? Math.min(1, (WX?.precip || 0.5) / 4) + 0.01 : 0, wind: Math.hypot(windV.x - Math.sin(ry) * ride.v, windV.y - Math.cos(ry) * ride.v), vol: cfg.vol ?? 0.8 }); /* 소리 크기: 설정의 막대(0~1, 기본 0.8) */ }
   if (post) post.render(); else renderer.render(scene, camera);
+  /* 인증샷 사진(sharecard.js): 달리는 중 처음 15초 뒤, 그다음 60초마다 한 장 — 마지막 것을 씀. 화면에는 안 보이게 그린 즉시 원래 카메라로 되돌림 */
+  if (mode === 'ride' && !ride.paused && ride.v > 1.5 && ride.moving > 15 && ride.moving - (ride.shotAt ?? -1e9) > 60) { ride.shotAt = ride.moving; ride.shotN = (ride.shotN || 0) + 1; takePhoto(); }
   requestAnimationFrame(loop);
 }
 
@@ -1205,4 +1221,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, endRide, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
