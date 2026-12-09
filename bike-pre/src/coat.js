@@ -24,8 +24,13 @@ vec3 coatColor(){
     float m = mix(smoothstep(0.1, 0.5, legs) * 0.85, smoothstep(0.25, 0.6, body), smoothstep(0.34, 0.5, h));
     m *= mix(0.55, 1.0, back); col = mix(cBase, cPat, m); }
   else if (uType == 2) { float n = fbm(p * 7.5); col = mix(cBase, cPat, smoothstep(0.56, 0.62, n) * mix(0.5, 1.0, back)); }
-  else if (uType == 3) { float n = fbm(p * 2.3 + 11.0), t = 0.38 + 0.24 * uWhite; col = mix(cWhite, cPat, smoothstep(t, t + 0.03, n)); }
-  else if (uType == 4) { float w = fbm(p * 1.9 + 5.0), k = fbm(p * 2.6 + 21.0); col = mix(cWhite, mix(cBase, cPat, smoothstep(0.48, 0.52, k)), smoothstep(0.3 + 0.3 * uWhite - 0.02, 0.3 + 0.3 * uWhite + 0.02, w)); /* 흰 부분 양(2026-12-09): 막대로 문턱을 옮김 */ /* 칸 경계를 살짝 풀어 계단처럼 보이지 않게(2026-12-08) */ col = mix(col, cWhite, smoothstep(0.42, 0.2, h) * smoothstep(0.0, 0.5, uWhite)); /* 삼색 흰 배·다리도 「흰 부분」 막대를 따름 — 0 이면 없음 */ }
+  /* 등에서 먼 정도 d (2026-12-09 무무 님: 「털 색의 배치는 유전자 특성 상 등에서 시작해서 신체 말단으로 퍼진다」) — 색소 세포가 등줄기에서 배·발·가슴·주둥이·꼬리 끝으로 퍼져 가다
+     닿지 못한 곳이 하얗게 남음. 0 = 등줄기, 1 = 배 아래·발끝. 흰 부분은 d 가 큰 곳(말단)부터, 막대를 올릴수록 등 쪽으로 차오름 → 많으면 머리 위·꼬리·등에만 색(반 무늬) */
+  float dn = (fbm(p * 3.2 + 40.0) - 0.5) * 0.22;
+  float dors = clamp(0.5 * (1.0 - h / 0.66) + 0.3 * (0.5 - 0.5 * vN0.y) + 0.22 * smoothstep(0.9, 1.0, l) * smoothstep(0.78, 0.6, h) + 0.2 * smoothstep(0.62, 0.86, l) * smoothstep(0.42, 0.2, h), 0.0, 1.0) / 0.72 + dn; /* ÷0.72: 실제로 나오는 값(0~0.72)을 0~1 로 펴서 막대 중간이면 다리·배까지 오게(처음엔 45 에서 발끝만 하얬음) */
+  float wt = 1.15 - uWhite * 1.15, W = smoothstep(wt, wt + 0.05, dors);
+  if (uType == 3) { float n = fbm(p * 2.3 + 11.0); /* 젖소: 얼룩도 등 쪽에 몰리게 — 등에서 멀수록 흰 바탕이 이김 */ col = mix(cPat, cWhite, max(smoothstep(0.5, 0.53, n + dors * 0.35 - 0.12), W)); }
+  else if (uType == 4) { float k = fbm(p * 2.6 + 21.0); col = mix(cWhite, mix(cBase, cPat, smoothstep(0.48, 0.52, k)), 1.0 - W); /* 삼색: 주황·검정은 등 쪽, 흰색은 말단부터 */ }
   else if (uType == 5) { float k = fbm(p * 6.5) * 0.6 + fbm(p * 15.0) * 0.4; col = mix(cPat, cBase, smoothstep(0.44, 0.56, k)); }
   else if (uType == 6) { float e = max(max(smoothstep(0.8, 0.93, l), smoothstep(0.16, 0.04, l)), max(smoothstep(0.3, 0.1, h), smoothstep(0.9, 0.97, h) * step(0.6, l))); col = mix(cBase, cPat, clamp(e + (fbm(p * 4.0) - 0.5) * 0.25, 0.0, 1.0)); }
   /* 부위별 무늬 넣기/빼기 (2026-12-09 무무 님 「부위별 지정」): 얼굴·등·옆구리와 배·다리·꼬리. 뺀 부위는 바닥색(젖소·삼색은 흰색, 그 밖은 바탕색) */
@@ -33,13 +38,7 @@ vec3 coatColor(){
     float legs = smoothstep(0.35, 0.31, h) * (1.0 - tail) * (1.0 - face), backw = smoothstep(0.47, 0.51, h) * (1.0 - tail) * (1.0 - face) * (1.0 - legs), side = clamp(1.0 - tail - face - legs - backw, 0.0, 1.0);
     float on = face * uReg.x + backw * uReg.y + side * uReg.z + legs * uReg.w + tail * uRegT;
     vec3 ground = (uType == 3 || uType == 4) ? cWhite : cBase; col = mix(ground, col, clamp(on, 0.0, 1.0)); }
-  /* 흰 부분: x 양말, y 가슴, z 입 주변, w 배 */
-  float wn = (fbm(p * 5.0 + 40.0) - 0.5) * 0.06;
-  float sock = step(h + wn, 0.02 + uWhiteAmt.x * 0.22) * step(0.001, uWhiteAmt.x);
-  float chest = smoothstep(0.0, 0.05, uWhiteAmt.y) * step(0.56 - uWhiteAmt.y * 0.12, l) * step(l, 0.86) * step(h + wn, 0.08 + uWhiteAmt.y * 0.5) * step(abs(s), 0.2 + uWhiteAmt.y * 0.7); /* 막대를 줄이면 0 에 가깝게 작아지도록(처음엔 조금만 올려도 앞다리·가슴이 다 하얬음) */
-  float muz = smoothstep(0.0, 0.05, uWhiteAmt.z) * step(0.955 - uWhiteAmt.z * 0.1, l + wn) * step(h, 0.74 + uWhiteAmt.z * 0.1);
-  float belly = smoothstep(0.0, 0.05, uWhiteAmt.w) * step(vN0.y, -0.8 + uWhiteAmt.w * 0.95) * step(0.2, l) * step(h, 0.6);
-  col = mix(col, cWhite, clamp(sock + chest + muz + belly, 0.0, 1.0));
+  if (uType != 3 && uType != 4) col = mix(col, cWhite, W); /* 그 밖의 무늬도 흰 부분은 같은 규칙(말단부터) — 예전 양말·가슴·입·배 따로 정하던 것 대신 */
   return col;
 }`;
 
@@ -57,6 +56,6 @@ export function applyCoat(material, box, cfg) {
     material.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
       sh.vertexShader = 'attribute float aFur; varying vec3 vP0; varying vec3 vN0; varying float vFur;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vP0 = position; vN0 = normal; vFur = aFur;');
       sh.fragmentShader = HEAD + '\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (vFur > 1.5) diffuseColor.rgb = cEye; else if (vFur > 0.5 && uOrig == 0) diffuseColor.rgb = coatColor();'); };
-    material.customProgramCacheKey = () => 'coat3'; material.needsUpdate = true; }
+    material.customProgramCacheKey = () => 'coat4'; material.needsUpdate = true; }
   return material;
 }
