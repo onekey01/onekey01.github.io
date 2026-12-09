@@ -414,13 +414,21 @@ function updateCamera(dt, menu) {
     const at = new THREE.Vector3(...(sc.at || [0, 0.75, 0])).applyAxisAngle(new THREE.Vector3(0, 1, 0), rider.root.rotation.y).add(rp); // at: 자전거 기준 바라볼 점
     camera.position.set(at.x + Math.sin(a) * sc.dist, rp.y + sc.hgt, at.z + Math.cos(a) * sc.dist); camera.lookAt(at); return; }
   setAvatarView(menu ? (avCam ? 'av' : page === 'home' ? 'menu' : 'course') : null);
-  if (menu && avCam) { // 캐릭터 만들기: 캐릭터를 가까이, 오른쪽 선택 창을 피해 화면 왼쪽에 보이게 천천히 돎
-    const a = rider.root.rotation.y + 1.3 + avYaw, rp = rider.avatar ? rider.avatar.box.getWorldPosition(new THREE.Vector3()) : rider.root.position; // 자전거 옆에 선 캐릭터를 가운데로
-    avZ += ((avZoom ? 1 : 0) - avZ) * Math.min(1, dt * 4); // 전신 ↔ 얼굴 가까이 부드럽게
-    const hy = rider.avatar ? rider.avatar.B.J_Bip_C_Head.getWorldPosition(new THREE.Vector3()).y - rp.y + 0.07 : 1.55, L = THREE.MathUtils.lerp, a2 = a - 0.25 * avZ;
-    camera.position.set(rp.x + Math.sin(a2) * L(2.5, 0.75, avZ), rp.y + L(1.3, hy + 0.03, avZ), rp.z + Math.cos(a2) * L(2.5, 0.75, avZ)); camera.lookAt(rp.x, rp.y + L(0.98, hy, avZ), rp.z);
-    return; // 카메라는 키와 상관없이 고정 — 키 막대를 움직이면 크기 차이가 그대로 보이게 (2026-11-28: 키에 맞춰 움직였더니 차이가 안 보였음)
+  if (menu && avCam) { /* 꾸미기 카메라 (2026-12-09 무무 님: 「펫 커스텀 시 화면이 펫으로 줌인되어 자세히 보면서」, 캐릭터도 인벤토리·아이템샵·캐릭터 만들기에서 같은 형태로)
+     지금 고르는 것에 따라 다가갈 곳: 전신 / 머리(헬멧·고글·얼굴) / 몸(상의·장갑) / 다리(하의) / 발(신발) / 자전거 / 펫. 자리를 옮길 때는 부드럽게 미끄러져 감. 끌면(avYaw) 그 둘레를 돎 */
+    const f = camFocus(), V = THREE.Vector3, rp = rider.avatar ? rider.avatar.box.getWorldPosition(new V()) : rider.root.position.clone();
+    const hy = rider.avatar ? rider.avatar.B.J_Bip_C_Head.getWorldPosition(new V()).y - rp.y + 0.07 : 1.55;
+    let look, dist, up, a = rider.root.rotation.y + 1.3 + avYaw;
+    if (f === 'pet' && pet) { const g = pet.obj.group, h = petH(); look = g.position.clone().add(new V(0, h * 0.55, 0)); dist = Math.max(0.7, h * 2.6); up = h * 0.5; a = g.rotation.y + 0.75 + avYaw; }
+    else if (f === 'bike') { look = rider.root.position.clone().add(new V(0, 0.62, 0)); dist = 2.2; up = 0.5; a = rider.root.rotation.y - Math.PI / 2 - 0.3 + avYaw; /* 캐릭터가 선 쪽 반대편에서 — 앞에서 보면 캐릭터가 자전거를 가림 */ }
+    else { const T = { full: [0.98, 2.5, 0.32], head: [hy, 0.75, 0.03], torso: [hy - 0.42, 1.05, 0.1], legs: [0.55, 1.15, 0.15], feet: [0.12, 0.9, 0.25] }[f] || [0.98, 2.5, 0.32];
+      look = rp.clone().setY(rp.y + T[0]); dist = T[1]; up = T[2]; if (f === 'head') a -= 0.25; }
+    const want = new V(look.x + Math.sin(a) * dist, look.y + up, look.z + Math.cos(a) * dist), k = Math.min(1, dt * 4);
+    if (!avCamCur) avCamCur = { p: want.clone(), l: look.clone() }; avCamCur.p.lerp(want, k); avCamCur.l.lerp(look, k);
+    camera.position.copy(avCamCur.p); camera.lookAt(avCamCur.l);
+    return; // 키와 상관없이 고정 — 키 막대를 움직이면 크기 차이가 그대로 보이게 (2026-11-28)
   }
+  avCamCur = null;
   if (menu && page === 'course') { // 코스 고르기: 고른 코스의 출발점 둘레를 천천히 돎
     const t = performance.now() / 1000 * 0.15, r = 9;
     P.cam.set(rider.root.position.x + Math.sin(t) * r, rider.root.position.y + 3.2, rider.root.position.z + Math.cos(t) * r);
@@ -618,6 +626,14 @@ function openDir(c, i, then) { /* 달리기를 누르면 뜸: 방향을 고르�
 
 /* ---------------- 캐릭터 만들기 (2026-11-28, 결정 사항: tools/bike/PLAN-profile.md) ----------------
    첫 로그인 때 신체정보 다음에 한 번 뜨고, 「꾸미기」에서 다시 열 수 있음. 고르면 바로 캐릭터에 입혀 보여 주고, 저장해야 cfg.look·cfg.nick 에 남음 */
+/* 꾸미기 카메라가 다가갈 곳 (updateCamera): 상점·인벤토리는 고른 아이템의 칸, 펫 화면은 펫, 캐릭터 만들기는 얼굴 줄이면 머리 */
+let avCamCur = null;
+const SLOT_FOCUS = { helmet: 'head', goggle: 'head', top: 'torso', glove: 'torso', bottom: 'legs', shoe: 'feet', bike: 'bike' };
+function camFocus() {
+  if (shop) { if ((shop.mode === 'pet' || shop.mode === 'petshop') && pet) return 'pet';
+    const id = shop.pick?.startsWith('paint:') ? shop.pick.split(':').slice(1, 3).join(':') : shop.pick, g = id && itemById(id); return SLOT_FOCUS[g?.slot] || (shop.zoom ? 'head' : 'full'); }
+  return avZoom ? 'head' : 'full'; }
+function petH() { return PET_KINDS.find((k) => k.id === petBase(pet.id))?.tall || 0.35; } /* 품종 키(m) — 상자로 재면 이름표·말풍선까지 들어가 커짐 */
 let avZ = 0, avYaw = 0, avDraft = null, avZoom = false, avCam = false, avFirst = false, avViewOn = false;
 // 첫 화면에서 캐릭터가 설 빈자리 = 위 단추 줄 아래 ~ 코스 탭 위, 왼쪽 메뉴의 오른쪽. 화면 크기마다 다르므로 실제 배치를 읽어 맞춤 (0.4초마다 다시 읽음)
 //  ※ 2026-11-28: 처음엔 「오른쪽 10%·위 20%, 거리 6 m」로 고정 → 1280×800에서는 맞았지만 캐릭터가 작았고 다른 화면에서는 어긋날 수 있었음
@@ -819,6 +835,10 @@ function renderShop() {
       + `<div class="crow"><b>무늬</b><div>` + COATS.map(([k, n]) => `<button class="ct${cur.type === k ? ' cur' : ''}" data-ct="${k}">${n}</button>`).join('') + '</div></div>'
       + (cur.type === 'orig' ? '' : row(cur.type === 'calico' ? '바탕(주황 칸)' : '바탕 색', 'cb', FUR, cur.base)) + (two ? row(cur.type === 'calico' ? '얼룩(검은 칸)' : '무늬 색', 'cp', FUR, cur.pat) : '')
       + `<div class="crow"><b>눈 색</b><div><button class="ct${cur.eye == null ? ' cur' : ''}" data-ce="-1">원래 눈</button>` + PET_EYES.map(([n, c]) => `<button class="cs${cur.eye === c ? ' cur' : ''}" data-ce="${c}" title="${n}" style="background:${hexc(c)}"></button>`).join('') + '</div></div>'
+      + (cur.type === 'orig' ? '' : (two ? `<div class="crow"><b>배치</b><div><button class="ct" data-cseed="1">🔀 다른 배치</button></div></div>`
+        + `<div class="crow"><b>무늬 크기</b><div class="crng"><span>작게</span><input type="range" min="0" max="100" value="${cur.size ?? 50}" data-csize="1"><span>크게</span></div></div>` : '')
+        + `<div class="crow"><b>흰 부분</b><div class="crng"><span>없음</span><input type="range" min="0" max="100" value="${cur.white ?? (['cow', 'calico'].includes(cur.type) ? 50 : 0)}" data-cwhite="1"><span>많이</span></div></div>`
+        + (two ? `<div class="crow"><b>무늬 넣을 곳</b><div>` + [['face', '얼굴'], ['back', '등'], ['side', '옆구리·배'], ['legs', '다리'], ['tail', '꼬리']].map(([k, n]) => `<button class="ct${(cur.regions || {})[k] === false ? '' : ' cur'}" data-creg="${k}">${n}</button>`).join('') + '</div></div>' : ''))
       + `<button class="primary cok" data-cok="1">이 모습으로 정하기</button></div>`;
     const cut = html.indexOf('<h3>🎁 첫 친구'); html = cut > 0 ? html.slice(0, cut) + box + html.slice(cut) : html + box; } }
   $('shBody').innerHTML = html;
@@ -840,11 +860,17 @@ function openShop(mode = 'item') {
 }
 function closeShop() { shop = null; avCam = false; avZoom = false; document.body.classList.remove('av'); $('mShop').classList.remove('show'); applyAvatar(); applyLook(); applyPet(); renderMenu(); }
 const resetTry = () => { shop.tryGear = {}; shop.tryColor = {}; shop.tryBike = null; shop.pet = cfg.pet || ''; };
+$('shBody').addEventListener('input', (e) => { /* 펫 무늬 크기·흰 부분 막대: 끄는 동안 칸을 다시 그리지 않고(막대가 끊김) 펫에만 바로 입힘 */
+  const t = e.target, pid = cfg.pet || ''; if (!shop || !pid || !(t.dataset.csize || t.dataset.cwhite)) return;
+  const cur = shop.coatTry?.id === pid ? { ...shop.coatTry.look } : { type: 'orig', base: COAT_DEF.orig[0], pat: COAT_DEF.orig[1], eye: null };
+  if (t.dataset.csize) cur.size = +t.value; else cur.white = +t.value; shop.coatTry = { id: pid, look: cur }; applyPet(); });
 $('shBody').addEventListener('click', (e) => {
   if (!shop) return;
-  { const pid = cfg.pet || '', t = e.target.closest('[data-ct],[data-cb],[data-cp],[data-ce],[data-cok]'); if (t && pid) {
+  { const pid = cfg.pet || '', t = e.target.closest('[data-ct],[data-cb],[data-cp],[data-ce],[data-cok],[data-cseed],[data-creg]'); if (t && pid) {
     const cur = shop.coatTry?.id === pid ? { ...shop.coatTry.look } : { type: 'orig', base: COAT_DEF.orig[0], pat: COAT_DEF.orig[1], eye: null };
-    if (t.dataset.ct) { cur.type = t.dataset.ct; [cur.base, cur.pat] = COAT_DEF[cur.type]; }
+    if (t.dataset.ct) { cur.type = t.dataset.ct; [cur.base, cur.pat] = COAT_DEF[cur.type]; delete cur.white; }
+    if (t.dataset.cseed) cur.seed = Math.round(Math.random() * 9000) / 100 + 1; /* 다른 배치: 같은 무늬를 새로 섞음 */
+    if (t.dataset.creg) cur.regions = { ...(cur.regions || {}), [t.dataset.creg]: (cur.regions || {})[t.dataset.creg] === false };
     if (t.dataset.cb) cur.base = +t.dataset.cb; if (t.dataset.cp) cur.pat = +t.dataset.cp; if (t.dataset.ce) cur.eye = +t.dataset.ce < 0 ? null : +t.dataset.ce;
     if (t.dataset.cok) { const nm = (cfg.petNames || {})[pid] || itemById('pet:' + pid)?.name; askOk('이 모습으로 정할까요?', `「${nm}」의 무늬와 색은 한 번 정하면 다시 바꿀 수 없어요.`, () => { cfg.petLooks = { ...(cfg.petLooks || {}), [pid]: cur }; saveCfg(); shop.coatTry = null; applyPet(); renderShop(); toast('모습을 정했어요 🐾', 2000); }); return; }
     shop.coatTry = { id: pid, look: cur }; applyPet(); renderShop(); return; } }

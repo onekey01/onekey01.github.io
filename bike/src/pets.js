@@ -122,7 +122,8 @@ function model(kind) {
   let furMesh = null, coat = null, origMat = null; /* 펫 모습(무늬·색·눈) — 고르기 전(coat 없음)에는 모델 원래 모습 */
   const setCoat = (c) => { coat = c; if (!furMesh) return; origMat ||= furMesh.material;
     if (!c) { furMesh.material = origMat; return; } furMask(furMesh); if (furMesh.material === origMat) furMesh.material = origMat.clone();
-    furMesh.geometry.computeBoundingBox(); applyCoat(furMesh.material, furMesh.geometry.boundingBox, { white: c.type === 'cow' ? [0.3, 0.6, 0.6, 0.6] : [0, 0, 0, 0], seed: 3.1, ...c }); };
+    furMesh.geometry.computeBoundingBox(); const wk = (c.white ?? (['cow', 'calico'].includes(c.type) ? 50 : 0)) / 100; /* 막대 값(0~100) → 셰이더 값. 크기 50 = 보통(fine 1), 흰 부분 = 양말·가슴·입·배 + 젖소·삼색 흰 칸 */
+    applyCoat(furMesh.material, furMesh.geometry.boundingBox, { ...c, seed: c.seed ?? 3.1, fine: 1.5 - (c.size ?? 50) / 100, whiteK: wk, white: [wk * 0.6, wk * 0.9, wk * 0.8, wk * 0.9].map((v) => (wk < 0.05 ? 0 : v)) }); };
   const play = (name, speed) => { const a = acts[name] || acts[names[0]]; if (!a) return; a.timeScale = speed; if (cur === a) return; a.reset().play(); if (cur) cur.crossFadeTo(a, 0.3, false); cur = a; };
   /* 속도 → 걸음(0 서 있기 · 1 걷기 · 2 빠른 걸음 · 3 달리기). 경계에서 왔다 갔다 하지 않게 내려갈 때는 12% 낮은 속도에서 바뀜.
      동작 빠르기 = 속도 ÷ 그 동작이 어울리는 속도 → 발이 땅을 미는 빠르기가 이동 속도와 같아져 미끄러지지 않음.
