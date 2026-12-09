@@ -235,6 +235,7 @@ export class Rider {
    *  선 자세에서 가장 낮은 발(신발·고무신 포함) 꼭짓점을 재서 그 아래가 바닥 + 1.2 cm 가 되게 올리고 내림. 체격·키·신발이 바뀔 때마다 다시 잼 */
   groundFeet() {
     const b = this.avatar?.box; if (!b || !this.standing) return; b.position.y = 0; this.root.updateMatrixWorld(true);
+    if (this.avatar.shoes?.gomuOn) this.avatar.buildGomu(); /* 고무신은 지금 선 자세의 발에 맞춰 다시 빚음 — 쉬는 자세에서 빚으면 여자 모델(발 펴기)에서 발이 신 위로 떴음 */
     const lo = this.avatar.lowestY(); if (!isFinite(lo)) return; b.position.y = (this.root.position.y + 0.012 - lo) / (this.height || 1); this.root.updateMatrixWorld(true);
   }
   /** 키: 자전거까지 통째로 키움·줄임 (무무 님 결정: 「자전거도 키에 맞춰 크기 조절」). 몸 원점이 바닥(바퀴 닿는 곳)이라 바퀴는 땅에 그대로 붙음 */
