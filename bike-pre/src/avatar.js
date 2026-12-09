@@ -292,7 +292,7 @@ export class Avatar {
     const orig = new Map(), cleat = new Map();
     for (const o of meshes) { const ms = [].concat(o.material); orig.set(o, o.material); cleat.set(o, (() => { const c = ms.map((m) => { const k = m.clone(); if (!/Outline/.test(m.name)) { for (const t of ['map', 'shadeMultiplyTexture']) if (t in k) k[t] = null; } return k; }); return Array.isArray(o.material) ? c : c[0]; })()); }
     const sk = meshes[0].skeleton, bp = (b) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[sk.bones.indexOf(b)]).invert());
-    const strapM = new THREE.MeshToonMaterial({ color: 0xf2f2f2 }), plateM = new THREE.MeshToonMaterial({ color: 0x1c1c1e }), deco = [], gomu = [], rubM = new THREE.MeshToonMaterial({ color: 0x1a1a1c });
+    const strapM = new THREE.MeshToonMaterial({ color: 0xf2f2f2 }), plateM = new THREE.MeshToonMaterial({ color: 0x1c1c1e }), deco = [], gomu = [], rubM = new THREE.MeshPhysicalMaterial({ color: 0x18181a, roughness: 0.32, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide }); /* 고무 광택 */
     for (const s of ['L', 'R']) { const foot = this.B[bn('Foot', s)], toe = this.B[bn('ToeBase', s)]; if (!foot || !toe || !sk.bones.includes(foot)) continue;
       const fp = bp(foot), tp = bp(toe), F = Math.sign(tp.z - fp.z) || -1, pts = [];
       for (const o of meshes) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); if (Math.abs(x - fp.x) < 0.08 && y < fp.y + 0.04 && Math.sign(x) === Math.sign(fp.x || 1)) pts.push([x, y, z]); } }
@@ -304,10 +304,25 @@ export class Avatar {
         g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 16, 0.0042, 5, false), strapM)); }
       const zc = F * (zMin + (zMax - zMin) * 0.72), plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.04), plateM); plate.position.set(fp.x, ySole - 0.0025, zc); g.add(plate);
       g.position.copy(fp).negate(); g.visible = false; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); foot.add(g); deco.push(g);
-      /* 검정 고무신(2026-12-09): 앞코를 뿔처럼 붙여 봤으나 원래 구두 모양 위에서는 뿔이 튀어나온 것처럼 보여 뺌 — 지금은 매끈한 검은 고무 한 색(모양은 기본 신발) */ }
+      /* 검정 고무신 모양(2026-12-09 무무 님 「고무신 모양을 새로 만듦」): 구두(모델 신발)는 숨기고 고무신을 새로 빚음.
+         발뒤꿈치→앞코로 단면 22개를 이어 붙임 — 뒤·가운데는 위가 트인 U자(발등이 보임), 앞 40%는 발가락을 덮는 닫힌 둥근 단면, 맨 끝은 가늘어지며 위로 들린 뾰족한 「코」.
+         폭·위치는 그 자리 구두 겉면을 재서(PLAN 규칙: 겉면 기준) 조금 좁게, 바닥은 밑창 높이 + 1cm 띄움(땅에 묻히지 않게) */
+      { const N = 22, M = 24, pos = [], idx = [], len = zMax - zMin, X0 = [], X1 = [], YC = [], zAt = (t) => zMin + len * (0.02 + t * 0.98);
+        for (let i = 0; i <= N; i++) { const zt = F * Math.min(zAt(i / N), zMax - 0.004), sl = pts.filter((p) => Math.abs(p[2] - zt) < 0.008);
+          const x0 = sl.length ? Math.min(...sl.map((p) => p[0])) : fp.x - 0.03, x1 = sl.length ? Math.max(...sl.map((p) => p[0])) : fp.x + 0.03, cx = (x0 + x1) / 2;
+          X0.push(x0); X1.push(x1); YC.push(Math.max(ySole + 0.03, ...sl.filter((p) => Math.abs(p[0] - cx) < 0.012).map((p) => p[1]))); }
+        for (let r = 0; r < 3; r++) for (const A of [X0, X1, YC]) { const B = A.slice(); for (let i = 1; i < N; i++) A[i] = (B[i - 1] + B[i] * 2 + B[i + 1]) / 4; } /* 단면 잰 값이 들쭉날쭉해 가장자리가 울퉁불퉁했음 → 고르게 */
+        for (let i = 0; i <= N; i++) { const t = i / N, tipK = THREE.MathUtils.smoothstep(t, 0.88, 1.0), cx = (X0[i] + X1[i]) / 2, aw = ((X1[i] - X0[i]) / 2) * 1.03 * (1 - 0.92 * tipK) + 0.001;
+          const lift = 0.026 * tipK * tipK, yb = ySole + 0.01 + lift * 0.7, top = Math.max(yb + 0.012, Math.min(YC[i] + 0.003, t < 0.55 ? yb + 0.062 : 1) * (1 - tipK) + (yb + 0.014) * tipK), /* 뒤쪽 테는 낮고 고르게(발목 쪽 구두 높이를 따라가 뾰족하게 솟았음) */ hb = (top - yb) / 2, yc = yb + hb; /* 높이 = 그 자리 구두 윗면(발등·발가락을 덮음) */
+          const gap = (2.3 - 0.5 * (1 - THREE.MathUtils.smoothstep(t, 0.05, 0.3))) * (1 - THREE.MathUtils.smoothstep(t, 0.5, 0.64)), /* 뒤꿈치는 테를 조금 더 감싸 높게 */ sweep = Math.PI * 2 - gap;
+          for (let j = 0; j <= M; j++) { const an = -Math.PI / 2 + (j / M - 0.5) * sweep, cs = Math.cos(an), sn = Math.sin(an), sy = Math.sign(sn) * Math.pow(Math.abs(sn), sn < 0 ? 0.35 : 1);
+            pos.push(cx + aw * cs, yc + hb * sy, F * (zAt(t) + 0.022 * tipK)); } } /* 앞코를 발끝보다 2cm 더 내밀어 발(양말)이 비져나오지 않게 */
+        for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a0 = i * (M + 1) + j, b0 = a0 + M + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+        const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals();
+        const k = new THREE.Group(), shoe = new THREE.Mesh(gg, rubM); k.add(shoe); k.position.copy(fp).negate(); k.visible = false; shoe.castShadow = true; shoe.frustumCulled = false; foot.add(k); gomu.push(k); } }
     this.shoes = { meshes, orig, cleat, deco, gomu, strapM };
   }
-  setShoes(kind, color) { const S = this.shoes; if (!S) return; const gm = kind === 'gomusin', cl = kind === 'cleat' || gm, c = new THREE.Color(gm ? 0x1a1a1c : color ?? 0xffffff); /* 고무신은 무늬 없는 한 색(클릿과 같은 매끈한 재질) */
+  setShoes(kind, color) { const S = this.shoes; if (!S) return; for (const o of S.meshes) o.visible = kind !== 'gomusin'; /* 고무신은 새로 빚은 모양을 쓰고 구두는 숨김 */ const gm = kind === 'gomusin', cl = kind === 'cleat' || gm, c = new THREE.Color(gm ? 0x1a1a1c : color ?? 0xffffff); /* 고무신은 무늬 없는 한 색(클릿과 같은 매끈한 재질) */
     for (const o of S.meshes) { o.material = cl ? S.cleat.get(o) : S.orig.get(o);
       for (const m of [].concat(o.material)) { if (/Outline/.test(m.name)) continue; const t = cl ? c.clone() : new THREE.Color(0xffffff).lerp(c, color == null ? 0 : 0.55);
         m.color?.copy(t); m.shadeColorFactor?.copy(t).multiplyScalar(cl ? 0.7 : 0.85); } }

@@ -23,7 +23,7 @@ import { loadHiresIndex, HIRES_CREDIT, liveUrl } from './hires.js';
 import { playIntro } from './intro.js';
 import { BLDG_CREDIT, loadOsmBuildings } from './bldg.js';
 import { makeMinimap } from './minimap.js';
-import { stepSpeed } from './physics.js';
+import { stepSpeed, BIKE_PERF } from './physics.js';
 import { roadRules, laneSign } from './roads.js';
 const minimap = makeMinimap(document.getElementById('mmap'), document.getElementById('cmp'));
 import { fetchWeather, classify, windVec, makePrecip, WIND, KIND_KO } from './weather.js';
@@ -128,12 +128,15 @@ const plaza = buildPlaza(scene); // 전용 출발 장소 (첫 화면·캐릭터 
 // 모습은 cfg.look (캐릭터 만들기에서 고름, 없으면 DEFAULT_LOOK). 모델은 한 번 불러오면 담아 두고 다시 씀(성별을 바꿔도 다시 받지 않음)
 /* 입은 아이템(2026-12-08 아이템샵): cfg.look.gear = { 칸: value }, cfg.look.colors = { 아이템 id: 색 } — 캐릭터마다. 자전거 소재는 cfg.bike(계정), 그 색은 colors['bike:<소재>'].
    나머지 코드(아바타)는 예전처럼 shirt·shorts·helmet·helmetColor 를 보므로 여기서 아이템으로부터 채워 줌. 반팔 티·반바지의 처음 색 = 예전에 받은 무작위 옷 색 */
-const gearOf = (L, over = {}) => ({ ...GEAR_DEFAULT, ...(L.helmet === 'road' ? { helmet: 'road' } : {}), ...(L.gear || {}), ...over }); /* 전에 자전거 헬멧을 쓰던 사람은 그대로 */
+const gearOf = (L, over = {}) => { const g = { ...GEAR_DEFAULT, ...(L.helmet === 'road' ? { helmet: 'road' } : {}), ...(L.gear || {}), ...over }; if (!over.shoe && g.shoe === 'sneaker' && !owns(prof?.items, 'shoe:sneaker')) g.shoe = 'gomusin'; return g; }; /* 운동화가 파는 물건이 되어(12-09) 안 산 사람은 고무신 */ /* 전에 자전거 헬멧을 쓰던 사람은 그대로 */
 function colorOf(L, id, over = {}) { if (over[id] !== undefined) return over[id]; const g = GEAR.find((x) => x.id === id); if (g?.fixColor !== undefined) return g.fixColor; const c = (L.colors || {})[id]; if (c !== undefined) return c;
   return id === 'top:tee' ? L.shirt : id === 'bottom:shorts' ? L.shorts : id === 'helmet:road' ? L.helmetColor ?? 0xf4f4f4 : g?.defColor ?? 0x8a9099; }
 function dressed(L, gOver = {}, cOver = {}) { const g = gearOf(L, gOver); return { ...L, gear: g, shirt: colorOf(L, 'top:' + g.top, cOver), shorts: colorOf(L, 'bottom:' + g.bottom, cOver), helmet: g.helmet, helmetColor: colorOf(L, 'helmet:road', cOver),
   gogglesKind: g.goggle, gogglesColor: colorOf(L, 'goggle:' + g.goggle, cOver), gloveKind: g.glove, gloveColor: colorOf(L, 'glove:' + g.glove, cOver), shoeKind: g.shoe, shoeColor: colorOf(L, 'shoe:' + g.shoe, cOver), topKind: g.top, bottomKind: g.bottom }; }
 const avCache = {}, lookOf = () => dressed({ ...DEFAULT_LOOK, ...(cfg.look || {}) });
+/** 자전거 성능 한 줄: 대나무 대비 무게·공기 저항·동력 손실 */
+const perfText = (v) => { const b = BIKE_PERF.bamboo, q = BIKE_PERF[v]; if (!q) return ''; if (v === 'bamboo') return `무게 ${b.kg} kg (기본)`;
+  return `무게 ${q.kg} kg · 공기 저항 −${Math.round((1 - q.cda / b.cda) * 1000) / 10}% · 동력 손실 −${Math.round((q.eff - 1) * 1000) / 10}%`; };
 const bikeMat = () => (GEAR.some((g) => g.id === 'bike:' + (shop?.tryBike || cfg.bike)) ? shop?.tryBike || cfg.bike : 'bamboo'); /* 예전 자전거 색 값(white 등)은 대나무로 */
 function applyAvatar(look = lookOf()) {
   const id = look.model || cfg.avatar; if (!id) { rider.setAvatar(null); return; }
@@ -264,7 +267,8 @@ function physics(dt) {
   // 바람: 달리는 방향 기준 맞바람(+)/뒷바람(-). 지상 10 m 풍속이라 라이더 높이(약 1 m)에선 0.7배
   const P0 = world.path.at(ride.d), P1 = world.path.at(ride.d + 3), hx = P1.x - P0.x, hz = P1.z - P0.z, hl = Math.hypot(hx, hz) || 1;
   ride.head = -(windV.x * hx + windV.y * hz) / hl * 0.7;
-  ride.v = stepSpeed(ride.v, power, grade, cfg.weight + 9, ride.head, dt);
+  const bp = BIKE_PERF[bikeMat()] || BIKE_PERF.bamboo; /* 자전거 소재 가중치(무게·공기·구동계) — 대나무가 예전 값(9 kg, 0.34)과 같음 */
+  ride.v = stepSpeed(ride.v, power * bp.eff, grade, cfg.weight + bp.kg, ride.head, dt, bp.cda);
 }
 
 /* 시험 모드: 센서 없이 페달 흉내 */
@@ -854,7 +858,7 @@ function renderShop() {
   let info = { item: '눌러서 입어 본 뒤 살 수 있어요. 산 것은 바로 입고, 색은 무작위로 정해져요. 「인벤토리」에서 색을 바꿀 수 있어요.', petshop: '눌러서 만나 본 뒤 데려올 수 있어요.', inv: '누르면 바로 갈아입어요. 입은 아이템은 아래 색표에서 색을 바꿀 수 있어요.', pet: '누르면 그 친구가 함께 달려요.' }[M], label = '', ok = false;
   const p = shop.pick;
   if (p && p.startsWith('paint:')) { const [, gid, c] = p.match(/^paint:(.+):(\d+)$/), g = GEAR.find((x) => x.id === gid), nm = PALETTE.find((x) => x.c === +c)?.n; ok = w >= PAINT; info = `「${g.name}」을 「${nm}」으로 바꿔 보는 중 — ` + (ok ? `<b>${PAINT} 경험치</b>로 바꿀 수 있어요` : `경험치가 ${PAINT - w} 모자라요`); label = `${PAINT} 경험치로 색 바꾸기`; }
-  else if (p && GEAR.some((g) => g.id === p)) { const g = GEAR.find((x) => x.id === p), r = buy(prof.xp, prof.items, p); ok = r.ok; info = `「${g.name}」을 입어 보는 중 — ` + (r.ok ? `<b>${g.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - g.price} 남음, 색은 무작위)` : r.why); label = `${g.price} 경험치로 사기`; }
+  else if (p && GEAR.some((g) => g.id === p)) { const g = GEAR.find((x) => x.id === p), r = buy(prof.xp, prof.items, p); ok = r.ok; info = `「${g.name}」을 입어 보는 중 — ` + (g.slot === 'bike' ? perfText(g.value) + ' · ' : '') + (r.ok ? `<b>${g.price} 경험치</b>로 살 수 있어요 (사고 나면 ${w - g.price} 남음, 색은 무작위)` : r.why); label = `${g.price} 경험치로 사기`; }
   else if (p) { const it = petList().find((i) => (i.key || i.id) === p), asGift = M === 'pet' && gift, r = asGift ? claimGift(prof.xp, prof.items, prof.petGift, it.id) : buy(prof.xp, prof.items, it.id); ok = r.ok;
     info = asGift ? `「${it.name}」을 만나 보는 중 — <b>레벨 3 선물</b>로 받을 수 있어요 (선물은 한 마리만)` : r.ok ? `「${it.name}」을 만나 보는 중 — <b>${it.price} 경험치</b>로 데려올 수 있어요 (그러면 ${w - it.price} 남음)` : `「${it.name}」을 만나 보는 중 — ${r.why}`; label = asGift ? '🎁 선물로 받기' : `${it.price} 경험치로 데려오기`; }
   $('shInfo').innerHTML = info; $('shBuy').style.display = p ? '' : 'none'; $('shBuy').disabled = !ok; $('shBuy').textContent = label || '사기';
