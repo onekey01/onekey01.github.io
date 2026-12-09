@@ -28,10 +28,41 @@ const hairCache = {};
 export function loadHair(id) {
   return (hairCache[id] ||= new Promise((ok, no) => new GLTFLoader().load(`avatar/${id}.glb`, (g) => { g.scene.userData.face = g.parser.json.extras.face; ok(g.scene); }, undefined, no)));
 }
+/** 여자 모델 발을 남자 발로 (2026-12-09 무무 님: 「발은 남자랑 똑같이 해줘. 자전거를 타는데 힐을 신진 않을꺼잖아. 여자모델과 남자모델의 차이는 가슴, 골반, 헤어스타일 정도면 충분」 — 1안 「남자 발 모양을 여자에게 옮겨 쓰기」)
+ *  여자 발은 굽 신발용(뒤꿈치가 들리고 뒤꿈치 쪽 맨살 면이 없음)이라, 남자 모델에서 떼어 둔 발목 아래 발(avatar/foot_m1.json: 꼭짓점·면·뼈 무게, tools 로 뽑음)을
+ *  여자 발목 자리로 옮기고 발 길이 비율로 줄여 붙이고, 여자 발목 아래 맨살 면은 숨김. 피부 그림 자리(UV)는 가장 가까운 여자 발 꼭짓점 것을 빌려 살색·피부색 바꾸기가 그대로 먹음 */
+function transplantFeet(vrm, F) {
+  const bodies = []; vrm.scene.traverse((o) => { if (o.isSkinnedMesh && /Body_00_SKIN/.test([].concat(o.material)[0].name)) bodies.push(o); }); if (!bodies.length) return;
+  let body = bodies[0], best = -1; for (const b of bodies) { const P = b.geometry.attributes.position, I = b.geometry.index; let c = 0; for (let t = 0; t < I.count; t += 3) if (P.getY(I.getX(t)) < 0.1 && P.getY(I.getX(t + 1)) < 0.1 && P.getY(I.getX(t + 2)) < 0.1) c++; if (c > best) { best = c; body = b; } }
+  const sk = body.skeleton, bi = (n) => sk.bones.findIndex((b) => b.name === n), bp = (n) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[bi(n)]).invert());
+  const ank = { L: bp('J_Bip_L_Foot'), R: bp('J_Bip_R_Foot') }, toe = { L: bp('J_Bip_L_ToeBase'), R: bp('J_Bip_R_ToeBase') };
+  const lenF = ank.L.distanceTo(toe.L), lenM = Math.hypot(F.toe.L[0] - F.ank.L[0], F.toe.L[1] - F.ank.L[1], F.toe.L[2] - F.ank.L[2]), k = lenF / lenM;
+  const G = body.geometry, P = G.attributes.position, UV = G.attributes.uv, CUT = Math.min(ank.L.y, ank.R.y) - 0.012;
+  // 여자 발목 아래 맨살 면 숨김 (모든 맨살 조각에서)
+  const fv = []; for (let i = 0; i < P.count; i++) if (P.getY(i) < CUT + 0.03 && Math.abs(P.getX(i)) > 0.008) fv.push(i);
+  for (const b of bodies) { const Gb = b.geometry, Pb = Gb.attributes.position, I = Gb.index, keep = []; for (let t = 0; t < I.count; t += 3) { const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)]; if (v.every((i) => Pb.getY(i) < CUT && Math.abs(Pb.getX(i)) > 0.008)) continue; keep.push(...v); } Gb.setIndex(keep); }
+  // 남자 발을 여자 발목 자리로
+  const n = F.pos.length / 3, pos = new Float32Array(n * 3), nor = new Float32Array(F.nor), uv = new Float32Array(n * 2), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { const x = F.pos[i * 3], s = x < 0 ? 'L' : 'R', mA = F.ank[s], fA = ank[s];
+    pos[i * 3] = fA.x + (x - mA[0]) * k; pos[i * 3 + 1] = F.pos[i * 3 + 1] * (fA.y / mA[1]); /* 높이는 바닥(0)~발목을 맞춤 — 발목 기준으로만 줄였더니 발바닥이 4 cm 떠 고무신 테가 어긋났음 */ pos[i * 3 + 2] = fA.z + (F.pos[i * 3 + 2] - mA[2]) * k;
+    let bd = 1e9, bj = fv[0]; for (const j of fv) { const d = (P.getX(j) - pos[i * 3]) ** 2 + (P.getY(j) - pos[i * 3 + 1]) ** 2 + (P.getZ(j) - pos[i * 3 + 2]) ** 2; if (d < bd) { bd = d; bj = j; } }
+    if (UV && bj !== undefined) { uv[i * 2] = UV.getX(bj); uv[i * 2 + 1] = UV.getY(bj); }
+    F.bones[i].forEach((bn2, j) => { if (j < 4) { si[i * 4 + j] = Math.max(0, bi(bn2)); sw[i * 4 + j] = F.wts[i][j]; } }); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); if (UV) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(F.idx); if (Array.isArray(body.material)) body.material.forEach((_, mi) => g.addGroup(0, F.idx.length, mi)); /* 만화풍 재질은 [몸, 외곽선] 두 개 — 묶음이 없으면 안 그려짐 */
+  /* 살색: 남자 발 면에 여자 피부 그림 자리를 빌리면 얼룩덜룩(그림 이음매·다른 부위 색)했음 → 정강이 피부 그림의 색 한 가지로 칠함. 피부색 바꾸기는 applyLook 에서 이 색에 곱함 */
+  let base = new THREE.Color(0xf2d3c0); try { const mm = [].concat(body.material)[0], im = mm.map?.image; if (im && UV) { let sj = -1; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0.3 && P.getY(i) < 0.36 && Math.abs(P.getX(i)) > 0.03) { sj = i; break; }
+      const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const x2 = cv.getContext('2d'); x2.drawImage(im, 0, 0); const px = Math.floor(UV.getX(sj) * im.width), py = Math.floor((mm.map.flipY ? 1 - UV.getY(sj) : UV.getY(sj)) * im.height), d = x2.getImageData(px - 2, py - 2, 5, 5).data;
+      let r = 0, gg = 0, b2 = 0; for (let q = 0; q < d.length; q += 4) { r += d[q]; gg += d[q + 1]; b2 += d[q + 2]; } const c = d.length / 4; base = new THREE.Color().setRGB(r / c / 255, gg / c / 255, b2 / c / 255, THREE.SRGBColorSpace); } } catch (e) { console.warn('[feet]', e); }
+  const mats = [].concat(body.material).map((mm) => { const c = mm.clone(); c.name = mm.name.replace('_SKIN', '_FEETM'); if ('map' in c && !/Outline/.test(mm.name)) { c.map = null; c.shadeMultiplyTexture = null; } c.userData.feetBase = base.clone(); c.color?.copy(base); c.shadeColorFactor?.copy(base).multiplyScalar(0.82); return c; });
+  const m = new THREE.SkinnedMesh(g, Array.isArray(body.material) ? mats : mats[0]); m.name = 'Bodybaked_feetM'; m.bind(sk, body.bindMatrix); m.frustumCulled = false; m.castShadow = true; body.parent.add(m);
+}
 export function loadAvatar(url) {
   const L = new GLTFLoader(); L.register((p) => new VRMLoaderPlugin(p));
   const t0 = performance.now();
-  return new Promise((ok, no) => L.load(url, (g) => { try { const t1 = performance.now(), a = new Avatar(g.userData.vrm); a.modelId = url.match(/(\w+)\.glb/)?.[1]; if (a.modelId === 'f1') { a.footFix = -18; a.measure(); } /* 여자 모델 발 펴기(2026-12-09 무무 님 「발은 남자랑 똑같이」): 여자 발은 굽 신발용으로 뒤꿈치가 들려 있어 발목을 18° 꺾어 남자처럼 평평하게 */ /* 여자 모델 발 펴기(위 measure 참고) — 남자와 같은 평평한 발 */ a.ownHair = { m1: 'hair1', f1: 'hair3' }[a.modelId]; /* 이 모델의 원래 머리와 같은 헤어스타일 번호 */ a.loadMs = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; ok(a); } catch (e) { no(e); } }, undefined, no)); // loadMs: [받기·읽기, 몸 맞추기·옷·헬멧] (느린 기기 점검용)
+  const id0 = url.match(/(\w+)\.glb/)?.[1], footP = id0 === 'f1' ? fetch(url.replace(/\w+\.glb$/, 'foot_m1.json')).then((r) => r.json()).catch(() => null) : Promise.resolve(null);
+  return new Promise((ok, no) => L.load(url, async (g) => { try { const foot = await footP; if (foot) transplantFeet(g.userData.vrm, foot); /* 여자 모델에 남자 발(아래 transplantFeet) */
+    const t1 = performance.now(), a = new Avatar(g.userData.vrm); a.modelId = url.match(/(\w+)\.glb/)?.[1]; a.ownHair = { m1: 'hair1', f1: 'hair3' }[a.modelId]; /* 이 모델의 원래 머리와 같은 헤어스타일 번호 */ a.loadMs = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; ok(a); } catch (e) { no(e); } }, undefined, no)); // loadMs: [받기·읽기, 몸 맞추기·옷·헬멧] (느린 기기 점검용)
 }
 
 export class Avatar {
@@ -56,7 +87,7 @@ export class Avatar {
   makeOutfit() {
     const skins = [], hide = [], shoeSrc = []; /* shoeSrc: 고무신 껍데기는 원래 신발 면에서도 뜸 — 여자 모델은 뒤꿈치 쪽 발이 신발 면에만 있어 맨살 면만 쓰면 뒤꿈치가 빠졌음 */
     this.vrm.scene.traverse((o) => { if (!o.isSkinnedMesh) return; const n = [].concat(o.material)[0].name;
-      if (/Body_00_SKIN/.test(n)) skins.push(o); else if (/(Tops|Bottoms|Accessory)/.test(n)) hide.push(o); else if (/Shoes/.test(n)) shoeSrc.push(o); });
+      if (/Body_00_(SKIN|FEETM)/.test(n)) skins.push(o); /* FEETM: 여자 모델에 옮겨 붙인 남자 발 */ else if (/(Tops|Bottoms|Accessory)/.test(n)) hide.push(o); else if (/Shoes/.test(n)) shoeSrc.push(o); });
     if (!skins.length) return;
     const tmpl = hide.find((o) => /Tops/.test([].concat(o.material)[0].name)) || skins[0]; // 옷감 재질의 본(만화풍 MToon + 외곽선)
     // 묶음 자세에서의 뼈 위치 (그물 좌표와 같은 공간)
@@ -543,6 +574,7 @@ export class Avatar {
     if (want !== (this.hairId || null)) { this.lookNow = look; this.setHair(look.hairStyle).then(() => { if (this.lookNow === look) this.applyLook(look); }).catch((e) => console.warn('[hair]', e)); } // 머리를 불러온 뒤 색을 다시 입힘
     this.setColors({ shirt: look.shirt, shorts: look.shorts }); this.setHelmet(look.helmet, look.helmetColor); this.setGoggles(look.gogglesKind, look.gogglesColor); this.setGloves(look.gloveKind, look.gloveColor); this.setKinds(look.topKind, look.bottomKind); this.setShoes(look.shoeKind, look.shoeColor);
     const mats = (re) => { const out = new Set(); this.vrm.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (re.test(m.name)) out.add(m); }); return [...out]; };
+    if (look.skin !== undefined) for (const m of mats(/_FEETM/)) if (!/Outline/.test(m.name) && m.userData.feetBase) { const c = m.userData.feetBase.clone().multiply(new THREE.Color(look.skin)); m.color?.copy(c); m.shadeColorFactor?.copy(c).multiplyScalar(0.82); } /* 옮겨 붙인 남자 발(여자 모델) */
     if (look.skin !== undefined) for (const m of mats(/_SKIN/)) { m.color?.setHex(look.skin); m.shadeColorFactor?.setHex(look.skin).multiplyScalar(0.82); } // 피부: 원래 살색 그림에 곱함
     this.tintLight(mats(/HAIR|FaceBrow/), look.hair); // 머리·눈썹 (없으면 모델 원래 색으로 되돌림 — 미리 보기 뒤 「취소」해도 원래대로)
     this.tintLight(mats(/EyeIris/), look.eye);
