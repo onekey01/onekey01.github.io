@@ -19,11 +19,11 @@ ok(await pg.evaluate(()=>[...document.querySelectorAll('#shBody h3')].map(h=>h.t
 await close();
 // ② 펫: Lv3 선물
 ok(await pg.evaluate(()=>document.getElementById('btnPets').classList.contains('gift')),'펫 단추에 선물 표시');
-await open('btnPets');await tap('buy:cat-Simple');ok(/선물로 받기/.test(await pg.evaluate(()=>document.getElementById('shBuy').textContent)),'펫에서 고양이를 누르면 「선물로 받기」');
+await open('btnPets');await tap('buy:cat-Korean');ok(/선물로 받기/.test(await pg.evaluate(()=>document.getElementById('shBuy').textContent)),'펫에서 고양이를 누르면 「선물로 받기」');
 await pg.click('#shBuy');await sleep(600);await pg.type('#shPetName','무무');await sleep(400);
-ok(await W()===900&&await pg.evaluate(()=>__bike.cfg.pet==='cat-Simple'&&__bike.cfg.petNames['cat-Simple']==='무무'),'선물이라 경험치 그대로, 고양이 「무무」와 함께');await close();
+ok(await W()===900&&await pg.evaluate(()=>__bike.cfg.pet==='cat-Korean'&&__bike.cfg.petNames['cat-Korean']==='무무'),'선물이라 경험치 그대로, 고양이 「무무」와 함께');await close();
 // ③ 펫샵: 둘째는 300
-await open('btnPetShop');ok(await pg.evaluate(()=>!document.querySelector('.sitem[data-id="pet:cat-Simple"]')),'펫샵에는 데려올 품종만(내 동물 없음)');
+await open('btnPetShop');ok(await pg.evaluate(()=>!document.querySelector('.sitem[data-id="pet:cat-Korean"]')),'펫샵에는 데려올 품종만(내 동물 없음)');
 await tap('buy:dog-Corgi');ok(/300 경험치로 데려오기/.test(await pg.evaluate(()=>document.getElementById('shBuy').textContent)),'펫샵 강아지는 300');await close();
 // ④ 아이템샵
 await open('btnItemShop');

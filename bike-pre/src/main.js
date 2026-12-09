@@ -5,7 +5,7 @@ import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
-import { ITEMS, GEAR, SLOTS, PALETTE, PAINT, GEAR_DEFAULT, randomColor, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, petBase, petsOwned, itemById, needFor } from './shop.js';
+import { ITEMS, GEAR, SLOTS, PALETTE, PAINT, GEAR_DEFAULT, randomColor, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, PET_ALIAS, petBase, petsOwned, itemById, needFor } from './shop.js';
 import { makePet } from './pets.js';
 import { snapRider, drawCard, photoPose } from './sharecard.js';
 import { loadAvatar } from './avatar.js';
@@ -39,6 +39,8 @@ const store = {
 };
 const DEF = { quality: 'high', weight: 70, ratio: 3.5, test: false, realWeather: true, view: 'chase', testMode: 'steady', jersey: 'orange', bike: 'white', avatar: 'm1', course: 0, courseId: 'coast', tab: '가상', dirs: {} };
 const cfg = Object.assign({}, DEF, store.get('bike2.cfg', {}));
+/* 2026-12-09 고양이 품종 정리: 코리안 숏헤어로 바뀐 옛 7종 마리는 모습을 아직 안 고른 것으로 보고 한 번 무료로 고르게(무무 님 결정) — 그 전에 골라 둔 모습은 지움 */
+if (cfg.petLooks) for (const [id, lk] of Object.entries(cfg.petLooks)) if (PET_ALIAS[String(id).split('#')[0]] && !lk?.k) delete cfg.petLooks[id];
 let cloud = null;
 const localData = () => ({ prof, cfg, history: store.get('bike2.history', []) });
 /* 캐릭터 여러 개(2026-12-08): cfg.chars[i] = { look, nick }, cfg.char = 지금 타는 캐릭터. 나머지 코드는 늘 cfg.look·cfg.nick(지금 캐릭터)을 보므로 저장할 때 그 칸에 되적어 둠 */
@@ -726,6 +728,7 @@ let pet = null; // { id, obj }
    「데려올 때 한 번, 무료」, 그 뒤로 바꿀 수 없음(염색 불가). 저장 = cfg.petLooks[마리]. 고르기 전(없음)에는 품종 원래 모습. 이 기능 전에 데려온 마리도 아직 안 고른 것으로 보고 한 번 고르게 함(Claude 판단) */
 const FUR = [['흰색', 0xf4f1ea], ['크림', 0xeedcb8], ['베이지', 0xd9c09a], ['황토', 0xc9a36a], ['연한 치즈', 0xe8b06a], ['치즈', 0xd9903d], ['진한 치즈', 0xb8652a], ['시나몬', 0xa0603a],
   ['갈색', 0x8a5a33], ['적갈색', 0x7a3b26], ['초콜릿', 0x5a3a26], ['검정', 0x222020], ['진회색', 0x4a4c50], ['회색', 0x7d8590], ['은회색', 0xb5b8bc], ['라일락', 0xa99aa8]];
+const SKIN = [['연분홍', 0xeac3b4], ['살구', 0xe3b08f], ['크림', 0xecd8c0], ['베이지', 0xd2b296], ['회분홍', 0xc6a5a1], ['회색', 0x9a8f8d], ['갈색', 0x86675a], ['진회색', 0x5c5452]]; /* 스핑크스 피부색 */
 const PET_EYES = [['노랑', 0xe8c23a], ['금색', 0xd9a33a], ['구리', 0xb8652a], ['갈색', 0x6a4022], ['초록', 0x5fa84a], ['연두', 0xa8c84a], ['파랑', 0x4a8ad8], ['하늘', 0x7cc0e8]];
 const COATS = [['orig', '원래 무늬'], ['solid', '민무늬'], ['tabby', '줄무늬'], ['spots', '점박이'], ['cow', '젖소 얼룩'], ['calico', '삼색'], ['tortie', '카오스'], ['point', '포인트']];
 const COAT_DEF = { orig: [0xd9903d, 0x222020], solid: [0x7d8590, 0x222020], tabby: [0xb8a07a, 0x4a3a2a], spots: [0xc9a36a, 0x3a2a1e], cow: [0xf4f1ea, 0x222020], calico: [0xd9903d, 0x222020], tortie: [0x8a5a33, 0x222020], point: [0xeedcb8, 0x5a3a26] };
@@ -831,7 +834,7 @@ function renderShop() {
   { const pid = cfg.pet || ''; if (M === 'pet' && pid && !coatChosen(pid) && !shop.pick) { /* 모습 고르기 칸 — 「내 동물」 바로 아래(선물 목록보다 위)에 넣음 */
     const t = shop.coatTry?.id === pid ? shop.coatTry.look : null, cur = t || { type: 'orig', base: COAT_DEF.orig[0], pat: COAT_DEF.orig[1], eye: null }, two = !['orig', 'solid'].includes(cur.type);
     const row = (lab, attr, list, val) => `<div class="crow"><b>${lab}</b><div>` + list.map(([n, c]) => `<button class="cs${val === c ? ' cur' : ''}" data-${attr}="${c}" title="${n}" style="background:${hexc(c)}"></button>`).join('') + '</div></div>';
-    const box = `<div class="cbox"><h3>🎨 「${(cfg.petNames || {})[pid] || itemById('pet:' + pid)?.name || ''}」 모습 고르기<small> 데려올 때 한 번만 · 무료 · 정하면 바꿀 수 없어요</small></h3>`
+    let box = `<div class="cbox"><h3>🎨 「${(cfg.petNames || {})[pid] || itemById('pet:' + pid)?.name || ''}」 모습 고르기<small> 데려올 때 한 번만 · 무료 · 정하면 바꿀 수 없어요</small></h3>`
       + `<div class="crow"><b>무늬</b><div>` + COATS.map(([k, n]) => `<button class="ct${cur.type === k ? ' cur' : ''}" data-ct="${k}">${n}</button>`).join('') + '</div></div>'
       + (cur.type === 'orig' ? '' : row(cur.type === 'calico' ? '바탕(주황 칸)' : '바탕 색', 'cb', FUR, cur.base)) + (two ? row(cur.type === 'calico' ? '얼룩(검은 칸)' : '무늬 색', 'cp', FUR, cur.pat) : '')
       + `<div class="crow"><b>눈 색</b><div><button class="ct${cur.eye == null ? ' cur' : ''}" data-ce="-1">원래 눈</button>` + PET_EYES.map(([n, c]) => `<button class="cs${cur.eye === c ? ' cur' : ''}" data-ce="${c}" title="${n}" style="background:${hexc(c)}"></button>`).join('') + '</div></div>'
@@ -840,6 +843,11 @@ function renderShop() {
         + `<div class="crow"><b>흰 부분</b><div class="crng"><span>없음</span><input type="range" min="0" max="100" value="${cur.white ?? (['cow', 'calico'].includes(cur.type) ? 50 : 0)}" data-cwhite="1"><span>많이</span></div></div>`
         + (two ? `<div class="crow"><b>무늬 넣을 곳</b><div>` + [['face', '얼굴'], ['back', '등'], ['side', '옆구리·배'], ['legs', '다리'], ['tail', '꼬리']].map(([k, n]) => `<button class="ct${(cur.regions || {})[k] === false ? '' : ' cur'}" data-creg="${k}">${n}</button>`).join('') + '</div></div>' : ''))
       + `<button class="primary cok" data-cok="1">이 모습으로 정하기</button></div>`;
+    if (petBase(pid) === 'cat-Sphynx') /* 스핑크스(2026-12-09 무무 님): 털이 없어 피부색 하나 + 눈 색만 — 무늬·흰 부분·배치는 없음 */
+      box = `<div class="cbox"><h3>🎨 「${(cfg.petNames || {})[pid] || itemById('pet:' + pid)?.name || ''}」 모습 고르기<small> 데려올 때 한 번만 · 무료 · 정하면 바꿀 수 없어요</small></h3>`
+        + `<div class="crow"><b>피부색</b><div><button class="ct${cur.type === 'orig' ? ' cur' : ''}" data-cskin="-1">원래 피부</button>` + SKIN.map(([n, c]) => `<button class="cs${cur.type !== 'orig' && cur.base === c ? ' cur' : ''}" data-cskin="${c}" title="${n}" style="background:${hexc(c)}"></button>`).join('') + '</div></div>'
+        + `<div class="crow"><b>눈 색</b><div><button class="ct${cur.eye == null ? ' cur' : ''}" data-ce="-1">원래 눈</button>` + PET_EYES.map(([n, c]) => `<button class="cs${cur.eye === c ? ' cur' : ''}" data-ce="${c}" title="${n}" style="background:${hexc(c)}"></button>`).join('') + '</div></div>'
+        + `<button class="primary cok" data-cok="1">이 모습으로 정하기</button></div>`;
     const cut = html.indexOf('<h3>🎁 첫 친구'); html = cut > 0 ? html.slice(0, cut) + box + html.slice(cut) : html + box; } }
   $('shBody').innerHTML = html;
   /* 아래 안내·단추 */
@@ -866,13 +874,14 @@ $('shBody').addEventListener('input', (e) => { /* 펫 무늬 크기·흰 부분 
   if (t.dataset.csize) cur.size = +t.value; else cur.white = +t.value; shop.coatTry = { id: pid, look: cur }; applyPet(); });
 $('shBody').addEventListener('click', (e) => {
   if (!shop) return;
-  { const pid = cfg.pet || '', t = e.target.closest('[data-ct],[data-cb],[data-cp],[data-ce],[data-cok],[data-cseed],[data-creg]'); if (t && pid) {
+  { const pid = cfg.pet || '', t = e.target.closest('[data-ct],[data-cb],[data-cp],[data-ce],[data-cok],[data-cseed],[data-creg],[data-cskin]'); if (t && pid) {
     const cur = shop.coatTry?.id === pid ? { ...shop.coatTry.look } : { type: 'orig', base: COAT_DEF.orig[0], pat: COAT_DEF.orig[1], eye: null };
     if (t.dataset.ct) { cur.type = t.dataset.ct; [cur.base, cur.pat] = COAT_DEF[cur.type]; delete cur.white; }
+    if (t.dataset.cskin) { if (+t.dataset.cskin < 0) cur.type = 'orig'; else { cur.type = 'solid'; cur.base = +t.dataset.cskin; cur.white = 0; } }
     if (t.dataset.cseed) cur.seed = Math.round(Math.random() * 9000) / 100 + 1; /* 다른 배치: 같은 무늬를 새로 섞음 */
     if (t.dataset.creg) cur.regions = { ...(cur.regions || {}), [t.dataset.creg]: (cur.regions || {})[t.dataset.creg] === false };
     if (t.dataset.cb) cur.base = +t.dataset.cb; if (t.dataset.cp) cur.pat = +t.dataset.cp; if (t.dataset.ce) cur.eye = +t.dataset.ce < 0 ? null : +t.dataset.ce;
-    if (t.dataset.cok) { const nm = (cfg.petNames || {})[pid] || itemById('pet:' + pid)?.name; askOk('이 모습으로 정할까요?', `「${nm}」의 무늬와 색은 한 번 정하면 다시 바꿀 수 없어요.`, () => { cfg.petLooks = { ...(cfg.petLooks || {}), [pid]: cur }; saveCfg(); shop.coatTry = null; applyPet(); renderShop(); toast('모습을 정했어요 🐾', 2000); }); return; }
+    if (t.dataset.cok) { const nm = (cfg.petNames || {})[pid] || itemById('pet:' + pid)?.name; askOk('이 모습으로 정할까요?', `「${nm}」의 무늬와 색은 한 번 정하면 다시 바꿀 수 없어요.`, () => { cfg.petLooks = { ...(cfg.petLooks || {}), [pid]: { ...cur, k: 1 } }; /* k: 품종 정리(12-09) 뒤에 고른 모습 표시 */ saveCfg(); shop.coatTry = null; applyPet(); renderShop(); toast('모습을 정했어요 🐾', 2000); }); return; }
     shop.coatTry = { id: pid, look: cur }; applyPet(); renderShop(); return; } }
   const sw = e.target.closest('.sw'); if (sw) { const gid = sw.closest('.pal').dataset.gid, c = +sw.dataset.paint; resetTry(); if (c === colorOf(curLook(), gid)) shop.pick = null; else { shop.pick = `paint:${gid}:${c}`; shop.tryColor = { [gid]: c }; } preview(); renderShop(); return; }
   const b = e.target.closest('.sitem'); if (!b) return; const key = b.dataset.id; resetTry();
