@@ -28,6 +28,7 @@ vec3 coatColor(){
      닿지 못한 곳이 하얗게 남음. 0 = 등줄기, 1 = 배 아래·발끝. 흰 부분은 d 가 큰 곳(말단)부터, 막대를 올릴수록 등 쪽으로 차오름 → 많으면 머리 위·꼬리·등에만 색(반 무늬) */
   float dn = (fbm(p * 3.2 + 40.0) - 0.5) * 0.22;
   float dors = clamp(0.5 * (1.0 - h / 0.66) + 0.3 * (0.5 - 0.5 * vN0.y) + 0.22 * smoothstep(0.9, 1.0, l) * smoothstep(0.78, 0.6, h) + 0.2 * smoothstep(0.62, 0.86, l) * smoothstep(0.42, 0.2, h), 0.0, 1.0) / 0.72 + dn; /* ÷0.72: 실제로 나오는 값(0~0.72)을 0~1 로 펴서 막대 중간이면 다리·배까지 오게(처음엔 45 에서 발끝만 하얬음) */
+  dors = mix(dors, -0.15, max(0.95 * smoothstep(0.24, 0.17, l) * step(0.25, h), 0.9 * smoothstep(0.76, 0.82, l) * smoothstep(0.64, 0.74, h))); /* 꼬리 전체·정수리는 등줄기에 이어져 색이 끝까지 남음 — 반 무늬 고양이처럼(2026-12-09 무무 님 「ㅇㅋ」). 처음엔 꼬리 끝만 남았음: 최대(문턱 0)에서도 남도록 음수로 */
   float wt = 1.15 - uWhite * 1.15, W = smoothstep(wt, wt + 0.05, dors);
   if (uType == 3) { float n = fbm(p * 2.3 + 11.0); /* 젖소: 얼룩도 등 쪽에 몰리게 — 등에서 멀수록 흰 바탕이 이김 */ col = mix(cPat, cWhite, max(smoothstep(0.5, 0.53, n + dors * 0.35 - 0.12), W)); }
   else if (uType == 4) { float k = fbm(p * 2.6 + 21.0); col = mix(cWhite, mix(cBase, cPat, smoothstep(0.48, 0.52, k)), 1.0 - W); /* 삼색: 주황·검정은 등 쪽, 흰색은 말단부터 */ }
