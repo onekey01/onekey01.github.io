@@ -228,8 +228,14 @@ export class Rider {
   /** 메뉴·캐릭터 만들기에서는 자전거 옆에 자연스럽게 서 있음 */
   setStand(on) { // 2026-11-28 무무 님: 첫 화면은 자전거 옆에 서 있다가, 코스를 고르고 달리기를 누르면 자전거에 탐
     this.standing = !!on; const b = this.avatar?.box;
-    if (b) { b.position.set(on ? 0.62 : 0, on ? 0.012 : 0, on ? 0.12 : 0); /* 서 있을 때 1.2cm 올림(2026-12-09 무무 님 「사람 발바닥은 땅을 뚫고 들어가 있어」): 신발 밑창이 바닥과 같은 높이(0)라 가까이서 보면 바닥이 밑창을 덮어 묻혀 보였음 */ b.rotation.y = on ? 1.15 : 0; } // 자전거 옆에서 바깥(화면 쪽)을 보고 섬 — 광장에서는 자전거가 옆모습이고 캐릭터가 그 앞에 섬
-    this.updateLegs();
+    if (b) { b.position.set(on ? 0.62 : 0, 0, on ? 0.12 : 0); b.rotation.y = on ? 1.15 : 0; } // 자전거 옆에서 바깥(화면 쪽)을 보고 섬 — 광장에서는 자전거가 옆모습이고 캐릭터가 그 앞에 섬
+    this.updateLegs(); this.groundFeet();
+  }
+  /** 서 있을 때 발바닥을 바닥에 붙임 (2026-12-09 무무 님 「발이 땅 속에 있잖아!」): 체격 막대가 다리 길이도 바꿔서 통통 1.3 이면 12 cm 묻히고 마름 0.8 이면 10 cm 떴음.
+   *  선 자세에서 가장 낮은 발(신발·고무신 포함) 꼭짓점을 재서 그 아래가 바닥 + 1.2 cm 가 되게 올리고 내림. 체격·키·신발이 바뀔 때마다 다시 잼 */
+  groundFeet() {
+    const b = this.avatar?.box; if (!b || !this.standing) return; b.position.y = 0; this.root.updateMatrixWorld(true);
+    const lo = this.avatar.lowestY(); if (!isFinite(lo)) return; b.position.y = (this.root.position.y + 0.012 - lo) / (this.height || 1); this.root.updateMatrixWorld(true);
   }
   /** 키: 자전거까지 통째로 키움·줄임 (무무 님 결정: 「자전거도 키에 맞춰 크기 조절」). 몸 원점이 바닥(바퀴 닿는 곳)이라 바퀴는 땅에 그대로 붙음 */
   setHeight(h = 1) { this.body.scale.setScalar(h); this.height = h; }

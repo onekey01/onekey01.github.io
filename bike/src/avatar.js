@@ -282,6 +282,12 @@ export class Avatar {
       rgp.position.copy(g.position); rgp.quaternion.copy(q); rgp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); rgp.visible = false; head.add(rgp);
       this.helmets = { gourd: g, road: rgp, roadMat: rOut }; }
   }
+  /** 지금 자세에서 보이는 몸·신발의 가장 낮은 세계 높이 — 발 근처(쉬는 자세 높이 0.3 m 아래) 꼭짓점만 봄 */
+  lowestY() { let lo = Infinity; const v = new THREE.Vector3(); this.vrm.scene.updateMatrixWorld(true);
+    this.vrm.scene.traverse((m) => { if (!m.isSkinnedMesh || !m.visible || /^outfit_(shirt|collar|glove)/.test(m.name)) return; const P = m.geometry.attributes.position;
+      for (let i = 0; i < P.count; i++) { if (P.getY(i) > 0.3) continue; m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld); if (v.y < lo) lo = v.y; } });
+    for (const g of this.shoes?.gomu || []) if (g.visible) { const bb = new THREE.Box3().setFromObject(g); if (!bb.isEmpty()) lo = Math.min(lo, bb.min.y); }
+    return lo; }
   /** 상의·하의 종류 바꾸기: tee|jersey, shorts|bib — 같은 색 자리, 껍데기만 바꿔 보임 */
   setKinds(top, bottom) { const M = this.outfitMesh || {}, show = (k, v) => { for (const m of M[k] || []) m.visible = v; };
     const j = top === 'jersey', b = bottom === 'bib'; show('shirt', !j); show('jersey', j); show('jerseyZip', j); show('shorts', !b); show('bib', b); }
@@ -304,19 +310,29 @@ export class Avatar {
         g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 16, 0.0042, 5, false), strapM)); }
       const zc = F * (zMin + (zMax - zMin) * 0.72), plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.04), plateM); plate.position.set(fp.x, ySole - 0.0025, zc); g.add(plate);
       g.position.copy(fp).negate(); g.visible = false; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); foot.add(g); deco.push(g);
-      /* 검정 고무신 모양(2026-12-09 무무 님 「고무신 모양을 새로 만듦」): 구두(모델 신발)는 숨기고 고무신을 새로 빚음.
-         발뒤꿈치→앞코로 단면 22개를 이어 붙임 — 뒤·가운데는 위가 트인 U자(발등이 보임), 앞 40%는 발가락을 덮는 닫힌 둥근 단면, 맨 끝은 가늘어지며 위로 들린 뾰족한 「코」.
-         폭·위치는 그 자리 구두 겉면을 재서(PLAN 규칙: 겉면 기준) 조금 좁게, 바닥은 밑창 높이 + 1cm 띄움(땅에 묻히지 않게) */
-      { const N = 22, M = 24, pos = [], idx = [], len = zMax - zMin, X0 = [], X1 = [], YC = [], zAt = (t) => zMin + len * (0.02 + t * 0.98);
-        for (let i = 0; i <= N; i++) { const zt = F * Math.min(zAt(i / N), zMax - 0.004), sl = pts.filter((p) => Math.abs(p[2] - zt) < 0.008);
-          const x0 = sl.length ? Math.min(...sl.map((p) => p[0])) : fp.x - 0.03, x1 = sl.length ? Math.max(...sl.map((p) => p[0])) : fp.x + 0.03, cx = (x0 + x1) / 2;
-          X0.push(x0); X1.push(x1); YC.push(Math.max(ySole + 0.03, ...sl.filter((p) => Math.abs(p[0] - cx) < 0.012).map((p) => p[1]))); }
-        for (let r = 0; r < 3; r++) for (const A of [X0, X1, YC]) { const B = A.slice(); for (let i = 1; i < N; i++) A[i] = (B[i - 1] + B[i] * 2 + B[i + 1]) / 4; } /* 단면 잰 값이 들쭉날쭉해 가장자리가 울퉁불퉁했음 → 고르게 */
-        for (let i = 0; i <= N; i++) { const t = i / N, tipK = THREE.MathUtils.smoothstep(t, 0.88, 1.0), cx = (X0[i] + X1[i]) / 2, aw = ((X1[i] - X0[i]) / 2) * 1.03 * (1 - 0.92 * tipK) + 0.001;
-          const lift = 0.026 * tipK * tipK, yb = ySole + 0.01 + lift * 0.7, top = Math.max(yb + 0.012, Math.min(YC[i] + 0.003, t < 0.55 ? yb + 0.062 : 1) * (1 - tipK) + (yb + 0.014) * tipK), /* 뒤쪽 테는 낮고 고르게(발목 쪽 구두 높이를 따라가 뾰족하게 솟았음) */ hb = (top - yb) / 2, yc = yb + hb; /* 높이 = 그 자리 구두 윗면(발등·발가락을 덮음) */
-          const gap = (2.3 - 0.5 * (1 - THREE.MathUtils.smoothstep(t, 0.05, 0.3))) * (1 - THREE.MathUtils.smoothstep(t, 0.5, 0.64)), /* 뒤꿈치는 테를 조금 더 감싸 높게 */ sweep = Math.PI * 2 - gap;
-          for (let j = 0; j <= M; j++) { const an = -Math.PI / 2 + (j / M - 0.5) * sweep, cs = Math.cos(an), sn = Math.sin(an), sy = Math.sign(sn) * Math.pow(Math.abs(sn), sn < 0 ? 0.35 : 1);
-            pos.push(cx + aw * cs, yc + hb * sy, F * (zAt(t) + 0.022 * tipK)); } } /* 앞코를 발끝보다 2cm 더 내밀어 발(양말)이 비져나오지 않게 */
+      /* 검정 고무신 모양 (2026-12-09 무무 님 참고 사진): 발 모양을 따라 매끈하게 감싸는 플랫 — 둥근 앞코(아주 살짝 들림), 발등~뒤꿈치 타원 입구(테 높이 고름), 둘레 밑창 띠.
+         처음엔 구두 겉면을 재서 뾰족한 코로 늘였다가, 체격이 다른 캐릭터에서 길고 납작하게 찌그러졌음 → 구두가 아니라 「발」(양말·맨발) 꼭짓점을 재서 틀을 만듦.
+         단면(뒤꿈치→앞코) 마다 둘레 고리 하나: 바닥·벽은 늘 있고, 윗덮개는 앞 40%(발가락 덮개)에서만 펼쳐지고 그 뒤에서는 양쪽 테로 접혀 사라짐(= 입구) */
+      { const fpts = []; this.vrm.scene.traverse((o) => { if (!o.isSkinnedMesh || meshes.includes(o) || /^outfit/.test(o.name) || !o.skeleton.bones.includes(foot)) return; const P = o.geometry.attributes.position;
+          for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); if (Math.abs(x - fp.x) < 0.07 && y < fp.y + 0.01 && Math.sign(x) === Math.sign(fp.x || 1)) fpts.push([x, y, z]); } });
+        const src = fpts.length > 30 ? fpts : pts, fz = src.map((p) => F * p[2]), z0 = Math.min(...fz) - 0.008, z1 = Math.max(...fz) + 0.014, L = z1 - z0, yB = Math.min(...src.map((p) => p[1])) - 0.011;
+        const N = 26, M = 36, sx = [], sw = [], st = [], sb = [];
+        for (let i = 0; i <= N; i++) { const t = i / N, zt = F * (z0 + L * t), sl = src.filter((p) => Math.abs(p[2] - zt) < 0.01);
+          const x0 = sl.length ? Math.min(...sl.map((p) => p[0])) : NaN, x1 = sl.length ? Math.max(...sl.map((p) => p[0])) : NaN; sx.push((x0 + x1) / 2); sw.push((x1 - x0) / 2); st.push(sl.length ? Math.max(...sl.map((p) => p[1])) : NaN); sb.push(sl.length ? Math.min(...sl.map((p) => p[1])) : NaN); }
+        const fill = (A) => { for (let i = 0; i <= N; i++) if (isNaN(A[i])) { let j = i; while (j <= N && isNaN(A[j])) j++; let k = i; while (k >= 0 && isNaN(A[k])) k--; A[i] = k < 0 ? A[j] : j > N ? A[k] : A[k] + (A[j] - A[k]) * (i - k) / (j - k); } };
+        fill(sx); fill(sw); fill(st); fill(sb); for (let r = 0; r < 12; r++) for (const A of r < 4 ? [sx, sw, st, sb] : [sb]) { /* 바닥 높이는 더 많이 고름 — 덜 고르면 밑창이 물결쳤음 */ const B = A.slice(); for (let i = 1; i < N; i++) A[i] = (B[i - 1] + 2 * B[i] + B[i + 1]) / 4; }
+        const Wmax = Math.max(...sw), pos = [], idx = [];
+        for (let i = 0; i <= N; i++) { const t = i / N;
+          const round = t < 0.14 ? Math.sqrt(Math.max(0, 1 - ((0.14 - t) / 0.14) ** 2)) : t > 0.72 ? Math.pow(Math.max(0, 1 - ((t - 0.72) / 0.28) ** 2.4), 0.5) : 1; /* 뒤꿈치·앞코 둥글게(앞은 아주 조금 뾰족) */
+          const W = Math.max(0.002, Math.max(sw[i] + 0.006, Wmax * (t < 0.5 ? 0.78 : 0.9)) * round), cx = sx[i], up = 0.007 * Math.max(0, (t - 0.8) / 0.2) ** 2;
+          const yb = Math.min(sb[i], sb[Math.min(N, i + 1)], sb[Math.max(0, i - 1)]) - 0.011 + up, /* 바닥은 그 자리 발바닥을 따라감 — 여자 모델은 뒤꿈치가 들린 발이라 평평한 바닥이면 뒤꿈치가 떴음 */ H = 0.042 + 0.006 * (1 - t), /* 테 높이: 발 옆을 3~4 cm 감쌈(처음 2 cm 는 납작한 판처럼 보였음) */ top = Math.max(yb + 0.016, st[i] + 0.006) * (1 - 0.0) , k = THREE.MathUtils.smoothstep(t, 0.6, 0.7); /* k: 발가락 덮개 펼침 */
+          const yTop = Math.max(yb + H, top); /* 발가락 덮개는 발 윗면보다 6 mm 위 — 상한을 두었더니 발가락이 뚫고 나왔음 */
+          for (let j = 0; j <= M; j++) { const u = j / M; let x, y;
+            if (u <= 0.5) { const q = u / 0.5, ang = Math.PI * q; /* 바닥·벽: 왼쪽 테 → 바닥 → 오른쪽 테 (둥근 모서리, 바닥 가장자리는 밑창 띠로 살짝 튀어나옴) */
+              const c = -Math.cos(ang), s2 = Math.sin(ang); x = cx + W * c * (1.0 + 0.05 * s2 * s2); y = yb + H * (1 - Math.pow(s2, 0.22)) ; }
+            else { const q = (u - 0.5) / 0.5, archX = cx + W * 0.94 * Math.cos(Math.PI * q), archY = yb + H + (yTop - yb - H) * Math.sin(Math.PI * q) + 0.004 * Math.sin(Math.PI * q);
+              const colX = cx + W * (q < 0.5 ? 1 : -1); x = THREE.MathUtils.lerp(colX, archX, k); y = THREE.MathUtils.lerp(yb + H, archY, k); }
+            pos.push(x, y, F * (z0 + L * t)); } }
         for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a0 = i * (M + 1) + j, b0 = a0 + M + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
         const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals();
         const k = new THREE.Group(), shoe = new THREE.Mesh(gg, rubM); k.add(shoe); k.position.copy(fp).negate(); k.visible = false; shoe.castShadow = true; shoe.frustumCulled = false; foot.add(k); gomu.push(k); } }

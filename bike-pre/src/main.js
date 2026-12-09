@@ -140,7 +140,7 @@ const perfText = (v) => { const b = BIKE_PERF.bamboo, q = BIKE_PERF[v]; if (!q) 
 const bikeMat = () => (GEAR.some((g) => g.id === 'bike:' + (shop?.tryBike || cfg.bike)) ? shop?.tryBike || cfg.bike : 'bamboo'); /* 예전 자전거 색 값(white 등)은 대나무로 */
 function applyAvatar(look = lookOf()) {
   const id = look.model || cfg.avatar; if (!id) { rider.setAvatar(null); return; }
-  const put = (a) => { a.applyLook({ ...look, ...faceOf(look) }); if (rider.avatar !== a) rider.setAvatar(a); rider.setHeight(look.shape?.height ?? 1); rider.updateLegs(); };
+  const put = (a) => { a.applyLook({ ...look, ...faceOf(look) }); if (rider.avatar !== a) rider.setAvatar(a); rider.setHeight(look.shape?.height ?? 1); rider.updateLegs(); rider.groundFeet(); };
   if (avCache[id]) return put(avCache[id]);
   if (avDraft) toast('캐릭터 불러오는 중…', 2500);
   avLoad(id).then((a) => { if ((avDraft || lookOf()).model === id) put(a); }).catch((e) => console.warn('[avatar]', e));

@@ -1,0 +1,11 @@
+// 서 있을 때 발바닥 높이 시험 (2026-12-09 무무 님 「발이 땅 속에 있잖아!」): 체격이 다리 길이를 바꿔 발이 묻히거나 떴음 → 모델·체격·키 여러 경우에서 가장 낮은 발이 바닥 + 1.2 cm(±5 mm)인지
+const p=require('/home/claude/t/node_modules/puppeteer-core');const http=require('http');const fs=require('fs');const path=require('path');
+const root=path.resolve(__dirname,'../..');const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(d);});}).listen(8813);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x='')=>{console.log(c?'맞음':'틀림',m,x);if(!c)bad++;};
+(async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+for(const [model,shape,shoe] of [['m1',{height:1,fat:1},null],['m1',{height:1,fat:1.3},null],['m1',{height:0.88,fat:0.8},null],['f1',{height:1.12,fat:1.3},null],['f1',{height:1,fat:0.8},null],['m1',{height:1,fat:1.3},'cleat']]){
+ const pg=await b.newPage();await pg.setViewport({width:1000,height:700});
+ await pg.evaluateOnNewDocument((model,shape,shoe)=>{window.__day={f:1,warm:0};localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,look:{model,shirt:0x7a9c55,shorts:0x334455,shape,...(shoe?{gear:{shoe}}:{})}}));localStorage.setItem('bike2.profile',JSON.stringify({xp:3000,best:{},done:{},xpFix:1,items:shoe?{['shoe:'+shoe]:150}:{}}));},model,shape,shoe);
+ await pg.goto('http://localhost:8813/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>__bike.rider.avatar&&__bike.rider.standing,{timeout:60000});await sleep(1200);
+ const lo=await pg.evaluate(()=>__bike.rider.avatar.lowestY()-__bike.rider.root.position.y);ok(Math.abs(lo-0.012)<0.005,`${model} 체격 ${shape.fat} 키 ${shape.height} 신발 ${shoe||'고무신'}: 가장 낮은 발 ${(lo*100).toFixed(1)} cm`);await pg.close();}
+console.log(bad?'틀린 것 있음':'모두 맞음');await b.close();srv.close();process.exit(bad?1:0);})();
