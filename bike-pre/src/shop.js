@@ -36,6 +36,7 @@ export const GEAR = [
   { id: 'glove:long', slot: 'glove', name: '긴장갑', value: 'long', price: 120, emoji: '🧤' },
   { id: 'bottom:shorts', slot: 'bottom', name: '반바지', value: 'shorts', price: 0, emoji: '🩳' },
   { id: 'bottom:bib', slot: 'bottom', name: '빕숏', value: 'bib', price: 150, emoji: '🩳' },
+  { id: 'shoe:gomusin', slot: 'shoe', name: '검정 고무신', value: 'gomusin', price: 0, fixColor: 0x1a1a1c, emoji: '🥿' }, /* 2026-12-09 무무 님: 기본 신발 */
   { id: 'shoe:sneaker', slot: 'shoe', name: '운동화', value: 'sneaker', price: 0, emoji: '👟' },
   { id: 'shoe:cleat', slot: 'shoe', name: '클릿 슈즈', value: 'cleat', price: 150, emoji: '👞' },
   { id: 'bike:bamboo', slot: 'bike', name: '대나무 자전거', value: 'bamboo', price: 0, defColor: 0x6fae3e, emoji: '🎋' },
@@ -44,7 +45,7 @@ export const GEAR = [
   { id: 'bike:ti', slot: 'bike', name: '티타늄 자전거', value: 'ti', price: 1000, emoji: '🚲' },
   { id: 'bike:carbon', slot: 'bike', name: '카본 자전거', value: 'carbon', price: 1500, emoji: '🚲' },
 ];
-export const GEAR_DEFAULT = { helmet: 'gourd', goggle: 'none', top: 'tee', glove: 'none', bottom: 'shorts', shoe: 'sneaker' };
+export const GEAR_DEFAULT = { helmet: 'gourd', goggle: 'none', top: 'tee', glove: 'none', bottom: 'shorts', shoe: 'gomusin' };
 /** 파는 물건 전체. 아이템은 kind = slot. 동물은 kind: 'pet' */
 export const ITEMS = [
   ...GEAR.map((g) => ({ ...g, kind: g.slot })),

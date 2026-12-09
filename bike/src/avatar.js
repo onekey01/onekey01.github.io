@@ -292,7 +292,7 @@ export class Avatar {
     const orig = new Map(), cleat = new Map();
     for (const o of meshes) { const ms = [].concat(o.material); orig.set(o, o.material); cleat.set(o, (() => { const c = ms.map((m) => { const k = m.clone(); if (!/Outline/.test(m.name)) { for (const t of ['map', 'shadeMultiplyTexture']) if (t in k) k[t] = null; } return k; }); return Array.isArray(o.material) ? c : c[0]; })()); }
     const sk = meshes[0].skeleton, bp = (b) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[sk.bones.indexOf(b)]).invert());
-    const strapM = new THREE.MeshToonMaterial({ color: 0xf2f2f2 }), plateM = new THREE.MeshToonMaterial({ color: 0x1c1c1e }), deco = [];
+    const strapM = new THREE.MeshToonMaterial({ color: 0xf2f2f2 }), plateM = new THREE.MeshToonMaterial({ color: 0x1c1c1e }), deco = [], gomu = [], rubM = new THREE.MeshToonMaterial({ color: 0x1a1a1c });
     for (const s of ['L', 'R']) { const foot = this.B[bn('Foot', s)], toe = this.B[bn('ToeBase', s)]; if (!foot || !toe || !sk.bones.includes(foot)) continue;
       const fp = bp(foot), tp = bp(toe), F = Math.sign(tp.z - fp.z) || -1, pts = [];
       for (const o of meshes) { const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); if (Math.abs(x - fp.x) < 0.08 && y < fp.y + 0.04 && Math.sign(x) === Math.sign(fp.x || 1)) pts.push([x, y, z]); } }
@@ -303,14 +303,15 @@ export class Avatar {
         const arc = []; for (let k = 0; k <= 12; k++) { const t = Math.PI * (k / 12); arc.push(new THREE.Vector3(cx - Math.cos(t) * rx, yb + Math.sin(t) * ry, zt)); }
         g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 16, 0.0042, 5, false), strapM)); }
       const zc = F * (zMin + (zMax - zMin) * 0.72), plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.04), plateM); plate.position.set(fp.x, ySole - 0.0025, zc); g.add(plate);
-      g.position.copy(fp).negate(); g.visible = false; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); foot.add(g); deco.push(g); }
-    this.shoes = { meshes, orig, cleat, deco, strapM };
+      g.position.copy(fp).negate(); g.visible = false; g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); foot.add(g); deco.push(g);
+      /* 검정 고무신(2026-12-09): 앞코를 뿔처럼 붙여 봤으나 원래 구두 모양 위에서는 뿔이 튀어나온 것처럼 보여 뺌 — 지금은 매끈한 검은 고무 한 색(모양은 기본 신발) */ }
+    this.shoes = { meshes, orig, cleat, deco, gomu, strapM };
   }
-  setShoes(kind, color) { const S = this.shoes; if (!S) return; const cl = kind === 'cleat', c = new THREE.Color(color ?? 0xffffff);
+  setShoes(kind, color) { const S = this.shoes; if (!S) return; const gm = kind === 'gomusin', cl = kind === 'cleat' || gm, c = new THREE.Color(gm ? 0x1a1a1c : color ?? 0xffffff); /* 고무신은 무늬 없는 한 색(클릿과 같은 매끈한 재질) */
     for (const o of S.meshes) { o.material = cl ? S.cleat.get(o) : S.orig.get(o);
       for (const m of [].concat(o.material)) { if (/Outline/.test(m.name)) continue; const t = cl ? c.clone() : new THREE.Color(0xffffff).lerp(c, color == null ? 0 : 0.55);
         m.color?.copy(t); m.shadeColorFactor?.copy(t).multiplyScalar(cl ? 0.7 : 0.85); } }
-    for (const g of S.deco) g.visible = cl; S.strapM?.color.setHex(c.r * 0.3 + c.g * 0.55 + c.b * 0.15 > 0.3 ? 0x2a2c30 : 0xf2f2f2); /* 띠는 신발과 반대 밝기 */ }
+    for (const g of S.deco) g.visible = cl && !gm; for (const g of S.gomu) g.visible = gm; S.strapM?.color.setHex(c.r * 0.3 + c.g * 0.55 + c.b * 0.15 > 0.3 ? 0x2a2c30 : 0xf2f2f2); /* 띠는 신발과 반대 밝기 */ }
   /** 고글·선글라스 (2026-12-08 아이템샵): 눈뼈(J_Adj_*_FaceEye) 앞에 코드로 만든 안경. 머리뼈에 붙어 고개와 같이 움직임
    *  sport = 한 장으로 휘어 감싸는 렌즈 + 위 테 + 귀까지 다리 / sun = 둥근 두 알 + 테 + 코다리 + 다리. 테 색 = 아이템 색, 렌즈는 어둡게 비침 */
   makeGoggles() {
