@@ -125,5 +125,5 @@ export function drawProfile(canvas, c, pos) {
    잠긴 코스는 목록에 🔒 「레벨 N에 열려요」로 보이고 설명·고도 그림은 볼 수 있지만 출발(시험 주행 포함)은 못 함. 무무 님 계정도 같은 규칙 */
 /* 2026-12-08 12:16 무무 님 수정: 「가상코스는 1레벨때 모두」, 「올림픽공원·한강·춘천·강릉 … 여기도 다 레벨조건 달아야 해」 → 실측 11곳 전부 잠금.
    간격(무무 님 선택 ③): 처음 3곳은 레벨마다(Lv2·3·4), 그 뒤 2레벨마다(Lv6 … Lv20). 쉬운 순서는 Claude 판단(오르막·거리) */
-export const UNLOCK = { olympic: 2, gangneung: 3, hangang: 4, chuncheon: 6, jeju1: 8, namsan: 10, bukak: 12, gyeongju: 14, jeju2: 16, bunwon: 18, hangye: 20 };
+export const UNLOCK = { namsan: 2, gangneung: 3, hangang: 4, chuncheon: 6, jeju1: 8, olympic: 10, bukak: 12, gyeongju: 14, jeju2: 16, bunwon: 18, hangye: 20 }; /* 2026-12-09 무무 님: 남산(완성된 코스)을 Lv2 에 열어 바로 시험하도록 올림픽공원과 맞바꿈 */
 export const unlockLv = (c) => UNLOCK[c?.id] || 1;

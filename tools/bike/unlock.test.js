@@ -1,7 +1,7 @@
 // 코스가 레벨로 열리는지 (2026-12-08 무무 님: 「일정 레벨이 도달할 때마다 단계적으로 코스가 열리도록」 → 2레벨마다 한 코스, 잠긴 코스는 🔒 「레벨 N에 열려요」, 출발·시험 주행 못 함)
 // 2026-12-08 12:16 수정: 가상 코스는 Lv1 전부, 실측 11곳은 전부 잠금(Lv2·3·4 다음 2레벨마다), 잠금 안내는 달리기 단추 아래 줄(#rideLock)
-// ① 처음(경험치 0): 가상 코스 전부 열림, 실측(남산 Lv10·올림픽 Lv2) 잠김, 잠긴 코스는 출발·시험 주행 안 됨, 가상 코스는 출발됨
-// ② ?lv=6: 춘천 열림, 제주 애월(Lv8) 잠김 ③ 레벨 10 팝업에 「남산」
+// ① 처음(경험치 0): 가상 코스 전부 열림, 실측(남산 Lv2·올림픽 Lv10) 잠김, 잠긴 코스는 출발·시험 주행 안 됨, 가상 코스는 출발됨
+// ② ?lv=6: 춘천 열림, 제주 애월(Lv8) 잠김 ③ 레벨 10 팝업에 「올림픽공원」
 const p=require('puppeteer-core'),http=require('http'),fs=require('fs'),path=require('path');
 const root=path.join(__dirname,'../..');const srv=http.createServer((q,r)=>{let f=path.join(root,decodeURIComponent(q.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(d);});}).listen(8793);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{if(!c)bad++;console.log(c?'맞음':'틀림',m,x!==undefined?JSON.stringify(x):'');};
@@ -12,9 +12,9 @@ const open=async(q)=>{const pg=await b.newPage();await pg.setViewport({width:120
 const cards=(pg,tab)=>pg.evaluate(async(tab)=>{document.querySelector(`[data-tab="${tab}"]`).click();await new Promise(r=>setTimeout(r,300));return [...document.querySelectorAll('#courses .course')].map(e=>[e.querySelector('.cname').textContent.trim(),e.classList.contains('locked'),e.title])},tab);
 let pg=await open('');let v=await cards(pg,'가상');ok(v.length>=4&&v.every(x=>!x[1]),'경험치 0: 가상 코스 전부 열림',v.map(x=>x[0]+(x[1]?'🔒':'')));
 let c=await cards(pg,'수도권');const nam=c.find(x=>/남산/.test(x[0])),oly=c.find(x=>/올림픽/.test(x[0])),han=c.find(x=>/한강/.test(x[0]));
-ok(nam&&nam[1]&&/레벨 10/.test(nam[2]),'경험치 0: 남산 잠김(레벨 10)',nam);ok(oly&&oly[1]&&/레벨 2/.test(oly[2]),'경험치 0: 올림픽공원도 잠김(레벨 2)',oly);ok(han&&han[1],'경험치 0: 한강도 잠김',han);
+ok(nam&&nam[1]&&/레벨 2/.test(nam[2]),'경험치 0: 남산 잠김(레벨 2 — 12-09 올림픽과 맞바꿈)',nam);ok(oly&&oly[1]&&/레벨 10/.test(oly[2]),'경험치 0: 올림픽공원도 잠김(레벨 10)',oly);ok(han&&han[1],'경험치 0: 한강도 잠김',han);
 const k=await cards(pg,'강원');ok(k.every(x=>x[1]),'경험치 0: 강원(춘천·강릉 등) 전부 잠김',k.map(x=>x[0]+(x[1]?'🔒':'')));
-ok(await pg.evaluate(()=>document.getElementById('btnRide').classList.contains('locked')&&/레벨 10에 열려요/.test(document.getElementById('rideLock').textContent)&&getComputedStyle(document.getElementById('rideLock')).display!=='none'),'남산을 고른 채: 달리기 단추 잠김 + 단추 아래 「레벨 10에 열려요」',await pg.evaluate(()=>document.getElementById('rideLock').textContent));
+ok(await pg.evaluate(()=>document.getElementById('btnRide').classList.contains('locked')&&/레벨 2에 열려요/.test(document.getElementById('rideLock').textContent)&&getComputedStyle(document.getElementById('rideLock')).display!=='none'),'남산을 고른 채: 달리기 단추 잠김 + 단추 아래 「레벨 10에 열려요」',await pg.evaluate(()=>document.getElementById('rideLock').textContent));
 await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(1500);
 ok(await pg.evaluate(()=>document.body.dataset.screen!=='ride'),'잠긴 남산은 출발해도 달리기가 시작되지 않음');
 await pg.evaluate(()=>{__bike.cfg.test=true;document.getElementById('btnRide').click()});await sleep(1500);
@@ -28,5 +28,5 @@ ok(await pg.evaluate(()=>document.body.dataset.screen==='ride'),'가상 코스�
 await pg.close();
 pg=await open('?lv=6');c=await cards(pg,'강원');const ch=c.find(x=>/춘천/.test(x[0]));ok(ch&&!ch[1],'?lv=6: 춘천 열림',ch);
 const j=await cards(pg,'제주');const ae=j.find(x=>!/동쪽/.test(x[0]));ok(ae&&ae[1]&&/레벨 8/.test(ae[2]),'?lv=6: 제주 애월 잠김(레벨 8)',ae);
-const pop=await pg.evaluate(()=>{__bike.levelPop?.(10);return document.getElementById('lvUnlock').textContent});ok(/남산/.test(pop),'레벨 10 팝업에 남산이 열렸다고 나옴',pop);
+const pop=await pg.evaluate(()=>{__bike.levelPop?.(10);return document.getElementById('lvUnlock').textContent});ok(/올림픽/.test(pop),'레벨 10 팝업에 올림픽공원이 열렸다고 나옴',pop);
 console.log(bad?'틀린 것 '+bad:'모두 맞음','errors',errs);await b.close();srv.close();process.exit(bad?1:0);})();
