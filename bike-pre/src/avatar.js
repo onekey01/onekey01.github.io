@@ -48,10 +48,55 @@ function transplantFeet(vrm, F) {
     let bd = 1e9, bj = fv[0]; for (const j of fv) { const d = (P.getX(j) - pos[i * 3]) ** 2 + (P.getY(j) - pos[i * 3 + 1]) ** 2 + (P.getZ(j) - pos[i * 3 + 2]) ** 2; if (d < bd) { bd = d; bj = j; } }
     if (UV && bj !== undefined) { uv[i * 2] = UV.getX(bj); uv[i * 2 + 1] = UV.getY(bj); }
     F.bones[i].forEach((bn2, j) => { if (j < 4) { si[i * 4 + j] = Math.max(0, bi(bn2)); sw[i * 4 + j] = F.wts[i][j]; } }); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); if (UV) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(F.idx); if (Array.isArray(body.material)) body.material.forEach((_, mi) => g.addGroup(0, F.idx.length, mi)); /* 만화풍 재질은 [몸, 외곽선] 두 개 — 묶음이 없으면 안 그려짐 */
+  const ex = { p: [], n: [], s: [], w: [], t: [] }; /* 이음 띠 꼭짓점·면 */
+  /* 발목 잇기 (2026-12-09 21:30 무무 님 「발목이 끊긴게 보이는데?」): 남자 발 윗가장자리(열린 고리)를 여자 다리 아랫가장자리 고리에 각도별로 그대로 붙이고(자리·면 방향·뼈 가중치 모두),
+     그 아래 3.5 cm 는 점점 덜 옮겨 매끈하게 이음. 처음엔 크기만 맞춰 겹쳐 두어 둘레·면 방향이 달라 끊긴 금이 보였음 */
+  { const keepB = body.geometry.index, PB = body.geometry.attributes.position, NB = body.geometry.attributes.normal, SIB = body.geometry.attributes.skinIndex, SWB = body.geometry.attributes.skinWeight;
+    const wk = (x, y, z) => `${Math.round(x * 2e4)},${Math.round(y * 2e4)},${Math.round(z * 2e4)}`;
+    const bnd = (getP, idxArr, pick) => { const id = new Map(), rep = []; const gid = (i) => { const k = wk(...getP(i)); if (!id.has(k)) { id.set(k, rep.length); rep.push(i); } return id.get(k); };
+      const ec = new Map(); for (let t = 0; t < idxArr.length; t += 3) { const v = [idxArr[t], idxArr[t + 1], idxArr[t + 2]]; if (!v.every(pick)) continue; const g3 = v.map(gid); for (const [x, y] of [[g3[0], g3[1]], [g3[1], g3[2]], [g3[2], g3[0]]]) { const k = x < y ? x + ',' + y : y + ',' + x; ec.set(k, (ec.get(k) || 0) + 1); } }
+      const out = new Set(); for (const [k, c] of ec) if (c === 1) for (const g4 of k.split(',')) out.add(rep[+g4]); return [...out]; };
+    const ringIn = [], fIdx = keepB.array, fGet = (i) => [PB.getX(i), PB.getY(i), PB.getZ(i)], mIdx = F.idx, mGet = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+    for (const s of ['L', 'R']) { const sg = s === 'L' ? -1 : 1, side = (x) => Math.sign(x) === sg;
+      const fb = bnd(fGet, fIdx, (i) => side(PB.getX(i)) && PB.getY(i) < CUT + 0.05).filter((i) => PB.getY(i) < CUT + 0.02);
+      const mb = bnd(mGet, mIdx, (i) => side(pos[i * 3])).filter((i) => pos[i * 3 + 1] > CUT - 0.03);
+      if (fb.length < 6 || mb.length < 6) continue;
+      const ctr = (arr, g5) => arr.reduce((c, i) => { const q = g5(i); c[0] += q[0] / arr.length; c[1] += q[1] / arr.length; c[2] += q[2] / arr.length; return c; }, [0, 0, 0]);
+      const cf = ctr(fb, fGet), cm = ctr(mb, mGet), ang = (q, c) => Math.atan2(q[0] - c[0], q[2] - c[2]);
+      const near = (list, g5, c, an) => { let b = list[0], bd = 9; for (const i of list) { let d = Math.abs(ang(g5(i), c) - an); if (d > Math.PI) d = 2 * Math.PI - d; if (d < bd) { bd = d; b = i; } } return b; };
+      const topY = Math.max(...mb.map((i) => pos[i * 3 + 1])), BAND = 0.05;
+      ringIn.push([fb, cf, mb, cm]);
+      /* 각도별 고리 모양(반지름·높이)을 이웃 두 점 사이로 고르게 이어 씀 — 가장 가까운 꼭짓점 하나에 맞추니 계단처럼 꺾여 발목 옆선이 패어 보였음 */
+      const prof = (list, g5, c) => { const seen = new Set(); return list.map((i) => g5(i)).filter((q) => { const k = wk(...q); if (seen.has(k)) return false; seen.add(k); return true; })
+        .map((q) => ({ a: Math.atan2(q[0] - c[0], q[2] - c[2]), r: Math.hypot(q[0] - c[0], q[2] - c[2]), y: q[1] })).sort((x, y) => x.a - y.a); };
+      const at = (pr, t) => { const L2 = pr.length; let j = pr.findIndex((q) => q.a > t); if (j < 0) j = 0; const b = pr[j], a2 = pr[(j - 1 + L2) % L2]; let span = b.a - a2.a; if (span <= 0) span += 2 * Math.PI; let d = t - a2.a; if (d < 0) d += 2 * Math.PI; const u = Math.min(1, d / span); return { r: a2.r + (b.r - a2.r) * u, y: a2.y + (b.y - a2.y) * u }; };
+      const pf = prof(fb, fGet, cf), pm = prof(mb, mGet, cm);
+      for (let i = 0; i < n; i++) { if (!side(pos[i * 3])) continue; const y = pos[i * 3 + 1], isB = mb.includes(i), w = isB ? 1 : THREE.MathUtils.smoothstep(y, topY - BAND, topY); if (w <= 0) continue;
+        const t = Math.atan2(pos[i * 3] - cm[0], pos[i * 3 + 2] - cm[2]), r = Math.hypot(pos[i * 3] - cm[0], pos[i * 3 + 2] - cm[2]), F2 = at(pf, t), M2 = at(pm, t);
+        const nr = isB ? F2.r : r * (1 + w * (F2.r / (M2.r || 1) - 1)), cx = cm[0] + (cf[0] - cm[0]) * w, cz = cm[2] + (cf[2] - cm[2]) * w;
+        pos[i * 3] = cx + Math.sin(t) * nr; pos[i * 3 + 2] = cz + Math.cos(t) * nr; pos[i * 3 + 1] = isB ? F2.y : y + w * (F2.y - M2.y);
+        const jf = near(fb, fGet, cf, t); for (let d = 0; d < 3; d++) nor[i * 3 + d] = nor[i * 3 + d] * (1 - w) + NB.getComponent(jf, d) * w;
+        if (w > 0.6) for (let q = 0; q < 4; q++) { si[i * 4 + q] = SIB.getComponent(jf, q); sw[i * 4 + q] = SWB.getComponent(jf, q); } } }
+    /* 이음 띠: 다리 아랫가장자리 고리와 발 윗가장자리 고리를 각도 순으로 세모 띠로 꿰맴 — 맞대기만 하니 꼭짓점 수가 달라 생긴 틈으로 외곽선이 비쳐 붉은 금이 보였음.
+       (다리를 안으로 밀어 숨기는 방법은 옆에서 보면 발목이 잘록하게 패어 뺌) */
+    for (const [fb, cf, mb, cm] of ringIn) { const uq = (arr, g5) => { const seen = new Set(); return arr.filter((i) => { const k = wk(...g5(i)); if (seen.has(k)) return false; seen.add(k); return true; }); };
+      const A = uq(fb, fGet).map((i) => ({ i, a: Math.atan2(PB.getX(i) - cf[0], PB.getZ(i) - cf[2]) })).sort((x, y) => x.a - y.a), B = uq(mb, mGet).map((i) => ({ i, a: Math.atan2(pos[i * 3] - cf[0], pos[i * 3 + 2] - cf[2]) })).sort((x, y) => x.a - y.a);
+      const base = n + ex.p.length / 3; for (const q of A) { ex.p.push(PB.getX(q.i), PB.getY(q.i), PB.getZ(q.i)); ex.n.push(NB.getX(q.i), NB.getY(q.i), NB.getZ(q.i)); for (let k = 0; k < 4; k++) { ex.s.push(SIB.getComponent(q.i, k)); ex.w.push(SWB.getComponent(q.i, k)); } }
+      let ia = 0, ib = 0; const LA = A.length, LB = B.length, va = (k) => base + (k % LA), vb = (k) => B[k % LB].i, an = (arr, k) => arr[k % arr.length].a + 2 * Math.PI * Math.floor(k / arr.length);
+      const tri = (x, y, z) => { const P3 = (v) => v < n ? [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]] : ex.p.slice((v - n) * 3, (v - n) * 3 + 3), p1 = P3(x), p2 = P3(y), p3 = P3(z);
+        const ux = p2[0] - p1[0], uy = p2[1] - p1[1], uz = p2[2] - p1[2], vx = p3[0] - p1[0], vy = p3[1] - p1[1], vz = p3[2] - p1[2], nx = uy * vz - uz * vy, nz = ux * vy - uy * vx, ox = p1[0] - cf[0], oz = p1[2] - cf[2];
+        if (nx * ox + nz * oz < 0) ex.t.push(x, z, y); else ex.t.push(x, y, z); };
+      while (ia < LA || ib < LB) { if (ib >= LB || (ia < LA && an(A, ia + 1) < an(B, ib + 1))) { tri(va(ia), va(ia + 1), vb(ib)); ia++; } else { tri(va(ia), vb(ib + 1), vb(ib)); ib++; } } } }
+  /* 발목 외곽선 끄기: 다리 아랫가장자리(열린 가장자리)는 외곽선 껍질 안쪽이 붉은 금으로 비쳤음 → 그 자리 피부 그림 좌표에만 외곽선 굵기 0 (outlineWidthMultiplyTexture) */
+  try { const om = [].concat(body.material).find((m) => /Outline/.test(m.name) && 'outlineWidthMultiplyTexture' in m); if (om && UV) { const S2 = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S2; const x3 = cv.getContext('2d'); x3.fillStyle = '#fff'; x3.fillRect(0, 0, S2, S2); x3.fillStyle = '#000';
+      if (om.outlineWidthMultiplyTexture?.image) x3.drawImage(om.outlineWidthMultiplyTexture.image, 0, 0, S2, S2);
+      for (let i = 0; i < P.count; i++) if (P.getY(i) < CUT + 0.03 && P.getY(i) > CUT - 0.02 && Math.abs(P.getX(i)) > 0.008) { x3.beginPath(); x3.arc(UV.getX(i) * S2, UV.getY(i) * S2, 7, 0, 7); x3.fill(); }
+      const tx = new THREE.CanvasTexture(cv); tx.flipY = false; tx.colorSpace = THREE.NoColorSpace; om.outlineWidthMultiplyTexture = tx; om.needsUpdate = true; } } catch (e) { console.warn('[feet outline]', e); }
+  const cat = (A2, B2, T) => { const o = new T(A2.length + B2.length); o.set(A2); o.set(B2, A2.length); return o; }, ne = ex.p.length / 3;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(cat(pos, ex.p, Float32Array), 3)); g.setAttribute('normal', new THREE.BufferAttribute(cat(nor, ex.n, Float32Array), 3)); if (UV) g.setAttribute('uv', new THREE.BufferAttribute(cat(uv, new Array(ne * 2).fill(0), Float32Array), 2));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(cat(si, ex.s, Uint16Array), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(cat(sw, ex.w, Float32Array), 4)); const IDX = F.idx.concat(ex.t); g.setIndex(IDX); if (Array.isArray(body.material)) body.material.forEach((_, mi) => g.addGroup(0, IDX.length, mi)); /* 만화풍 재질은 [몸, 외곽선] 두 개 — 묶음이 없으면 안 그려짐 */
   /* 살색: 남자 발 면에 여자 피부 그림 자리를 빌리면 얼룩덜룩(그림 이음매·다른 부위 색)했음 → 정강이 피부 그림의 색 한 가지로 칠함. 피부색 바꾸기는 applyLook 에서 이 색에 곱함 */
-  let base = new THREE.Color(0xf2d3c0); try { const mm = [].concat(body.material)[0], im = mm.map?.image; if (im && UV) { let sj = -1; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0.3 && P.getY(i) < 0.36 && Math.abs(P.getX(i)) > 0.03) { sj = i; break; }
+  let base = new THREE.Color(0xf2d3c0); try { const mm = [].concat(body.material)[0], im = mm.map?.image; if (im && UV) { let sj = -1; for (let i = 0; i < P.count; i++) if (P.getY(i) > CUT + 0.015 && P.getY(i) < CUT + 0.04 && Math.abs(P.getX(i)) > 0.03) { sj = i; break; } /* 발목 바로 위 피부 색 — 정강이 색을 쓰니 이음매에서 밝기가 달라 금처럼 보였음 */
       const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const x2 = cv.getContext('2d'); x2.drawImage(im, 0, 0); const px = Math.floor(UV.getX(sj) * im.width), py = Math.floor((mm.map.flipY ? 1 - UV.getY(sj) : UV.getY(sj)) * im.height), d = x2.getImageData(px - 2, py - 2, 5, 5).data;
       let r = 0, gg = 0, b2 = 0; for (let q = 0; q < d.length; q += 4) { r += d[q]; gg += d[q + 1]; b2 += d[q + 2]; } const c = d.length / 4; base = new THREE.Color().setRGB(r / c / 255, gg / c / 255, b2 / c / 255, THREE.SRGBColorSpace); } } catch (e) { console.warn('[feet]', e); }
   const mats = [].concat(body.material).map((mm) => { const c = mm.clone(); c.name = mm.name.replace('_SKIN', '_FEETM'); if ('map' in c && !/Outline/.test(mm.name)) { c.map = null; c.shadeMultiplyTexture = null; } c.userData.feetBase = base.clone(); c.color?.copy(base); c.shadeColorFactor?.copy(base).multiplyScalar(0.82); return c; });
@@ -94,7 +139,7 @@ export class Avatar {
     const sk = skins[0].skeleton, bp = {};
     sk.bones.forEach((b, i) => { bp[b.name] = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[i]).invert()); });
     const g = (n) => bp[`J_Bip_${n}`], hipsY = g('C_Hips').y, kneeY = g('L_LowerLeg').y, legY = g('L_UpperLeg').y, neck = g('C_Neck');
-    const footZ = g('L_Foot').z, toeF = Math.abs(g('L_ToeBase').z - g('L_Foot').z); /* 고무신: 발목·발가락뼈 앞뒤 자리 */
+    const gomuSole = new Map(), footZ = g('L_Foot').z, toeF = Math.abs(g('L_ToeBase').z - g('L_Foot').z); /* 고무신: 발목·발가락뼈 앞뒤 자리 */
     let heelLift = 9; for (const sm of skins) { const P = sm.geometry.attributes.position, fx = Math.abs(g('L_Foot').x), fr = Math.sign(g('L_ToeBase').z - g('L_Foot').z) || -1; /* 뒤꿈치 발바닥 높이 */
       for (let i = 0; i < P.count; i++) { if (Math.abs(Math.abs(P.getX(i)) - fx) < 0.04 && (P.getZ(i) - footZ) * fr < -0.035 && P.getY(i) < 0.15) heelLift = Math.min(heelLift, P.getY(i)); } } if (heelLift > 1) heelLift = 0;
     const soleY = new Map(); for (const sm of skins) { const P = sm.geometry.attributes.position, fx = Math.abs(g('L_Foot').x), fr = Math.sign(g('L_ToeBase').z - g('L_Foot').z) || -1; /* 고무신 테 높이의 기준: 발 앞뒤 자리(1cm 칸)마다 발바닥 높이 — 여자 모델은 뒤꿈치 발바닥이 6cm 높아 고정 높이로는 뒤꿈치가 드러났음 */
@@ -114,7 +159,7 @@ export class Avatar {
       gloveLong: (x, y) => { const ax = Math.abs(x); return ax > hX - 0.022 && Math.abs(y - hY) < 0.1; },
       /* 검정 고무신 (2026-12-09, 무무 님 참고 사진): 발 겉면을 그대로 부풀린 고무 껍데기 — 발바닥·옆 테(높이 4.2 cm)와 발가락 덮개(발가락뼈 3 cm 뒤부터 앞)만, 발등~뒤꿈치 위는 트임(입구).
          발 단면을 재서 새로 빚는 방식은 슬리퍼·나막신처럼 되고 체격·모델마다 어긋났음 → 옷처럼 몸 겉면을 따르는 껍데기로 바꿈 */
-      gomu: (x, y, z) => { const fz = (z - footZ) * front, sole = heelLift * THREE.MathUtils.clamp((toeF - 0.02 - fz) / (toeF + 0.05), 0, 1); if (y > g('L_Foot').y + heelLift) return false; return y < sole + 0.046 || (fz > toeF - 0.03 && y < sole + 0.095); }, /* 테 높이 = 그 자리 발바닥 + 4.6 cm. 여자 모델은 묶음 자세 발이 굽 신발 모양(뒤꿈치 발바닥이 6 cm 높음)이라 발바닥 선을 발볼→뒤꿈치로 기울여 잼 — 고정 높이로는 뒤꿈치가 빠졌음 */
+      gomu: (x, y, z) => { const fz = (z - footZ) * front, k = Math.round(fz * 100); let b = 9; for (let d = -2; d <= 2; d++) b = Math.min(b, gomuSole.get(k + d) ?? 9); if (b > 1) return false; return y < b + 0.046 || (fz > toeF - 0.03 && y < b + 0.095); }, /* 테 높이 = 그 자리(1 cm 칸) 발바닥 + 4.6 cm — 발바닥은 지금 만드는 그 몸 조각에서 잼(아래 gomuSole). 여자 모델에 옮겨 붙인 발은 발바닥이 2 cm 높아 다른 조각 기준으로는 뒤꿈치 벽이 낮았음 */
       /* 3단계(2026-12-08 아이템샵): 사이클 저지 = 몸에 붙고(티보다 얇게 띄움) 소매가 조금 길고 목이 높은 크루넥 + 앞 지퍼 줄 / 빕숏 = 무릎 바로 위까지 내려오는 쫄바지(멜빵은 상의 속이라 안 보여 생략) */
       jersey: (x, y, z) => { const ax = Math.abs(x); if (y < hipsY - 0.035) return false; /* 밑단을 티보다 내렸더니 반바지가 비쳐 얼룩졌음 → 티와 같게 */
         if (ax > shX && y > neck.y - 0.25) return ax < shX + 0.6 * (elX - shX);
@@ -125,10 +170,11 @@ export class Avatar {
     };
     this.outfit = {};
     this.outfitMesh = {};
-    for (const [key, inR, off] of [['shorts', R.shorts, 0.013], ['shirt', R.shirt, 0.018], ['gloveHalf', R.gloveHalf, 0.0045], ['gloveLong', R.gloveLong, 0.0045], ['bib', R.bib, 0.010], ['jersey', R.jersey, 0.0175], ['jerseyZip', R.jerseyZip, 0.0175], ['gomu', R.gomu, 0.0045]]) {
+    for (const [key, inR, off] of [['shorts', R.shorts, 0.013], ['shirt', R.shirt, 0.018], ['gloveHalf', R.gloveHalf, 0.0045], ['gloveLong', R.gloveLong, 0.0045], ['bib', R.bib, 0.010], ['jersey', R.jersey, 0.0175], ['jerseyZip', R.jerseyZip, 0.0175], ['gomu', R.gomu, 0.008]]) { let rim = null; /* rim: 고무신 입구 테 (껍데기를 만든 뒤 아래에서 두름) */
       const mats = [].concat(tmpl.material).map((m) => { const c = m.clone(); for (const k of ['map', 'shadeMultiplyTexture', 'normalMap', 'emissiveMap', 'rimMultiplyTexture', 'matcapTexture']) if (k in c) c[k] = null; return c; });
       const collar = []; // 티셔츠 목둘레 가장자리 점들 (깃을 두르는 데 씀). 목뼈에서 9cm 안쪽만 — 소매 끝도 같은 높이라 섞이면 고리가 어깨까지 퍼짐
       for (const sm of key === 'gomu' && this.footFix ? [...skins, ...shoeSrc] : skins) { /* 신발 면은 여자 모델에서만(남자는 맨살 면만으로 고무신이 매끈함 — 신발 면을 섞으면 구두 띠가 드러났음) */
+        if (key === 'gomu') { gomuSole.clear(); const P0 = sm.geometry.attributes.position, I0 = sm.geometry.index, fx = Math.abs(g('L_Foot').x); if (I0) for (let t = 0; t < I0.count; t++) { const i = I0.getX(t), y = P0.getY(i); if (y > 0.12 || Math.abs(Math.abs(P0.getX(i)) - fx) > 0.06) continue; const k = Math.round((P0.getZ(i) - footZ) * front * 100); gomuSole.set(k, Math.min(gomuSole.get(k) ?? 9, y)); } if (Math.min(9, ...gomuSole.values()) > 0.06) gomuSole.clear(); } /* 발이 아닌 조각(여자 모델의 다리 — 발을 숨겨 끝이 발목)은 고무신을 만들지 않음: 발목에 검은 띠가 생겼음 */
         const G = sm.geometry, P = G.attributes.position, N = G.attributes.normal, I = G.index, keep = [];
         const ok = new Uint8Array(P.count); for (let i = 0; i < P.count; i++) ok[i] = inR(P.getX(i), P.getY(i), P.getZ(i)) ? 1 : 0;
         // 가장자리 다듬기 (2026-11-28): 처음엔 세 꼭짓점이 모두 안쪽인 세모만 남겨, 목선·밑단이 세모 크기대로 톱니처럼 뜯겨 보였음(여자 밑단은 살이 드러날 만큼)
@@ -157,14 +203,23 @@ export class Avatar {
           const adj = Array.from({ length: gn }, () => new Set()), gp = new Float32Array(gn * 3), g0 = new Float32Array(gn * 3), gnr = new Float32Array(gn * 3), fix = new Uint8Array(gn);
           for (let t = 0; t < keep.length; t += 3) { const a = gi[keep[t]], b = gi[keep[t + 1]], c = gi[keep[t + 2]]; adj[a].add(b).add(c); adj[b].add(a).add(c); adj[c].add(a).add(b); }
           for (const i of keep) { const j = gi[i] * 3, n = nrm.get(pk(i)), l = Math.hypot(n[0], n[1], n[2]) || 1; gp[j] = pos.getX(i); gp[j + 1] = pos.getY(i); gp[j + 2] = pos.getZ(i);
-            gnr[j] = n[0] / l; gnr[j + 1] = n[1] / l; gnr[j + 2] = n[2] / l; g0[j] = gp[j] - gnr[j] * off; g0[j + 1] = gp[j + 1] - gnr[j + 1] * off; g0[j + 2] = gp[j + 2] - gnr[j + 2] * off; if (!ok[i] || ((key === 'shorts' || key === 'bib') && P.getY(i) > hipsY - 0.05)) fix[gi[i]] = 1; } // 바지의 티셔츠 밑에 들어가는 부분은 펴지 않음(펴다가 티셔츠 밖으로 삐져나옴)
-          const smin = key === 'shirt' || key === 'jersey' ? off * 0.86 : off * 0.6, /* 티셔츠는 바지(0.013)보다 항상 바깥에 있어야 허리에서 바지가 비치지 않음 */ tmp = new Float32Array(gn * 3);
-          for (let it = 0; it < 4; it++) { tmp.set(gp);
+            gnr[j] = n[0] / l; gnr[j + 1] = n[1] / l; gnr[j + 2] = n[2] / l; g0[j] = gp[j] - gnr[j] * off; g0[j + 1] = gp[j + 1] - gnr[j + 1] * off; g0[j + 2] = gp[j + 2] - gnr[j + 2] * off; if ((!ok[i] && key !== 'gomu') || ((key === 'shorts' || key === 'bib') && P.getY(i) > hipsY - 0.05)) fix[gi[i]] = 1; } /* 고무신은 가장자리도 폄 — 고정하면 테두리만 솟아 테(관)가 떠 보였음 */ // 바지의 티셔츠 밑에 들어가는 부분은 펴지 않음(펴다가 티셔츠 밖으로 삐져나옴)
+          const smin = key === 'shirt' || key === 'jersey' ? off * 0.86 : key === 'gomu' ? off * 0.75 : off * 0.6, /* 티셔츠는 바지(0.013)보다 항상 바깥에 있어야 허리에서 바지가 비치지 않음 */ tmp = new Float32Array(gn * 3);
+          for (let it = 0; it < (key === 'gomu' ? 18 : 4); it++) { tmp.set(gp); /* 고무신은 많이 펴서 발가락 굴곡이 안 보이게(4번만 펴니 발가락이 그대로 드러나 양말·슬리퍼 같았음, 2026-12-09) */
             for (let v = 0; v < gn; v++) { if (fix[v] || !adj[v].size) continue; let sx = 0, sy = 0, sz = 0; for (const u of adj[v]) { sx += gp[u * 3]; sy += gp[u * 3 + 1]; sz += gp[u * 3 + 2]; }
               const m = adj[v].size, j = v * 3; tmp[j] = gp[j] + 0.5 * (sx / m - gp[j]); tmp[j + 1] = gp[j + 1] + 0.5 * (sy / m - gp[j + 1]); tmp[j + 2] = gp[j + 2] + 0.5 * (sz / m - gp[j + 2]); }
             gp.set(tmp);
             for (let v = 0; v < gn; v++) { if (fix[v]) continue; const j = v * 3, d = (gp[j] - g0[j]) * gnr[j] + (gp[j + 1] - g0[j + 1]) * gnr[j + 1] + (gp[j + 2] - g0[j + 2]) * gnr[j + 2];
               if (d < smin) { gp[j] += gnr[j] * (smin - d); gp[j + 1] += gnr[j + 1] * (smin - d); gp[j + 2] += gnr[j + 2] * (smin - d); } } }
+          if (key === 'gomu') { /* 밑창 띠: 발바닥에서 1.1 cm 높이까지 3 mm 더 바깥으로 — 옆에서 보면 밑창 둘레 선(참고 사진) */
+            for (let v = 0; v < gn; v++) { const j = v * 3, h = Math.hypot(gnr[j], gnr[j + 2]) || 1, e = 0.003 * (1 - THREE.MathUtils.smoothstep(g0[j + 1], 0.010, 0.0125)); gp[j] += gnr[j] / h * e; gp[j + 2] += gnr[j + 2] / h * e; }
+            /* 입구 테: 껍데기 가장자리(한 면에만 쓰이는 모서리)를 이어 고리로 */
+            const ec = new Map(); for (let t = 0; t < keep.length; t += 3) for (const [x, y] of [[gi[keep[t]], gi[keep[t + 1]]], [gi[keep[t + 1]], gi[keep[t + 2]]], [gi[keep[t + 2]], gi[keep[t]]]]) { if (x === y) continue; const k2 = x < y ? x + ',' + y : y + ',' + x; ec.set(k2, (ec.get(k2) || 0) + 1); }
+            const nb = new Map(); for (const [k2, c] of ec) if (c === 1) { const [x, y] = k2.split(',').map(Number); (nb.get(x) || nb.set(x, []).get(x)).push(y); (nb.get(y) || nb.set(y, []).get(y)).push(x); }
+            const seen = new Set(), rep2 = new Map(); for (const i of keep) if (!rep2.has(gi[i])) rep2.set(gi[i], i); rim = [];
+            for (const st of nb.keys()) { if (seen.has(st)) continue; const loop = [st]; seen.add(st); let cur = st, prev = -1;
+              for (;;) { const nx = (nb.get(cur) || []).find((q) => q !== prev && !seen.has(q)); if (nx === undefined) break; loop.push(nx); seen.add(nx); prev = cur; cur = nx; }
+              if (loop.length > 12) rim.push(loop.map((v) => ({ p: [gp[v * 3], gp[v * 3 + 1], gp[v * 3 + 2]], n: [gnr[v * 3], gnr[v * 3 + 1], gnr[v * 3 + 2]], i: rep2.get(v) }))); } }
           for (const i of keep) { const j = gi[i] * 3; pos.setXYZ(i, gp[j], gp[j + 1], gp[j + 2]); } }
         const si = SI.clone(), sw = SW.clone(); // 옮긴 꼭짓점의 뼈 가중치: 큰 것 4개만 남겨 합이 1이 되게
         for (const i of new Set(keep)) { if (ok[i]) continue; const c = cut.get(pk(i)); if (!c) continue; const top = [...c[4]].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((a, b) => a + b[1], 0) || 1;
@@ -172,6 +227,19 @@ export class Avatar {
         if (key === 'shirt') for (const i of new Set(keep)) if (!ok[i] && pos.getY(i) > neck.y - 0.05 && Math.hypot(pos.getX(i) - neck.x, pos.getZ(i) - neck.z) < 0.09) collar.push({ p: [pos.getX(i), pos.getY(i), pos.getZ(i)], si: [0, 1, 2, 3].map((q) => si.getComponent(i, q)), sw: [0, 1, 2, 3].map((q) => sw.getComponent(i, q)), sm });
         ng.setAttribute('position', pos); ng.setAttribute('skinIndex', si); ng.setAttribute('skinWeight', sw); for (const k of ['normal', 'uv']) if (G.attributes[k]) ng.setAttribute(k, G.attributes[k]);
         ng.setIndex(keep); mats.forEach((_, mi) => ng.addGroup(0, keep.length, mi));
+        if (key === 'gomu') { /* 편 모양에 맞는 면 방향(원래 발 면 방향을 쓰면 발가락 굴곡 명암이 그대로 남음) — 같은 자리 꼭짓점끼리 평균 */
+          ng.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(P.count * 3), 3)); ng.computeVertexNormals(); const Nn = ng.attributes.normal, acc = new Map(), kk = (i) => `${Math.round(pos.getX(i) * 2e4)},${Math.round(pos.getY(i) * 2e4)},${Math.round(pos.getZ(i) * 2e4)}`;
+          for (const i of new Set(keep)) { const k2 = kk(i), s2 = acc.get(k2) || acc.set(k2, [0, 0, 0]).get(k2); s2[0] += Nn.getX(i); s2[1] += Nn.getY(i); s2[2] += Nn.getZ(i); }
+          for (const i of new Set(keep)) { const s2 = acc.get(kk(i)), l = Math.hypot(...s2) || 1; Nn.setXYZ(i, s2[0] / l, s2[1] / l, s2[2] / l); } }
+        if (key === 'gomu' && rim) for (const loop of rim) { /* 입구 테(말린 고무 테두리): 고리 점을 고르게 편 뒤 두께 3 mm 관을 두름 — 뼈 가중치는 그 자리 껍데기 꼭짓점 것 */
+          const L = loop.length, P2 = loop.map((q) => q.p.slice()); /* 고리를 펴면 안쪽으로 줄어 테가 입구 안에 떠 보였음 → 펴지 않음(껍데기에서 이미 폄) */
+          const RS = 8, rp = [], rs = [], rw = [], ri = [], r = 0.0032;
+          for (let k = 0; k <= L; k++) { const q = loop[k % L], p0 = P2[k % L], tg = new THREE.Vector3(...P2[(k + 1) % L]).sub(new THREE.Vector3(...P2[(k + L - 1) % L])).normalize(), u = new THREE.Vector3(...q.n).projectOnPlane(tg).normalize(), w2 = new THREE.Vector3().crossVectors(tg, u);
+            for (let j = 0; j < RS; j++) { const an = (j / RS) * Math.PI * 2, d = u.clone().multiplyScalar(Math.cos(an) * r).addScaledVector(w2, Math.sin(an) * r); rp.push(p0[0] + d.x - u.x * 0.001, p0[1] + d.y - u.y * 0.001, p0[2] + d.z - u.z * 0.001);
+              for (let qq = 0; qq < 4; qq++) { rs.push(si.getComponent(q.i, qq)); rw.push(sw.getComponent(q.i, qq)); } } }
+          for (let k = 0; k < L; k++) for (let j = 0; j < RS; j++) { const a0 = k * RS + j, a1 = k * RS + (j + 1) % RS, b0 = a0 + RS, b1 = a1 + RS; ri.push(a0, b0, a1, a1, b0, b1); }
+          const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(rs, 4)); rg.setAttribute('skinWeight', new THREE.Float32BufferAttribute(rw, 4)); rg.setIndex(ri); rg.computeVertexNormals();
+          const rm = new THREE.SkinnedMesh(rg, mats[0]); rm.name = 'outfit_gomuRim'; rm.frustumCulled = false; rm.castShadow = true; rm.visible = false; rm.bind(sm.skeleton, sm.bindMatrix); sm.parent.add(rm); (this.outfitMesh.gomu ||= []).push(rm); }
         const m = new THREE.SkinnedMesh(ng, mats.length > 1 ? mats : mats[0]); m.name = `outfit_${key}`; m.frustumCulled = false; m.castShadow = true; (this.outfitMesh[key] ||= []).push(m); if (/^(glove|bib|jersey|gomu)/.test(key)) m.visible = false;
         m.bind(sm.skeleton, sm.bindMatrix); sm.parent.add(m);
       }
