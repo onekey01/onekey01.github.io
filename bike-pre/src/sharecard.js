@@ -13,6 +13,8 @@ export function snapRider(renderer, camera, render, place) {
   const src = renderer.domElement, sw = src.width, sh = src.height, k = W / PH, cw = Math.min(sw, sh * k), ch = cw / k;
   const c = document.createElement('canvas'); c.width = W; c.height = PH; c.getContext('2d').drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, W, PH);
   camera.position.copy(p0); camera.quaternion.copy(q0); camera.fov = f0; camera.aspect = a0; camera.updateProjectionMatrix();
+  /* 사진을 찍은 그림판은 화면 그 자체라, 원래 장면으로 다시 그려 두지 않으면 사진 장면(옆에서 본 라이더)이 1~2프레임 화면에 번쩍 보였음
+     (2026-12-13 무무 님 녹화 「지지직.mp4」: 1분마다 지지직 — 달리는 중 1분마다 찍는 인증샷 때문). 규칙: 화면 그림판에 딴 장면을 그리면 같은 순서 안에서 꼭 원래 장면으로 되그릴 것 — 부르는 쪽(main.js takePhoto)이 시점·펫을 되돌린 뒤에 되그림 */
   return c;
 }
 

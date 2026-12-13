@@ -947,7 +947,8 @@ function startRide() {
 function takePhoto() { pet?.obj.quiet?.(true); const fp = cfg.view === 'fp', keep = pet && { lx: pet.lx, lz: pet.lz, last: pet.last?.clone(), spd: pet.spd, up: pet.up };
   try { if (fp) { cfg.view = 'chase'; rider.setFP(false); rider.avatar?.fpClipUpdate(); if (pet) placePet(0); }
     ride.photo = snapRider(renderer, camera, () => (post ? post.render() : renderer.render(scene, camera)), photoPose(rider, ride.shotN || 0, !!(pet && pet.obj.group.visible))); } catch (e) { console.warn('[photo]', e); }
-  finally { if (fp) { cfg.view = 'fp'; rider.setFP(true); rider.avatar?.fpClipUpdate(); if (pet && keep) { Object.assign(pet, keep); pet.riding = true; } } } }
+  finally { if (fp) { cfg.view = 'fp'; rider.setFP(true); rider.avatar?.fpClipUpdate(); if (pet && keep) { Object.assign(pet, keep); pet.riding = true; } }
+    try { if (pet) placePet(1e-6); (post ? post.render() : renderer.render(scene, camera)); } catch (e) { console.warn('[photo redraw]', e); } /* 사진 장면이 화면에 번쩍 보이지 않게 원래 장면으로 되그림 (지지직.mp4) */ } }
 function endRide() {
   if (!ride.photo && ride.moving >= 3) { ride.shotN = 1; takePhoto(); } /* 짧게 달려 아직 사진이 없으면 지금 한 장 */
   const gained = ride.test ? 0 : rideXp(); /* 시험 모드 주행은 경험치 없음 */
@@ -1266,4 +1267,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, endRide, takePhoto, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, endRide, takePhoto, get renderer() { return renderer; }, get scene() { return scene; }, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용

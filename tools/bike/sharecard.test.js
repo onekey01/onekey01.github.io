@@ -9,13 +9,16 @@ await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(15
 await pg.waitForFunction(()=>{let n=0;__bike.pet?.obj.group.traverse(m=>{if(m.isMesh)n++});return n>0},{timeout:90000}); /* 펫 모델이 뜬 뒤에 사진 (늦게 떠 사진에서 빠졌음) */
 await pg.evaluate((D)=>{const r=__bike.ride;r.d=D;r.moving=260;r.v=7;r.climb=84;r.kj=96;},D);await sleep(2500);
 const shot=await pg.evaluate(()=>!!__bike.ride.photo);
+const flash=await pg.evaluate(()=>{const B=__bike,r=B.renderer,cv=r.domElement,grab=()=>{const c=document.createElement('canvas');c.width=160;c.height=100;const x=c.getContext('2d');x.drawImage(cv,0,0,160,100);return x.getImageData(0,0,160,100).data;};
+ const draw=()=>B.post?B.post.render():r.render(B.scene,B.camera);draw();const a=grab();B.takePhoto();const b=grab();let d=0;for(let i=0;i<a.length;i+=4)d+=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]);return d/(a.length/4)/3;});
+
 const petIn=await pg.evaluate(()=>{const g=__bike.pet.obj.group,c=__bike.camera;let v=null;const oc=c.updateProjectionMatrix.bind(c);c.updateProjectionMatrix=function(){oc();if(!v){c.updateMatrixWorld();v=g.position.clone().project(c);}};__bike.ride.shotN=1;__bike.takePhoto();c.updateProjectionMatrix=oc;return v&&Math.abs(v.x)<0.8&&Math.abs(v.y)<0.9&&v.z<1&&g.visible;});
 const st=VIEW==='fp'&&await pg.evaluate(()=>({fp:__bike.rider.avatar.fp,arms:(__bike.rider.avatar.fpArms||[]).length}));
 await pg.evaluate(()=>__bike.endRide());await sleep(1500);
 await pg.screenshot({path:'/tmp/card_modal.png'});
 const src=await pg.evaluate(()=>document.getElementById('sumCard').src);fs.writeFileSync(`/tmp/card_${VIEW}.png`,Buffer.from(src.split(',')[1],'base64'));
 let bad=0;const ok=(c,m,x='')=>{console.log(c?'맞음':'틀림',m,x);if(!c)bad++;};
-ok(shot,'달리는 중에 사진을 찍어 둠');ok(petIn,'펫이 사진 화면 안에 들어옴');
+ok(shot,'달리는 중에 사진을 찍어 둠');ok(flash<6,'사진 찍은 직후 화면이 평소 장면 그대로(사진 장면이 번쩍 보이지 않음 — 지지직.mp4)',`화소 차이 ${flash.toFixed(1)}`);ok(petIn,'펫이 사진 화면 안에 들어옴');
 if(VIEW==='fp')ok(st.fp&&st.arms>0,'사진 찍은 뒤 바이커 시선으로 돌아옴(팔만 보임)',JSON.stringify(st));
 
 const info=await pg.evaluate(()=>new Promise(r=>{const im=document.getElementById('sumCard');const f=()=>r({w:im.naturalWidth,h:im.naturalHeight,fn:im.dataset.fn,show:document.getElementById('mSummary').classList.contains('show')});im.complete?f():im.onload=f;}));
