@@ -143,7 +143,7 @@ function applyAvatar(look = lookOf()) {
   const put = (a) => { a.applyLook({ ...look, ...faceOf(look) }); if (rider.avatar !== a) rider.setAvatar(a); rider.setHeight(look.shape?.height ?? 1); rider.updateLegs(); rider.groundFeet(); };
   if (avCache[id]) return put(avCache[id]);
   if (avDraft) toast('캐릭터 불러오는 중…', 2500);
-  avLoad(id).then((a) => { if ((avDraft || lookOf()).model === id) put(a); }).catch((e) => console.warn('[avatar]', e));
+  avLoad(id).then((a) => { if ((avDraft || lookOf()).model === id) put(a); }).catch((e) => console.warn('[avatar]', e?.stack || e));
 }
 const avLoad = (id) => (avCache['_' + id] ||= loadAvatar(`avatar/${id}.glb`).then((a) => (avCache[id] = a)));
 applyAvatar();
@@ -941,7 +941,13 @@ function startRide() {
   if (!cfg.test && BT.sensor.state !== 'on') bt.resume(); /* 지난번 센서가 꺼져 있다가 켜졌을 수 있음 */
   toast(cfg.test ? '시험 모드로 출발! (센서 없이 흉내 내는 중)' : BT.sensor.state === 'on' ? '페달을 밟으면 출발해요' : '센서가 연결되지 않았어요. 왼쪽 위 「센서」 표시를 확인해 주세요', cfg.test || BT.sensor.state === 'on' ? 3500 : 6000);
 }
-function takePhoto() { pet?.obj.quiet?.(true); try { ride.photo = snapRider(renderer, camera, () => (post ? post.render() : renderer.render(scene, camera)), photoPose(rider, ride.shotN || 0)); } catch (e) { console.warn('[photo]', e); } }
+/* 인증샷 (2026-12-13 무무 님: 「바이커 시선으로 종료했을 때 완료 인증 이미지가 몸통이 날아간 모습으로 나오고, 팻도 보이지 않아」):
+   바이커 시선에서는 몸·머리를 숨기고(팔만 그림) 펫은 2.6 m 앞에서 뛰어, 옆에서 찍는 인증샷에 그대로 찍혔음 → 찍는 동안만 「뒤에서 보기」 상태(몸 전부 + 펫은 라이더 옆)로 바꿨다가 되돌림.
+   규칙: 시점마다 숨기거나 옮기는 것이 생기면 인증샷에서도 두 시점 모두 찍어 볼 것(sharecard.test.js 가 두 시점을 다 찍음) */
+function takePhoto() { pet?.obj.quiet?.(true); const fp = cfg.view === 'fp', keep = pet && { lx: pet.lx, lz: pet.lz, last: pet.last?.clone(), spd: pet.spd, up: pet.up };
+  try { if (fp) { cfg.view = 'chase'; rider.setFP(false); rider.avatar?.fpClipUpdate(); if (pet) placePet(0); }
+    ride.photo = snapRider(renderer, camera, () => (post ? post.render() : renderer.render(scene, camera)), photoPose(rider, ride.shotN || 0, !!(pet && pet.obj.group.visible))); } catch (e) { console.warn('[photo]', e); }
+  finally { if (fp) { cfg.view = 'fp'; rider.setFP(true); rider.avatar?.fpClipUpdate(); if (pet && keep) { Object.assign(pet, keep); pet.riding = true; } } } }
 function endRide() {
   if (!ride.photo && ride.moving >= 3) { ride.shotN = 1; takePhoto(); } /* 짧게 달려 아직 사진이 없으면 지금 한 장 */
   const gained = ride.test ? 0 : rideXp(); /* 시험 모드 주행은 경험치 없음 */
@@ -1260,4 +1266,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, endRide, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, endRide, takePhoto, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용

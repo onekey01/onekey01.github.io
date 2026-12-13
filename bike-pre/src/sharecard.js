@@ -58,7 +58,9 @@ function drawRoute(x, pts, done, ox, oy, S) {
 }
 
 /** 사진 자리: 라이더 앞 비스듬한 쪽(오른쪽·왼쪽 번갈아), 조금 위에서 */
-export function photoPose(rider, k) {
-  const r = rider.root, yaw = r.rotation.y, side = k % 2 ? -1 : 1, ang = yaw + side * 0.75, at = new THREE.Vector3(0, 0.95, 0.35).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(r.position);
+/* pet: 펫이 라이더 오른쪽(-x)에서 뛰면 사진기도 늘 오른쪽 앞에서 찍고 화면 가운데를 펫 쪽으로 조금 옮김
+   (2026-12-13 무무 님 「팻도 보이지 않아」 — 번갈아 왼쪽에서 찍을 때 자전거·다리에 가려 사라졌음) */
+export function photoPose(rider, k, pet) {
+  const r = rider.root, yaw = r.rotation.y, side = pet ? -1 : k % 2 ? -1 : 1, ang = yaw + side * 0.75, at = new THREE.Vector3(pet ? -0.3 : 0, pet ? 0.8 : 0.95, 0.35).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(r.position);
   return (cam) => { cam.fov = 42; cam.position.set(at.x + Math.sin(ang) * 3.4, r.position.y + 1.55, at.z + Math.cos(ang) * 3.4); cam.lookAt(at); };
 }

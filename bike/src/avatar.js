@@ -105,9 +105,10 @@ function transplantFeet(vrm, F) {
 export function loadAvatar(url) {
   const L = new GLTFLoader(); L.register((p) => new VRMLoaderPlugin(p));
   const t0 = performance.now();
-  const id0 = url.match(/(\w+)\.glb/)?.[1], footP = id0 === 'f1' ? fetch(url.replace(/\w+\.glb$/, 'foot_m1.json')).then((r) => r.json()).catch(() => null) : Promise.resolve(null);
-  return new Promise((ok, no) => L.load(url, async (g) => { try { const foot = await footP; if (foot) transplantFeet(g.userData.vrm, foot); /* 여자 모델에 남자 발(아래 transplantFeet) */
-    const t1 = performance.now(), a = new Avatar(g.userData.vrm); a.modelId = url.match(/(\w+)\.glb/)?.[1]; a.ownHair = { m1: 'hair1', f1: 'hair3' }[a.modelId]; /* 이 모델의 원래 머리와 같은 헤어스타일 번호 */ a.loadMs = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; ok(a); } catch (e) { no(e); } }, undefined, no)); // loadMs: [받기·읽기, 몸 맞추기·옷·헬멧] (느린 기기 점검용)
+  const id0 = url.match(/(\w+)\.glb/)?.[1], js = (f) => fetch(url.replace(/\w+\.glb$/, f)).then((r) => r.json()).catch(() => null), footP = js('foot_m1.json'), gomuP = js('gomu_m1.json');
+  return new Promise((ok, no) => L.load(url, async (g) => { try { const foot = await footP, gomu = await gomuP; if (foot && id0 === 'f1') transplantFeet(g.userData.vrm, foot); /* 여자 모델에 남자 발(아래 transplantFeet) */
+    if (foot && gomu) g.userData.vrm.scene.userData.gomuJ = [gomu, foot];
+    const t1 = performance.now(), a = new Avatar(g.userData.vrm); if (foot && gomu) a.addGomusin(gomu, foot); a.modelId = url.match(/(\w+)\.glb/)?.[1]; a.ownHair = { m1: 'hair1', f1: 'hair3' }[a.modelId]; /* 이 모델의 원래 머리와 같은 헤어스타일 번호 */ a.loadMs = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; ok(a); } catch (e) { no(e); } }, undefined, no)); // loadMs: [받기·읽기, 몸 맞추기·옷·헬멧] (느린 기기 점검용)
 }
 
 export class Avatar {
@@ -170,7 +171,7 @@ export class Avatar {
     };
     this.outfit = {};
     this.outfitMesh = {};
-    for (const [key, inR, off] of [['shorts', R.shorts, 0.013], ['shirt', R.shirt, 0.018], ['gloveHalf', R.gloveHalf, 0.0045], ['gloveLong', R.gloveLong, 0.0045], ['bib', R.bib, 0.010], ['jersey', R.jersey, 0.0175], ['jerseyZip', R.jerseyZip, 0.0175], ['gomu', R.gomu, 0.008]]) { let rim = null; /* rim: 고무신 입구 테 (껍데기를 만든 뒤 아래에서 두름) */
+    for (const [key, inR, off] of [['shorts', R.shorts, 0.013], ['shirt', R.shirt, 0.018], ['gloveHalf', R.gloveHalf, 0.0045], ['gloveLong', R.gloveLong, 0.0045], ['bib', R.bib, 0.010], ['jersey', R.jersey, 0.0175], ['jerseyZip', R.jerseyZip, 0.0175], ...(this.vrm.scene.userData.gomuJ ? [] : [['gomu', R.gomu, 0.008]])]) { /* 고무신은 Blender 로 빚은 모양(addGomusin)을 쓰고, 못 받았을 때만 몸 껍데기 고무신 */ let rim = null; /* rim: 고무신 입구 테 (껍데기를 만든 뒤 아래에서 두름) */
       const mats = [].concat(tmpl.material).map((m) => { const c = m.clone(); for (const k of ['map', 'shadeMultiplyTexture', 'normalMap', 'emissiveMap', 'rimMultiplyTexture', 'matcapTexture']) if (k in c) c[k] = null; return c; });
       const collar = []; // 티셔츠 목둘레 가장자리 점들 (깃을 두르는 데 씀). 목뼈에서 9cm 안쪽만 — 소매 끝도 같은 높이라 섞이면 고리가 어깨까지 퍼짐
       for (const sm of key === 'gomu' && this.footFix ? [...skins, ...shoeSrc] : skins) { /* 신발 면은 여자 모델에서만(남자는 맨살 면만으로 고무신이 매끈함 — 신발 면을 섞으면 구두 띠가 드러났음) */
@@ -390,6 +391,20 @@ export class Avatar {
       rgp.position.copy(g.position); rgp.quaternion.copy(q); rgp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); rgp.visible = false; head.add(rgp);
       this.helmets = { gourd: g, road: rgp, roadMat: rOut }; }
   }
+  /** 검정 고무신 (2026-12-13 무무 님 「VRoid 유지 + 아이템은 3D 툴로」): Blender 에서 남자 맨발로 틀을 잡아 빚은 모양(avatar/gomu_m1.json, tools/bike/blender/gomu.py).
+   *  뼈 무게는 남자 발(foot_m1.json)의 가장 가까운 점에서 받고, 여자는 transplantFeet 와 같은 식(발 길이 비율·발목 높이 비율)으로 옮겨 신김 — 여자 발도 남자 발이라 한 켤레로 둘 다 맞음 */
+  addGomusin(G, F) { let body = null; this.vrm.scene.traverse((o) => { if (!body && o.isSkinnedMesh && /Body_00_SKIN/.test([].concat(o.material)[0].name) && o.geometry.attributes.position.count > 2000) body = o; }); if (!body) return;
+    const sk = body.skeleton, bi = (n) => sk.bones.findIndex((b) => b.name === n), bp = (n) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[bi(n)]).invert());
+    const ank = { L: bp('J_Bip_L_Foot'), R: bp('J_Bip_R_Foot') }, toe = bp('J_Bip_L_ToeBase'), k = ank.L.distanceTo(toe) / Math.hypot(F.toe.L[0] - F.ank.L[0], F.toe.L[1] - F.ank.L[1], F.toe.L[2] - F.ank.L[2]);
+    const n = G.pos.length / 3, m = F.pos.length / 3, pos = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { const x = G.pos[i * 3], y = G.pos[i * 3 + 1], z = G.pos[i * 3 + 2], s = x < 0 ? 'L' : 'R', mA = F.ank[s], fA = ank[s];
+      let bd = 1e9, bj = 0; for (let j = 0; j < m; j++) { if ((F.pos[j * 3] < 0) !== (x < 0)) continue; const d = (F.pos[j * 3] - x) ** 2 + (F.pos[j * 3 + 1] - y) ** 2 + (F.pos[j * 3 + 2] - z) ** 2; if (d < bd) { bd = d; bj = j; } }
+      pos[i * 3] = fA.x + (x - mA[0]) * k; pos[i * 3 + 1] = y * (fA.y / mA[1]); pos[i * 3 + 2] = fA.z + (z - mA[2]) * k;
+      F.bones[bj].forEach((b, q) => { if (q < 4) { si[i * 4 + q] = Math.max(0, bi(b)); sw[i * 4 + q] = F.wts[bj][q]; } }); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(G.nor), 3)); g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(G.idx);
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshPhysicalMaterial({ color: 0x1b1b1e, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.2 })); mesh.userData.rub = true; /* 광택 있는 검은 고무 */
+    mesh.name = 'outfit_gomusin'; mesh.frustumCulled = false; mesh.castShadow = true; mesh.visible = false; mesh.bind(sk, body.bindMatrix); body.parent.add(mesh);
+    (this.outfitMesh ||= {}).gomu = [mesh]; if (this.shoes?.kind === 'gomusin') mesh.visible = true; }
   /** 지금 자세에서 보이는 몸·신발의 가장 낮은 세계 높이 — 발 근처(쉬는 자세 높이 0.3 m 아래) 꼭짓점만 봄 */
   lowestY() { let lo = Infinity; const v = new THREE.Vector3(); this.vrm.scene.updateMatrixWorld(true);
     this.vrm.scene.traverse((m) => { if (!m.isSkinnedMesh || !m.visible || /^outfit_(shirt|collar|glove)/.test(m.name)) return; const P = m.geometry.attributes.position;
@@ -454,7 +469,7 @@ export class Avatar {
       /* 몸 상자 좌표로 빚었으니, 발뼈 좌표로 옮겨 붙임(지금 쉬는 자세 기준) */
       k.matrixAutoUpdate = false; k.matrix.copy(foot.matrixWorld).invert().multiply(this.box.matrixWorld); k.visible = !!S.gomuOn; foot.add(k); S.gomu.push(k); }
   }
-  setShoes(kind, color) { const S = this.shoes; if (!S) return; for (const o of S.meshes) o.visible = kind !== 'gomusin'; /* 고무신은 새로 빚은 모양을 쓰고 구두는 숨김 */ const gm = kind === 'gomusin', cl = kind === 'cleat' || gm, c = new THREE.Color(gm ? 0x1a1a1c : color ?? 0xffffff); /* 고무신은 무늬 없는 한 색(클릿과 같은 매끈한 재질) */
+  setShoes(kind, color) { const S = this.shoes; if (!S) return; S.kind = kind; for (const o of S.meshes) o.visible = kind !== 'gomusin'; /* 고무신은 새로 빚은 모양을 쓰고 구두는 숨김 */ const gm = kind === 'gomusin', cl = kind === 'cleat' || gm, c = new THREE.Color(gm ? 0x1a1a1c : color ?? 0xffffff); /* 고무신은 무늬 없는 한 색(클릿과 같은 매끈한 재질) */
     for (const o of S.meshes) { o.material = cl ? S.cleat.get(o) : S.orig.get(o);
       for (const m of [].concat(o.material)) { if (/Outline/.test(m.name)) continue; const t = cl ? c.clone() : new THREE.Color(0xffffff).lerp(c, color == null ? 0 : 0.55);
         m.color?.copy(t); m.shadeColorFactor?.copy(t).multiplyScalar(cl ? 0.7 : 0.85); } }
