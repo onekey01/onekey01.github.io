@@ -3,8 +3,9 @@
 // 사진: 달리는 동안 일정 시간마다 라이더를 앞 비스듬한 쪽에서 한 장씩 찍어 두고(마지막 것을 씀), 끝에 카드 한 장(1080×1350, 인스타그램 세로 4:5)으로 합침.
 // 지도: 위성 사진은 넣지 않음 — VWorld 자료는 저장·배포하지 않기로 한 규칙(Claude 판단: 내려받는 그림에 위성 사진을 넣으면 자료를 퍼뜨리는 셈). 코스 선을 그린 그림 지도로.
 import * as THREE from 'three';
+import { ZONES } from './hrzone.js';
 
-const W = 1080, H = 1350, PH = 820; // 카드 크기, 사진 높이
+const W = 1080, H = 1350, PH = 820, PH0 = PH; // 카드 크기, 사진 높이
 
 /** 지금 화면을 사진 각도로 한 번 더 그려 잘라 둠. render = 평소 그리는 함수(후처리 포함), place = 카메라를 사진 자리로 옮기는 함수 */
 export function snapRider(renderer, camera, render, place) {
@@ -20,9 +21,10 @@ export function snapRider(renderer, camera, render, place) {
 
 /** 카드 그리기. d = { photo(canvas|null), pts:[[x,z]...] 코스 전체, done: 지나온 점 개수(또는 바퀴 수만큼 전체), title, date, rows:[[이름,값]], nick, level, xp } */
 export function drawCard(d) {
+  const PH = d.zones ? 690 : PH0; /* 심박 구간 막대가 들어가면 사진을 130 px 줄여 자리를 냄(사진은 가운데를 잘라 씀 — 늘이지 않음) */
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   x.fillStyle = '#10161f'; x.fillRect(0, 0, W, H);
-  if (d.photo) x.drawImage(d.photo, 0, 0, W, PH); else { const g = x.createLinearGradient(0, 0, 0, PH); g.addColorStop(0, '#3b6a8f'); g.addColorStop(1, '#1d3346'); x.fillStyle = g; x.fillRect(0, 0, W, PH); }
+  if (d.photo) x.drawImage(d.photo, 0, (PH0 - PH) / 2, W, PH, 0, 0, W, PH); else { const g = x.createLinearGradient(0, 0, 0, PH); g.addColorStop(0, '#3b6a8f'); g.addColorStop(1, '#1d3346'); x.fillStyle = g; x.fillRect(0, 0, W, PH); }
   // 사진 위 글씨가 잘 읽히게 위아래 어둡게
   let g = x.createLinearGradient(0, 0, 0, 220); g.addColorStop(0, 'rgba(10,14,20,.72)'); g.addColorStop(1, 'rgba(10,14,20,0)'); x.fillStyle = g; x.fillRect(0, 0, W, 220);
   g = x.createLinearGradient(0, PH - 160, 0, PH); g.addColorStop(0, 'rgba(16,22,31,0)'); g.addColorStop(1, 'rgba(16,22,31,1)'); x.fillStyle = g; x.fillRect(0, PH - 160, W, 160);
@@ -37,10 +39,22 @@ export function drawCard(d) {
   rows.forEach(([k, v], i) => { const cx = gx + (i % 2) * (gw / 2), cy = my + Math.floor(i / 2) * rh;
     x.fillStyle = 'rgba(255,255,255,.6)'; x.font = font(600, 28); x.fillText(k, cx, cy + 18);
     x.fillStyle = '#fff'; let fs = 50; do { x.font = font(800, fs); } while (x.measureText(v).width > gw / 2 - 12 && (fs -= 2) > 30); x.fillText(fit(x, v, gw / 2 - 12), cx, cy + 56 + (50 - fs) / 2); }); /* 긴 값(34.6 km/h)은 글씨를 줄여 다 보이게 — 처음엔 「…」로 잘렸음 */
+  if (d.zones) drawZones(x, d.zones, 48, my + mapS + 28, W - 96, font); /* 심박 구간 (2026-12-13 무무 님: 삼성 헬스 「심박수 구간」처럼) */
   // 맨 아래 줄: 캐릭터 · 앱 이름
   x.fillStyle = 'rgba(255,255,255,.75)'; x.font = font(700, 30); x.fillText(fit(x, `🚴 ${d.nick || '라이더'} · Lv ${d.level}${d.xp ? `  +${d.xp} XP` : ''}`, W - 420), 48, H - 66);
   x.textAlign = 'right'; x.fillStyle = '#ffb02e'; x.font = font(800, 34); x.fillText('무무 라이딩', W - 48, H - 70); x.textAlign = 'left';
   return c;
+}
+
+/** 심박 구간: 위에 구간별 시간 비율을 이은 막대 한 줄, 아래에 Z1~Z5 이름·분·심박 범위. Z1 아래(쉬는 중)는 막대에 넣지 않음 */
+function drawZones(x, z, ox, oy, w, font) {
+  const t = z.t.slice(1), sum = t.reduce((a, b) => a + b, 0) || 1; let cx = ox;
+  roundRect(x, ox, oy, w, 22, 11); x.save(); x.clip(); x.fillStyle = '#1b2532'; x.fillRect(ox, oy, w, 22);
+  t.forEach((v, i) => { const ww = (w * v) / sum; x.fillStyle = ZONES[i].color; x.fillRect(cx, oy, ww + 0.5, 22); cx += ww; }); x.restore();
+  const cw = w / 5; ZONES.forEach((Z, i) => { const lx = ox + i * cw, m = Math.round(t[i] / 60), pc = Math.round((t[i] / sum) * 100);
+    x.fillStyle = Z.color; x.beginPath(); x.arc(lx + 9, oy + 50, 8, 0, 7); x.fill();
+    x.fillStyle = '#fff'; x.font = font(800, 26); x.fillText(fit(x, `Z${Z.z} ${Z.short}`, cw - 30), lx + 24, oy + 36);
+    x.fillStyle = 'rgba(255,255,255,.62)'; x.font = font(600, 22); x.fillText(fit(x, `${m}분 · ${pc}%`, cw - 8), lx, oy + 68); x.fillStyle = 'rgba(255,255,255,.42)'; x.fillText(fit(x, `${z.bounds[i]}~${z.bounds[i + 1] - (i < 4 ? 1 : 0)} bpm`, cw - 8), lx, oy + 94); }); /* 범위를 한 줄에 같이 쓰니 「121~1…」로 잘렸음 → 아랫줄로 */
 }
 
 function fit(x, s, w) { s = String(s); if (x.measureText(s).width <= w) return s; while (s.length > 1 && x.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }

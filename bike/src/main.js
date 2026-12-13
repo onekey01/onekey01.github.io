@@ -28,6 +28,7 @@ import { roadRules, laneSign } from './roads.js';
 const minimap = makeMinimap(document.getElementById('mmap'), document.getElementById('cmp'));
 import { fetchWeather, classify, windVec, makePrecip, WIND, KIND_KO } from './weather.js';
 import { Rider, JERSEYS } from './rider.js';
+import { ZONES, zoneOf, zoneBounds, hrBase } from './hrzone.js';
 import { CSC, sensorCadence, makeBluetooth, HR, hrLive, BT, btLog } from './sensors.js';
 import { loadTextures } from './textures.js';
 import { initCloud } from './cloud.js';
@@ -228,7 +229,7 @@ function setPage(p) { page = p; document.body.dataset.page = p; menuBoxAt = -1e9
 const ride = {};
 function resetRide() {
   Object.assign(ride, { paused: false, d: 0, v: 0, moving: 0, summitDone: 0, climbStart: 0, kj: 0, climb: 0, lastY: null, xp: 0, laps: 0, lapStart: 0, startAt: Date.now(),
-    petKm: 0, petTm: 0, petBusy: 0, cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test && !window.__recTest }); /* __recTest: 자동 시험(tools/bike)이 경험치·기록 규칙을 볼 때만 켬 */
+    petKm: 0, petTm: 0, petBusy: 0, cadSum: 0, hrSum: 0, hrN: 0, hrMax: 0, zoneT: [0, 0, 0, 0, 0, 0], /* 심박 구간별 달린 초 (0 = Z1 아래) */ spdMax: 0, kcalEst: false, body: bodyOf(cfg), startLevel: levelOf(prof.xp).level, xpShown: 0, test: cfg.test && !window.__recTest }); /* __recTest: 자동 시험(tools/bike)이 경험치·기록 규칙을 볼 때만 켬 */
 }
 resetRide();
 let crankSeen = 0, cadence = 0, power = 0, grade = 0, tPrev = performance.now(), simT = 0;
@@ -301,7 +302,7 @@ function step(dt) {
     ride.moving += dt; ride.cadSum += cadence * dt; ride.spdMax = Math.max(ride.spdMax, ride.v);
     { const km = Math.floor(ride.d / 1000), tm = Math.floor(ride.moving / 600), now = performance.now(); // 동물 알림: 1 km 마다, 달린 시간 10분마다. 둘이 겹치면 4초 띄움
       if (now > (ride.petBusy || 0)) { if (km > (ride.petKm || 0)) { ride.petKm = km; ride.petBusy = now + 4000; petAlert(`${km} km!`); } else if (tm > (ride.petTm || 0)) { ride.petTm = tm; ride.petBusy = now + 4000; petAlert(`${tm * 10}분!`); } } }
-    if (hrLive()) { ride.hrSum += HR.value * dt; ride.hrN += dt; ride.hrMax = Math.max(ride.hrMax, HR.value); }
+    if (hrLive()) { ride.hrSum += HR.value * dt; ride.hrN += dt; ride.hrMax = Math.max(ride.hrMax, HR.value); ride.zoneT[zoneOf(HR.value, cfg)] += dt; }
     // 소모 칼로리: 심박이 있으면 심박으로, 없으면 회전수 힘으로 추정 (ride.kj 는 이름만 kJ — 값은 kcal). 추정이 한 번이라도 섞이면 「추정」 표시
     const kr = kcalRate(hrLive() ? HR.value : null, Math.max(0, cadence) * KCAL_W_PER_RPM, ride.body); ride.kj += (kr.perMin * dt) / 60; if (kr.est) ride.kcalEst = true;
   }
@@ -478,6 +479,8 @@ function hud() {
   $('vCad').textContent = Math.round(cadence);
   $('vCal').textContent = Math.round(ride.kj); $('vCalU').textContent = ride.kcalEst ? 'kcal (추정)' : 'kcal';
   $('vHr').textContent = hrLive() ? HR.value : '--';
+  { /* 심박 구간 (2026-12-13 무무 님): 심박 칸 색 = 지금 구간, 아래 글씨 = 구간 이름. 심박이 없으면 원래대로 */ const z = hrLive() ? zoneOf(HR.value, cfg) : -1, t = $('vHr').parentElement, Z = ZONES[z - 1];
+    if (t.dataset.z !== String(z)) { t.dataset.z = z; t.style.boxShadow = Z ? `inset 0 0 0 3px ${Z.color}` : ''; $('vHr').style.color = Z ? Z.color : ''; $('vHrU').textContent = Z ? `Z${Z.z} ${Z.short}` : z === 0 ? 'bpm · 휴식' : 'bpm'; } }
   const g = $('vGrade'); g.textContent = (grade >= 0 ? '+' : '') + grade.toFixed(1) + '%';
   g.className = grade > 4 ? 'hard' : grade > 1.5 ? 'mid' : grade < -1.5 ? 'down' : '';
   const lapD = ride.d % world.path.length;
@@ -967,14 +970,15 @@ function endRide() {
   const rows = [
     ['코스', course.name], ['운동 시간', fmtTime(ride.moving)], ['거리', (ride.d / 1000).toFixed(2) + ' km'], ['오른 높이', Math.round(ride.climb) + ' m'],
     ['평균 속도', ride.moving ? ((ride.d / 1000) / (ride.moving / 3600)).toFixed(1) + ' km/h' : '-'], [ride.kcalEst ? '칼로리 (추정)' : '칼로리', Math.round(ride.kj) + ' kcal'],
-    ['평균 심박', ride.hrN ? Math.round(ride.hrSum / ride.hrN) + ' bpm' : '-'], ['얻은 경험치', '+' + gained + (lvAfter > lvBefore ? `  (Lv ${lvBefore} → ${lvAfter})` : '')],
+    ['평균 · 최대 심박', ride.hrN ? `${Math.round(ride.hrSum / ride.hrN)} · ${Math.round(ride.hrMax)} bpm` : '-'], ['얻은 경험치', '+' + gained + (lvAfter > lvBefore ? `  (Lv ${lvBefore} → ${lvAfter})` : '')],
   ];
   $('sumRows').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
   $('sumNote').textContent = ride.test ? '시험 모드로 달려서 기록·경험치는 남기지 않았어요.' : ride.moving < 10 ? '10초 미만이라 기록은 저장하지 않았어요.' : saved ? (ride.test ? '기록에 저장했어요 (시험 모드 표시).' : '기록에 저장했어요.') : '기록 저장에 실패했어요 (저장 공간 문제).';
   { /* 인증샷 카드 */ const P = world.path, n = P.x.length, step = Math.max(1, Math.floor(n / 600)), pts = []; for (let i = 0; i < n; i += step) pts.push([P.x[i], P.z[i]]);
     const L = P.len || (n - 1) * P.step, laps = ride.d >= L ? 1 : 0, done = laps ? pts.length - 1 : Math.round((ride.d / L) * (pts.length - 1)), dt = new Date();
     const card = drawCard({ photo: ride.photo, pts, done, title: course.name, date: `${dt.getFullYear()}. ${dt.getMonth() + 1}. ${dt.getDate()}  ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`,
-      rows: [['거리', (ride.d / 1000).toFixed(2) + ' km'], ['운동 시간', fmtTime(ride.moving)], ['평균 속도', ride.moving ? ((ride.d / 1000) / (ride.moving / 3600)).toFixed(1) + ' km/h' : '-'], ['오른 높이', Math.round(ride.climb) + ' m'], [ride.kcalEst ? '칼로리(추정)' : '칼로리', Math.round(ride.kj) + ' kcal'], ['평균 심박', ride.hrN ? Math.round(ride.hrSum / ride.hrN) + ' bpm' : '-']],
+      rows: [['거리', (ride.d / 1000).toFixed(2) + ' km'], ['운동 시간', fmtTime(ride.moving)], ['평균 속도', ride.moving ? ((ride.d / 1000) / (ride.moving / 3600)).toFixed(1) + ' km/h' : '-'], ['오른 높이', Math.round(ride.climb) + ' m'], [ride.kcalEst ? '칼로리(추정)' : '칼로리', Math.round(ride.kj) + ' kcal'], ['평균 · 최대 심박', ride.hrN ? `${Math.round(ride.hrSum / ride.hrN)} · ${Math.round(ride.hrMax)}` : '-']],
+      zones: ride.hrN >= 30 ? { t: ride.zoneT.slice(), bounds: zoneBounds(cfg) } : null, /* 심박이 30초 넘게 들어왔을 때만 구간 막대 */
       nick: cfg.nick, level: lvAfter, xp: gained });
     const fn = `무무라이딩_${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}_${String(dt.getHours()).padStart(2, '0')}${String(dt.getMinutes()).padStart(2, '0')}.png`;
     $('sumCard').src = card.toDataURL('image/png'); $('sumCard').dataset.fn = fn; ride.card = card;
@@ -1020,13 +1024,13 @@ document.querySelectorAll('.seg').forEach((g) => g.addEventListener('click', (e)
 /** 입력 칸 읽기 (p = 'b' 신체정보 창 / 's' 설정). 범위를 벗어나거나 비우면 null (체중은 비우면 그대로 둠) */
 function readBody(p) {
   const n = (id, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) && v >= lo && v <= hi ? v : null; };
-  const w = n(p + 'Weight', 30, 200), out = { height: n(p + 'Height', 100, 230), birthYear: n(p + 'Birth', 1920, new Date().getFullYear() - 5) };
+  const w = n(p + 'Weight', 30, 200), out = { height: n(p + 'Height', 100, 230), birthYear: n(p + 'Birth', 1920, new Date().getFullYear() - 5), hrRest: n(p + 'Rest', 35, 110) };
   if (w !== null) { out.weight = w; out.weightSet = true; }
   const sx = $(p + 'Sex').querySelector('.sel')?.dataset.v; out.sex = sx || null;
   return out;
 }
 function openBody() { $('bWeight').value = cfg.weightSet ? cfg.weight : ''; // 직접 넣은 적 없으면 비움 — 앱 기본값 70 이 실제 체중처럼 저장되지 않게 (2026-11-28)
-   $('bHeight').value = cfg.height ?? ''; $('bBirth').value = cfg.birthYear ?? ''; setSeg('bSex', cfg.sex ?? ''); $('mBody').classList.add('show'); }
+   $('bHeight').value = cfg.height ?? ''; $('bBirth').value = cfg.birthYear ?? ''; $('bRest').value = cfg.hrRest ?? ''; setSeg('bSex', cfg.sex ?? ''); $('mBody').classList.add('show'); }
 function closeBody(save) {
   if (save) Object.assign(cfg, readBody('b'));
   cfg.bodyAsked = true; saveCfg(); $('mBody').classList.remove('show');
@@ -1048,8 +1052,12 @@ function maybeOnboard() {
    설정을 열어도 주행은 멈추지 않고 이어짐 (2026-12-07 무무 님 22:09: 「라이딩 중 설정창을 띄워도 일시정지 되지 않도록, 라이딩은 계속 이어지도록」 — 처음엔 Claude 판단으로 멈추게 했었음).
    달리는 중에는 「실제 날씨 연동」을 못 바꾸게 잠금 — 바꾸면 코스를 통째로 다시 짓기 때문(대기실에서 바꿈) */
 const settingsClosed = () => {};
+/** 설정 안정시 심박 칸 아래: 지금 값으로 나눈 구간을 보여 줌 (입력을 바꾸면 바로 다시 계산) */
+function showZones() { const c = { birthYear: parseFloat($('sBirth').value) || cfg.birthYear, hrRest: parseFloat($('sRest').value) || null }, b = zoneBounds(c), h = hrBase(c);
+  $('sZones').textContent = `최대 ${h.max}${h.ageSet ? '' : '(나이 없음 → 40세)'} · 안정시 ${h.rest} → ` + ZONES.map((Z, i) => `Z${Z.z} ${b[i]}~${b[i + 1] - (i < 4 ? 1 : 0)}`).join(' · '); }
+$('sRest').oninput = showZones; $('sBirth').addEventListener('input', showZones);
 function openSettings() { $('sWeather').disabled = mode === 'ride'; volWas = cfg.vol ?? 0.8; $('sVol').value = Math.round(volWas * 100); $('sWeather').checked = cfg.realWeather !== false; $('sIntro').checked = cfg.intro !== false; $('sDay').value = cfg.daytime || 'auto'; $('sQuality').value = cfg.quality; $('sWeight').value = cfg.weightSet ? cfg.weight : ''; $('sWeight').placeholder = '비어 있음 (계산은 ' + cfg.weight + ')';
-  $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
+  $('sHeight').value = cfg.height ?? ''; $('sBirth').value = cfg.birthYear ?? ''; $('sRest').value = cfg.hrRest ?? ''; showZones(); setSeg('sSex', cfg.sex ?? ''); $('mSettings').classList.add('show'); }
 $('btnSaveSettings').onclick = () => {
   const num = (id, d, lo, hi) => { const v = parseFloat($(id).value); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
   if ($('sDay').value !== (cfg.daytime || 'auto')) { cfg.daytime = $('sDay').value; saveCfg(); applyDaylight(); }
