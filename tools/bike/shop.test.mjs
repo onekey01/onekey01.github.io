@@ -28,5 +28,6 @@ ok(!buy(200, gft.items, 'pet:cat-Simple').ok && buy(380, gft.items, 'pet:cat-Sim
 ok(owns({}, 'pet:none'), '「혼자 다니기」는 언제나 고를 수 있음');
 { const a = buy(1000, {}, 'pet:cat-Simple'), b = buy(1000, a.items, 'pet:cat-Simple'), c = buy(1000, b.items, 'pet:cat-Simple');
   ok(a.id === 'pet:cat-Simple' && b.ok && b.id === 'pet:cat-Simple#2' && c.id === 'pet:cat-Simple#3' && spentOf(c.items) === 900 && petsOwned(c.items).join() === 'cat-Simple,cat-Simple#2,cat-Simple#3' && itemById('pet:cat-Simple#3').name === '고등어 줄무늬' && petBase('cat-Simple#3') === 'cat-Simple', '같은 품종을 여러 마리 삼: 열쇠 #2·#3, 값은 마리마다 300');
-  const g = claimGift(80, a.items, null, 'pet:cat-Simple'); ok(g.ok && g.petGift === 'pet:cat-Simple#2' && g.items['pet:cat-Simple#2'] === 0 && !giftOpen(80, g.petGift), '이미 가진 품종도 선물로 한 마리 더 받을 수 있음'); }
+  /* 2026-12-14: 12-09 에 cat-Simple 이 코리안 숏헤어로 바뀌어(없앤 품종 선물은 다시 열림) 이 줄만 실패했음 → 지금 있는 품종으로 */
+  const k1 = buy(1000, {}, 'pet:cat-Korean'), g = claimGift(80, k1.items, null, 'pet:cat-Korean'); ok(g.ok && g.petGift === 'pet:cat-Korean#2' && g.items['pet:cat-Korean#2'] === 0 && !giftOpen(80, g.petGift), '이미 가진 품종도 선물로 한 마리 더 받을 수 있음'); }
 console.log(fail.length ? '실패\n' + fail.join('\n') : '모두 정상'); process.exit(fail.length ? 1 : 0);

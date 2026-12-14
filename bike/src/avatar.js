@@ -40,7 +40,7 @@ function transplantFeet(vrm, F) {
   const G = body.geometry, P = G.attributes.position, UV = G.attributes.uv, CUT = Math.min(ank.L.y, ank.R.y) - 0.012;
   // 여자 발목 아래 맨살 면 숨김 (모든 맨살 조각에서)
   const fv = []; for (let i = 0; i < P.count; i++) if (P.getY(i) < CUT + 0.03 && Math.abs(P.getX(i)) > 0.008) fv.push(i);
-  for (const b of bodies) { const Gb = b.geometry, Pb = Gb.attributes.position, I = Gb.index, keep = []; for (let t = 0; t < I.count; t += 3) { const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)]; if (v.every((i) => Pb.getY(i) < CUT && Math.abs(Pb.getX(i)) > 0.008)) continue; keep.push(...v); } Gb.setIndex(keep); }
+  for (const b of bodies) { const Gb = b.geometry, Pb = Gb.attributes.position, I = Gb.index, keep = []; for (let t = 0; t < I.count; t += 3) { const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)]; if (v.some((i) => Pb.getY(i) < CUT && Math.abs(Pb.getX(i)) > 0.008)) continue; /* 2026-12-14: 하나라도 발목 아래면 숨김 — 「모두」일 때는 걸친 세모의 아랫부분이 발 겉면과 겹쳐 이음매에 선이 보였음 */ keep.push(...v); } Gb.setIndex(keep); }
   // 남자 발을 여자 발목 자리로
   const n = F.pos.length / 3, pos = new Float32Array(n * 3), nor = new Float32Array(F.nor), uv = new Float32Array(n * 2), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) { const x = F.pos[i * 3], s = x < 0 ? 'L' : 'R', mA = F.ank[s], fA = ank[s];
@@ -48,7 +48,7 @@ function transplantFeet(vrm, F) {
     let bd = 1e9, bj = fv[0]; for (const j of fv) { const d = (P.getX(j) - pos[i * 3]) ** 2 + (P.getY(j) - pos[i * 3 + 1]) ** 2 + (P.getZ(j) - pos[i * 3 + 2]) ** 2; if (d < bd) { bd = d; bj = j; } }
     if (UV && bj !== undefined) { uv[i * 2] = UV.getX(bj); uv[i * 2 + 1] = UV.getY(bj); }
     F.bones[i].forEach((bn2, j) => { if (j < 4) { si[i * 4 + j] = Math.max(0, bi(bn2)); sw[i * 4 + j] = F.wts[i][j]; } }); }
-  const ex = { p: [], n: [], s: [], w: [], t: [] }; /* 이음 띠 꼭짓점·면 */
+  const ex = { p: [], n: [], s: [], w: [], t: [], u: [] }; /* 이음 띠 꼭짓점·면 */
   /* 발목 잇기 (2026-12-09 21:30 무무 님 「발목이 끊긴게 보이는데?」): 남자 발 윗가장자리(열린 고리)를 여자 다리 아랫가장자리 고리에 각도별로 그대로 붙이고(자리·면 방향·뼈 가중치 모두),
      그 아래 3.5 cm 는 점점 덜 옮겨 매끈하게 이음. 처음엔 크기만 맞춰 겹쳐 두어 둘레·면 방향이 달라 끊긴 금이 보였음 */
   { const keepB = body.geometry.index, PB = body.geometry.attributes.position, NB = body.geometry.attributes.normal, SIB = body.geometry.attributes.skinIndex, SWB = body.geometry.attributes.skinWeight;
@@ -58,7 +58,7 @@ function transplantFeet(vrm, F) {
       const out = new Set(); for (const [k, c] of ec) if (c === 1) for (const g4 of k.split(',')) out.add(rep[+g4]); return [...out]; };
     const ringIn = [], fIdx = keepB.array, fGet = (i) => [PB.getX(i), PB.getY(i), PB.getZ(i)], mIdx = F.idx, mGet = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
     for (const s of ['L', 'R']) { const sg = s === 'L' ? -1 : 1, side = (x) => Math.sign(x) === sg;
-      const fb = bnd(fGet, fIdx, (i) => side(PB.getX(i)) && PB.getY(i) < CUT + 0.05).filter((i) => PB.getY(i) < CUT + 0.02);
+      const fb = bnd(fGet, fIdx, (i) => side(PB.getX(i)) && PB.getY(i) < CUT + 0.1).filter((i) => PB.getY(i) < CUT + 0.065); /* 2026-12-14: 걸친 세모를 숨겨 다리 아랫가장자리가 CUT 위 0~6 cm 로 올라감 → 고리를 그만큼 넓게 찾음(전 값이면 고리 일부가 빠져 이음 띠에 실금 — 어두운 피부에서 흰 점으로 보였음) */
       const mb = bnd(mGet, mIdx, (i) => side(pos[i * 3])).filter((i) => pos[i * 3 + 1] > CUT - 0.03);
       if (fb.length < 6 || mb.length < 6) continue;
       const ctr = (arr, g5) => arr.reduce((c, i) => { const q = g5(i); c[0] += q[0] / arr.length; c[1] += q[1] / arr.length; c[2] += q[2] / arr.length; return c; }, [0, 0, 0]);
@@ -75,26 +75,40 @@ function transplantFeet(vrm, F) {
         const t = Math.atan2(pos[i * 3] - cm[0], pos[i * 3 + 2] - cm[2]), r = Math.hypot(pos[i * 3] - cm[0], pos[i * 3 + 2] - cm[2]), F2 = at(pf, t), M2 = at(pm, t);
         const nr = isB ? F2.r : r * (1 + w * (F2.r / (M2.r || 1) - 1)), cx = cm[0] + (cf[0] - cm[0]) * w, cz = cm[2] + (cf[2] - cm[2]) * w;
         pos[i * 3] = cx + Math.sin(t) * nr; pos[i * 3 + 2] = cz + Math.cos(t) * nr; pos[i * 3 + 1] = isB ? F2.y : y + w * (F2.y - M2.y);
-        const jf = near(fb, fGet, cf, t); for (let d = 0; d < 3; d++) nor[i * 3 + d] = nor[i * 3 + d] * (1 - w) + NB.getComponent(jf, d) * w;
+        const jf = near(fb, fGet, cf, t); for (let d = 0; d < 3; d++) nor[i * 3 + d] = nor[i * 3 + d] * (1 - w) + NB.getComponent(jf, d) * w; if (UV) { uv[i * 2] = UV.getX(jf); uv[i * 2 + 1] = UV.getY(jf); } /* 2026-12-14: 이음 띠의 발 꼭짓점 그림 자리 = 붙는 다리 꼭짓점 자리(외곽선 굵기 0) — 발 외곽선이 이음매에 짧은 선으로 남았음 */
         if (w > 0.6) for (let q = 0; q < 4; q++) { si[i * 4 + q] = SIB.getComponent(jf, q); sw[i * 4 + q] = SWB.getComponent(jf, q); } } }
     /* 이음 띠: 다리 아랫가장자리 고리와 발 윗가장자리 고리를 각도 순으로 세모 띠로 꿰맴 — 맞대기만 하니 꼭짓점 수가 달라 생긴 틈으로 외곽선이 비쳐 붉은 금이 보였음.
        (다리를 안으로 밀어 숨기는 방법은 옆에서 보면 발목이 잘록하게 패어 뺌) */
     for (const [fb, cf, mb, cm] of ringIn) { const uq = (arr, g5) => { const seen = new Set(); return arr.filter((i) => { const k = wk(...g5(i)); if (seen.has(k)) return false; seen.add(k); return true; }); };
       const A = uq(fb, fGet).map((i) => ({ i, a: Math.atan2(PB.getX(i) - cf[0], PB.getZ(i) - cf[2]) })).sort((x, y) => x.a - y.a), B = uq(mb, mGet).map((i) => ({ i, a: Math.atan2(pos[i * 3] - cf[0], pos[i * 3 + 2] - cf[2]) })).sort((x, y) => x.a - y.a);
-      const base = n + ex.p.length / 3; for (const q of A) { ex.p.push(PB.getX(q.i), PB.getY(q.i), PB.getZ(q.i)); ex.n.push(NB.getX(q.i), NB.getY(q.i), NB.getZ(q.i)); for (let k = 0; k < 4; k++) { ex.s.push(SIB.getComponent(q.i, k)); ex.w.push(SWB.getComponent(q.i, k)); } }
+      const base = n + ex.p.length / 3; for (const q of A) { ex.p.push(PB.getX(q.i), PB.getY(q.i), PB.getZ(q.i)); ex.n.push(NB.getX(q.i), NB.getY(q.i), NB.getZ(q.i)); ex.u.push(UV ? UV.getX(q.i) : 0, UV ? UV.getY(q.i) : 0); /* 이음 띠 그림 자리 = 그 다리 꼭짓점 자리(외곽선 굵기 0 인 곳) — 전에는 (0,0) */ for (let k = 0; k < 4; k++) { ex.s.push(SIB.getComponent(q.i, k)); ex.w.push(SWB.getComponent(q.i, k)); } }
       let ia = 0, ib = 0; const LA = A.length, LB = B.length, va = (k) => base + (k % LA), vb = (k) => B[k % LB].i, an = (arr, k) => arr[k % arr.length].a + 2 * Math.PI * Math.floor(k / arr.length);
       const tri = (x, y, z) => { const P3 = (v) => v < n ? [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]] : ex.p.slice((v - n) * 3, (v - n) * 3 + 3), p1 = P3(x), p2 = P3(y), p3 = P3(z);
         const ux = p2[0] - p1[0], uy = p2[1] - p1[1], uz = p2[2] - p1[2], vx = p3[0] - p1[0], vy = p3[1] - p1[1], vz = p3[2] - p1[2], nx = uy * vz - uz * vy, nz = ux * vy - uy * vx, ox = p1[0] - cf[0], oz = p1[2] - cf[2];
         if (nx * ox + nz * oz < 0) ex.t.push(x, z, y); else ex.t.push(x, y, z); };
       while (ia < LA || ib < LB) { if (ib >= LB || (ia < LA && an(A, ia + 1) < an(B, ib + 1))) { tri(va(ia), va(ia + 1), vb(ib)); ia++; } else { tri(va(ia), vb(ib + 1), vb(ib)); ib++; } } } }
+  /* 발목 옅은 선 (2026-12-14, 12-09 「남은 것: 아주 가까이 보면 발목에 머리카락 굵기 선」): 원인 = 다리 아랫가장자리 2 cm 띠의 피부 그림에 어두운 줄(원래 모델 그림의 발목 주름)이 있음.
+     그림을 빼고 찍으면 선이 사라지고, 외곽선·발 그물을 빼도 남는 것으로 확인. → 그 띠 꼭짓점의 그림 자리를 바로 위(+2.5~4.5 cm) 같은 각도 꼭짓점의 자리로 바꿔 발 색(같은 높이에서 뽑음)과 이어지게.
+     그림 섬이 갈리는 자리(다리 뒤 이음매)에서 다른 섬 자리를 집으면 그림이 찢어지므로, 그림 자리가 가까운(0.06 안) 꼭짓점만 고름 */
+  if (UV) { const lo = CUT + 0.022, h1 = CUT + 0.025, h2 = CUT + 0.045;
+    for (const sg of [-1, 1]) { const src = [], dst = [];
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i); if (Math.sign(x) !== sg || Math.abs(x) < 0.008) continue; if (y >= CUT - 0.08 && y < lo) dst.push(i); else if (y >= h1 && y < h2) src.push(i); }
+      if (!src.length) continue; let cx = 0, cz = 0; for (const j of src) { cx += P.getX(j) / src.length; cz += P.getZ(j) / src.length; }
+      const an = (i) => Math.atan2(P.getX(i) - cx, P.getZ(i) - cz);
+      for (const i of dst) { const a = an(i); let bj = -1, bd = 9; for (const j of src) { if (Math.hypot(UV.getX(j) - UV.getX(i), UV.getY(j) - UV.getY(i)) > 0.06) continue; let d = Math.abs(an(j) - a); if (d > Math.PI) d = 2 * Math.PI - d; d += (P.getY(j) - h1) * 2; if (d < bd) { bd = d; bj = j; } }
+        if (bj >= 0) UV.setXY(i, UV.getX(bj), UV.getY(bj)); } }
+    UV.needsUpdate = true; }
   /* 발목 외곽선 끄기: 다리 아랫가장자리(열린 가장자리)는 외곽선 껍질 안쪽이 붉은 금으로 비쳤음 → 그 자리 피부 그림 좌표에만 외곽선 굵기 0 (outlineWidthMultiplyTexture) */
   try { const om = [].concat(body.material).find((m) => /Outline/.test(m.name) && 'outlineWidthMultiplyTexture' in m); if (om && UV) { const S2 = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S2; const x3 = cv.getContext('2d'); x3.fillStyle = '#fff'; x3.fillRect(0, 0, S2, S2); x3.fillStyle = '#000';
       if (om.outlineWidthMultiplyTexture?.image) x3.drawImage(om.outlineWidthMultiplyTexture.image, 0, 0, S2, S2);
-      for (let i = 0; i < P.count; i++) if (P.getY(i) < CUT + 0.03 && P.getY(i) > CUT - 0.02 && Math.abs(P.getX(i)) > 0.008) { x3.beginPath(); x3.arc(UV.getX(i) * S2, UV.getY(i) * S2, 7, 0, 7); x3.fill(); }
-      const tx = new THREE.CanvasTexture(cv); tx.flipY = false; tx.colorSpace = THREE.NoColorSpace; om.outlineWidthMultiplyTexture = tx; om.needsUpdate = true; } } catch (e) { console.warn('[feet outline]', e); }
+      { const vs = []; for (const b of bodies) { const Pb = b.geometry.attributes.position, Ub = b.geometry.attributes.uv; if (!Ub) continue; for (let i = 0; i < Pb.count; i++) { const y = Pb.getY(i); if (y < CUT + 0.2 && y > CUT - 0.08 && Math.abs(Pb.getX(i)) > 0.008) vs.push([y, Ub.getX(i), Ub.getY(i)]); } } vs.sort((a, b) => b[0] - a[0]);
+        /* 2026-12-14: 발 외곽선을 끈 대신 다리 외곽선을 이음매(+8 cm 까지)에서 0, +18 cm 에서 원래 굵기로 점점 — 딱 끊으면 발목 옆 윤곽에 턱이 보였음. 높은 데서부터 칠해 아래(가는 값)가 덮음.
+           맨살 그물이 여러 조각(Bodybaked·_1~_5)이라 모든 조각의 발목 꼭짓점을 칠하고 모든 조각 외곽선에 씀(전에는 한 조각만 바꿔 다른 조각의 외곽선이 발목에 남았음) */
+        for (const [y, u, v0] of vs) { const k = THREE.MathUtils.clamp((y - CUT - 0.08) / 0.1, 0, 1), v = Math.round(255 * k * k * (3 - 2 * k)); x3.fillStyle = `rgb(${v},${v},${v})`; x3.beginPath(); x3.arc(u * S2, v0 * S2, 7, 0, 7); x3.fill(); } }
+      const tx = new THREE.CanvasTexture(cv); tx.flipY = false; tx.colorSpace = THREE.NoColorSpace; for (const b of bodies) for (const m2 of [].concat(b.material)) if (/Outline/.test(m2.name) && 'outlineWidthMultiplyTexture' in m2) { m2.outlineWidthMultiplyTexture = tx; m2.needsUpdate = true; } } } catch (e) { console.warn('[feet outline]', e); }
   const cat = (A2, B2, T) => { const o = new T(A2.length + B2.length); o.set(A2); o.set(B2, A2.length); return o; }, ne = ex.p.length / 3;
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(cat(pos, ex.p, Float32Array), 3)); g.setAttribute('normal', new THREE.BufferAttribute(cat(nor, ex.n, Float32Array), 3)); if (UV) g.setAttribute('uv', new THREE.BufferAttribute(cat(uv, new Array(ne * 2).fill(0), Float32Array), 2));
-  g.setAttribute('skinIndex', new THREE.BufferAttribute(cat(si, ex.s, Uint16Array), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(cat(sw, ex.w, Float32Array), 4)); const IDX = F.idx.concat(ex.t); g.setIndex(IDX); if (Array.isArray(body.material)) body.material.forEach((_, mi) => g.addGroup(0, IDX.length, mi)); /* 만화풍 재질은 [몸, 외곽선] 두 개 — 묶음이 없으면 안 그려짐 */
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(cat(pos, ex.p, Float32Array), 3)); g.setAttribute('normal', new THREE.BufferAttribute(cat(nor, ex.n, Float32Array), 3)); if (UV) g.setAttribute('uv', new THREE.BufferAttribute(cat(uv, ex.u, Float32Array), 2));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(cat(si, ex.s, Uint16Array), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(cat(sw, ex.w, Float32Array), 4)); const IDX = F.idx.concat(ex.t); g.setIndex(IDX); if (Array.isArray(body.material)) body.material.forEach((mm, mi) => { if (!/Outline/.test(mm.name)) g.addGroup(0, IDX.length, mi); }); /* 2026-12-14: 발 그물에는 외곽선을 그리지 않음 — 이음 띠·발목의 꺾인 면에서 외곽선 껍질이 비쳐 발목에 짧은 선이 여러 개 보였음(발 외곽선만 끄면 사라짐을 확인). 대신 다리 외곽선이 이음매 쪽으로 점점 가늘어지게(아래) */ /* 만화풍 재질은 [몸, 외곽선] 두 개 — 묶음이 없으면 안 그려짐 */
   /* 살색: 남자 발 면에 여자 피부 그림 자리를 빌리면 얼룩덜룩(그림 이음매·다른 부위 색)했음 → 정강이 피부 그림의 색 한 가지로 칠함. 피부색 바꾸기는 applyLook 에서 이 색에 곱함 */
   let base = new THREE.Color(0xf2d3c0); try { const mm = [].concat(body.material)[0], im = mm.map?.image; if (im && UV) { let sj = -1; for (let i = 0; i < P.count; i++) if (P.getY(i) > CUT + 0.015 && P.getY(i) < CUT + 0.04 && Math.abs(P.getX(i)) > 0.03) { sj = i; break; } /* 발목 바로 위 피부 색 — 정강이 색을 쓰니 이음매에서 밝기가 달라 금처럼 보였음 */
       const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; const x2 = cv.getContext('2d'); x2.drawImage(im, 0, 0); const px = Math.floor(UV.getX(sj) * im.width), py = Math.floor((mm.map.flipY ? 1 - UV.getY(sj) : UV.getY(sj)) * im.height), d = x2.getImageData(px - 2, py - 2, 5, 5).data;

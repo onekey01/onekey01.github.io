@@ -739,6 +739,44 @@ const SKIN = [['연분홍', 0xeac3b4], ['살구', 0xe3b08f], ['크림', 0xecd8c0
 const PET_EYES = [['노랑', 0xe8c23a], ['금색', 0xd9a33a], ['구리', 0xb8652a], ['갈색', 0x6a4022], ['초록', 0x5fa84a], ['연두', 0xa8c84a], ['파랑', 0x4a8ad8], ['하늘', 0x7cc0e8]];
 const COATS = [['orig', '원래 무늬'], ['solid', '민무늬'], ['tabby', '줄무늬'], ['spots', '점박이'], ['cow', '젖소 얼룩'], ['calico', '삼색'], ['tortie', '카오스'], ['point', '포인트']];
 const COAT_DEF = { orig: [0xd9903d, 0x222020], solid: [0x7d8590, 0x222020], tabby: [0xb8a07a, 0x4a3a2a], spots: [0xc9a36a, 0x3a2a1e], cow: [0xf4f1ea, 0x222020], calico: [0xd9903d, 0x222020], tortie: [0x8a5a33, 0x222020], point: [0xeedcb8, 0x5a3a26] };
+/* 펫 목록의 작은 그림 = 고른 모습 그대로 (2026-12-14: 전에는 모습을 골라도 품종 기본 그림 pets/t/<품종>.webp 가 그대로였음).
+   고른 모습(cfg.petLooks[마리])이 있는 마리만 그 자리에서 한 장 그려 씀 — 품종 그림과 같은 구도·바탕(156×132, 왼쪽을 보는 3/4 옆모습, 연회색).
+   화면 그림판(gl)을 건드리지 않게 작은 그림판을 따로 써서 그리고(12-13 규칙: 화면 그림판에 딴 장면을 그리지 않기), 다 그리면 그림판을 버림. 그리는 동안은 품종 그림 */
+const thumbCache = {}, thumbQ = []; let thumbBusy = false;
+function petThumb(id) {
+  const c = (cfg.petLooks || {})[id]; if (!c) return null; const key = petBase(id) + '|' + JSON.stringify(c);
+  if (thumbCache[key]) return thumbCache[key]; if (thumbCache[key] !== false && !thumbQ.some((q) => q.key === key)) { thumbQ.push({ id, c, key }); runThumbs(); } return null;
+}
+async function runThumbs() {
+  if (thumbBusy) return; thumbBusy = true; let r = null;
+  try { while (thumbQ.length) { const q = thumbQ[0];
+    try { r ||= makeThumbRenderer(); thumbCache[q.key] = await drawPetThumb(r, q.id, q.c); } catch (e) { console.warn('[thumb]', e); thumbCache[q.key] = false; } /* 실패하면 품종 그림을 계속 씀(다시 시도하지 않음) */
+    thumbQ.shift(); } }
+  finally { if (r) { r.renderer.dispose(); r.renderer.forceContextLoss(); } thumbBusy = false; }
+  if (shop) renderShop();
+}
+function makeThumbRenderer() {
+  const cv = document.createElement('canvas'); cv.width = 312; cv.height = 264;
+  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true, alpha: false });
+  renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0; renderer.setClearColor(0xdfe6e8, 1);
+  const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0x9a968c, 2.2)); const sun = new THREE.DirectionalLight(0xffffff, 2.6); sun.position.set(-1.2, 2.2, 1.6); sc.add(sun);
+  const cam = new THREE.PerspectiveCamera(24, 312 / 264, 0.01, 20); return { renderer, sc, cam, cv };
+}
+async function drawPetThumb(r, id, coat) {
+  const obj = makePet(id, coat), g = obj.group; r.sc.add(g);
+  try {
+    const has = () => { let m = false; g.traverse((o) => { if (o.isSkinnedMesh || o.isMesh) m ||= !o.isSprite; }); return m; };
+    for (let t = 0; !has(); t += 100) { if (t > 20000) throw new Error('모델을 못 불러옴 ' + id); await new Promise((res) => setTimeout(res, 100)); }
+    await new Promise((res) => setTimeout(res, 50)); obj.update(0.02, 0); obj.update(0.6, 0); obj.quiet(true); /* 서 있는 동작의 한 장면 */
+    g.rotation.y = -Math.PI / 2 + 0.5; g.updateMatrixWorld(true); /* 모델 앞(+z)이 화면 왼쪽을 향하고 살짝 이쪽으로 — 품종 그림 구도 */
+    const box = new THREE.Box3(); g.traverse((o) => { if ((o.isSkinnedMesh || o.isMesh) && !o.isSprite) box.expandByObject(o, true); });
+    const ctr = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), rad = Math.max(sz.x, sz.z, sz.y * 1.25) * 0.5, d = rad / Math.tan(THREE.MathUtils.degToRad(r.cam.fov / 2));
+    r.cam.position.set(ctr.x, ctr.y + d * 0.28, ctr.z + d); r.cam.lookAt(ctr.x, ctr.y - sz.y * 0.04, ctr.z); r.cam.updateProjectionMatrix();
+    r.renderer.render(r.sc, r.cam);
+    const out = document.createElement('canvas'); out.width = 156; out.height = 132; out.getContext('2d').drawImage(r.cv, 0, 0, 156, 132);
+    const url = out.toDataURL('image/webp', 0.9); return url.startsWith('data:image/webp') ? url : out.toDataURL('image/png');
+  } finally { r.sc.remove(g); obj.dispose(); }
+}
 const coatOf = (id) => (shop?.coatTry && shop.coatTry.id === id ? shop.coatTry.look : (cfg.petLooks || {})[id]) || null;
 const coatChosen = (id) => !!(cfg.petLooks || {})[id];
 function applyPet(id = shop?.pet ?? cfg.pet ?? '') {
@@ -823,10 +861,10 @@ const worn = (g) => (g.slot === 'bike' ? bikeMat() === g.value && !shop?.tryBike
 function renderShop() {
   const w = walletOf(prof.xp, prof.items), lv = levelOf(prof.xp).level, gift = giftOpen(prof.xp, prof.petGift), M = shop.mode, L = curLook();
   $('shWallet').textContent = `쓸 수 있는 경험치 ${w}`;
-  const btn = (key, icon, bg, name, tag, cls = '') => `<button class="sitem${cls}${shop.pick === key ? ' try' : ''}" data-id="${key}">${icon.startsWith('pets/') ? `<i class="th" style="background-image:url(${icon})"></i>` : `<i style="background:${bg}">${icon}</i>`}<span>${name}</span><small>${tag}</small></button>`;
+  const btn = (key, icon, bg, name, tag, cls = '') => `<button class="sitem${cls}${shop.pick === key ? ' try' : ''}" data-id="${key}">${/^(pets\/|data:)/.test(icon) ? `<i class="th" style="background-image:url(${icon})"></i>` : `<i style="background:${bg}">${icon}</i>`}<span>${name}</span><small>${tag}</small></button>`;
   const petSec = (title, note, filter) => `<h3>${title}${note ? `<small>${note}</small>` : ''}</h3><div class="sgrid pets">` + petList().filter(filter).map((it) => { const own = !it.shopBuy, w2 = own && (cfg.pet || '') === it.value, have = it.shopBuy ? petsOwned(prof.items).filter((v) => petBase(v) === it.value).length : 0, petLock = it.shopBuy && it.level && lv < it.level;
     const tag = w2 ? (it.value ? '함께하는 중' : '지금') : own ? (it.mine ? it.breed : '') : petLock ? `🔒 Lv ${it.level}` : M === 'pet' && gift ? '🎁 선물' : `<b class="pr">${it.price}</b>${have ? ` · ${have}마리` : ''}`;
-    return btn(it.key || it.id, it.thumb || '🐾', '#2a3340', it.name, tag, w2 ? ' worn' : ''); }).join('') + '</div>';
+    return btn(it.key || it.id, (own && it.value && petThumb(it.value)) || it.thumb || '🐾', '#2a3340', it.name, tag, w2 ? ' worn' : ''); }).join('') + '</div>';
   let html = '';
   if (M === 'item' || M === 'inv') for (const [slot, title] of SLOTS) {
     const list = GEAR.filter((g) => g.slot === slot && (M === 'inv' ? owns(prof.items, g.id) : g.price > 0)); if (!list.length) continue;
@@ -1275,4 +1313,4 @@ if (NATIVE) setupNative();
 $('loading').remove();
 requestAnimationFrame(loop);
 }
-window.__bike = { THREE, endRide, takePhoto, get renderer() { return renderer; }, get scene() { return scene; }, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
+window.__bike = { THREE, endRide, takePhoto, get renderer() { return renderer; }, get scene() { return scene; }, levelPop, openChars, courseIntro, get introRun() { return introRun; }, setSeason, applyDaylight, bt, BT, CSC, HR, openDiag, ride, cfg, COURSES, roadRules, openBody, openSettings, openAvatar, avCache, get course() { return course; }, get rider() { return rider; }, get camera() { return camera; }, prof, openShop, closeShop, applyPet, petThumb, thumbCache, petAlert, cornerCap, thunderOn, __step: (dt) => step(dt), get thunder() { return thunder; }, get pet() { return pet; }, setPage, get page() { return page; }, get post() { return post; }, get world() { return world; } }; // 시험용
