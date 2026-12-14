@@ -280,20 +280,34 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const rings = lk.rings.map(toXZ), holes = (lk.holes || []).map(toXZ); // holes: 호수 안 섬
     const all = rings.flat(), bx = { x0: Math.min(...all.map((p) => p[0])), x1: Math.max(...all.map((p) => p[0])), z0: Math.min(...all.map((p) => p[1])), z1: Math.max(...all.map((p) => p[1])) };
     const cxz = [(bx.x0 + bx.x1) / 2, (bx.z0 + bx.z1) / 2], nr = path.nearest(cxz[0], cxz[1]);
-    return { rings, holes, bx, level: lk.level + (demOff ? demOff[nr.i] * Math.exp(-nr.dist / 1500) : 0) };
+    /* 수면 높이 자동(level: null, 2026-12-14 강릉): 물가 꼭짓점의 지형 높이 중 아래쪽 20 % 값 — 수면은 경사 없이 한 높이(무무 님 12-08: 「수면은 경사 없이 평평해야」) */
+    let lv = lk.level; if (lv == null) { const hs = lk.rings.flat().map(([lo, la]) => demAt(terr, lo, la)).sort((p, q) => p - q); lv = hs[Math.floor(hs.length * 0.2)] ?? 0; }
+    return { rings, holes, bx, sea: !!lk.sea, name: lk.name || '', C: lk.C || 8, level: lk.sea ? lv : lv + (demOff ? demOff[nr.i] * Math.exp(-nr.dist / 1500) : 0) };
   });
   // 빠른 판정: 호수마다 8 m 칸 지도를 한 번 그려 둠 (풀·나무를 심을 때 매번 다각형 수천 점을 도는 대신) — 줄마다 변과 만나는 점을 찾아 짝수-홀수 규칙으로 칠함(섬은 자동으로 빠짐)
   for (const L of lakes) {
-    const C = 8, nx = Math.ceil((L.bx.x1 - L.bx.x0) / C) + 1, nz = Math.ceil((L.bx.z1 - L.bx.z0) / C) + 1, m = new Uint8Array(nx * nz), xs = [];
+    const C = L.C, nx = Math.ceil((L.bx.x1 - L.bx.x0) / C) + 1, nz = Math.ceil((L.bx.z1 - L.bx.z0) / C) + 1, m = new Uint8Array(nx * nz), xs = [];
     for (let k = 0; k < nz; k++) { const zc = L.bx.z0 + (k + 0.5) * C; xs.length = 0;
       for (const r of [...L.rings, ...L.holes]) for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > zc) !== (zj > zc)) xs.push(xi + ((xj - xi) * (zc - zi)) / (zj - zi)); }
       xs.sort((p, q) => p - q);
       for (let t = 0; t + 1 < xs.length; t += 2) { const a = Math.max(0, Math.ceil((xs[t] - L.bx.x0) / C - 0.5)), e = Math.min(nx - 1, Math.floor((xs[t + 1] - L.bx.x0) / C - 0.5)); for (let q = a; q <= e; q++) m[k * nx + q] = 1; } }
-    Object.assign(L, { C, nx, nz, m });
+    /* 물까지 거리(m) 칸 지도 (2026-12-14 강릉): 두 번 훑는 거리 변환(3-4 가중치). 물가 경사·물가 나무 거리에 씀 — 8 방향 점 찍어 보기로는 칸 크기(4~8 m)보다 정밀하지 못했음 */
+    const D = new Float32Array(nx * nz); for (let i = 0; i < D.length; i++) D[i] = m[i] ? 0 : 1e6;
+    const rel = (i, j, w) => { if (D[j] + w < D[i]) D[i] = D[j] + w; };
+    for (let k = 0; k < nz; k++) for (let q = 0; q < nx; q++) { const i = k * nx + q; if (q > 0) rel(i, i - 1, 3); if (k > 0) { rel(i, i - nx, 3); if (q > 0) rel(i, i - nx - 1, 4); if (q < nx - 1) rel(i, i - nx + 1, 4); } }
+    for (let k = nz - 1; k >= 0; k--) for (let q = nx - 1; q >= 0; q--) { const i = k * nx + q; if (q < nx - 1) rel(i, i + 1, 3); if (k < nz - 1) { rel(i, i + nx, 3); if (q < nx - 1) rel(i, i + nx + 1, 4); if (q > 0) rel(i, i + nx - 1, 4); } }
+    for (let i = 0; i < D.length; i++) D[i] *= C / 3;
+    Object.assign(L, { C, nx, nz, m, D });
   }
+  /** 가장 가까운 물까지 거리(m, 물 안이면 0)와 그 물 — 칸 지도 밖이면 Infinity */
+  const waterDist = (x, z) => { let best = Infinity, BL = null; for (const L of lakes) { const fq = (x - L.bx.x0) / L.C - 0.5, fk = (z - L.bx.z0) / L.C - 0.5, q = Math.floor(fq), k = Math.floor(fk);
+      if (q < 0 || k < 0 || q >= L.nx - 1 || k >= L.nz - 1) continue; const tx = fq - q, tz = fk - k, i = k * L.nx + q, D = L.D;
+      const v = (D[i] * (1 - tx) + D[i + 1] * tx) * (1 - tz) + (D[i + L.nx] * (1 - tx) + D[i + L.nx + 1] * tx) * tz; if (v < best) { best = v; BL = L; } } return [best, BL]; };
   const lakeAt = (x, z) => { for (const L of lakes) { const q = Math.floor((x - L.bx.x0) / L.C), k = Math.floor((z - L.bx.z0) / L.C); if (q >= 0 && k >= 0 && q < L.nx && k < L.nz && L.m[k * L.nx + q]) return L; } return null; };
   const natural = (x, z, near) => {
-    if (terr) { const [lo, la] = path.lonlat(x, z), h = demAt(terr, lo, la) + demOff[near.i] * Math.exp(-near.dist / 1500), L = lakes.length ? lakeAt(x, z) : null; return L ? Math.min(h, L.level - 1.2) : h; }
+    if (terr) { const [lo, la] = path.lonlat(x, z), h = demAt(terr, lo, la) + demOff[near.i] * Math.exp(-near.dist / 1500), L = lakes.length ? lakeAt(x, z) : null; if (L) return Math.min(h, L.level - 1.2);
+      /* 물가 경사 (2026-12-14 강릉): 물 바로 밖 땅이 수면보다 훨씬 높으면 지형 칸(약 13 m) 단위로 톱니처럼 꺾인 물가가 보였음 → 물에서 15 m 안은 수면 + 0.15 m 에서 시작하는 완만한 비탈 아래로 */
+      if (lakes.length) { const [wd, WL] = waterDist(x, z); if (wd < 15) return Math.min(h, WL.level + 0.15 + wd * 0.22); } return h; }
     const n = noise(x, z), nearY = near.sy;
     if (thName === 'coast') { const inn = path.inside(x, z); return inn ? 8 + n * th.amp + Math.max(0, near.dist - 60) * 0.05 : 4 + n * 6 - Math.max(0, near.dist - 70) * 0.09; }
     if (thName === 'hills') return 45 + n * th.amp;
@@ -320,7 +334,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const e = Math.max(0, near.dist - blend0); // 길가 상한을 매끈한 곡선으로 (꺾인 직선이면 비탈에 일직선 주름이 생겼음)
     const hT = terr ? Math.min(h, roadY + e * 0.3 + e * e * 0.025) : h;
     // 호숫가 길: 길가 높이 맞춤 구간도 물 안에서는 수면 아래로 (길 옆 6 m 까지만 둑처럼 남김) — 의암호 서쪽 길이 물에서 80 m 떨어져 보였음 (2026-11-27)
-    if (lakes.length && near.dist > 6) { const L = lakeAt(x, z); if (L) return Math.min(hT, L.level - 1.2 + Math.max(0, 12 - near.dist) * 0.35); }
+    if (lakes.length && near.dist > 6) { const L = lakeAt(x, z); if (L) return Math.min(hT, L.level - 1.2 + Math.max(0, 12 - near.dist) * 0.35);
+      /* 물가 경사는 길가 높이 맞춤 뒤에도 (2026-12-14 강릉): 길 둘레 58 m 는 땅을 길 높이로 맞춰서, 물 밖 꼭짓점이 수면보다 1~2 m 높아 지형 칸 단위 톱니 물가가 보였음 */
+      const [wd, WL] = waterDist(x, z); if (wd < 15) return Math.min(hT, WL.level + 0.15 + wd * 0.22 + Math.max(0, 9 - near.dist) * 0.3); }
     return hT;
   };
 
@@ -398,7 +414,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const groundObj = (x, z) => { const g = groundAt(x, z); let y = g.y + Math.min(0, detailAt(x, z, g)); if (bankOn) { for (const [ox, oz] of [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]]) y = Math.min(y, groundAt(x + ox, z + oz).y); y -= 0.25; } return y; }; /* 비탈에서는 둘레 1.3 m 중 가장 낮은 땅 − 0.25 m (밑동이 떠 보였음) */ // 나무·바위는 굴곡 위로 뜨지 않게
   const groundFine = (x, z) => { const g = groundAt(x, z); return { ...g, y: g.y + detailAt(x, z, g) }; };
 
-  if (thName === 'coast' || sea) {
+  if (thName === 'coast' || (sea && !lakes.some((L) => L.sea))) { /* 바다 모양(lakes 의 sea)이 있으면 끝없는 바다판은 안 깖 — 바다판이 수면 높이(0.6 m)보다 낮은 호숫가·들판까지 잠기게 했음(강릉 2026-12-14) */
     const lvl = sea ? sea.level : 0.6;
     const wm = new THREE.MeshStandardMaterial({ color: th.seaColor ?? 0x2f86c4, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.93, normalMap: TEX.water || null, normalScale: new THREE.Vector2(0.35, 0.35) });
     if (wm.normalMap) { wm.normalMap = wm.normalMap.clone(); wm.normalMap.repeat.set(W / 40, D / 40); wm.normalMap.needsUpdate = true; }
@@ -409,7 +425,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   for (const L of lakes) { // 호수 수면: 물 모양 그대로
     const wm = new THREE.MeshStandardMaterial({ color: th.seaColor ?? 0x3f7f9f, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.93, normalMap: TEX.water || null, normalScale: new THREE.Vector2(0.35, 0.35) });
     if (wm.normalMap) { wm.normalMap = wm.normalMap.clone(); wm.normalMap.repeat.set(1 / 40, 1 / 40); wm.normalMap.needsUpdate = true; }
-    for (const r of L.rings) { const sh = new THREE.Shape(r.map(([x, z]) => new THREE.Vector2(x, -z))); sh.holes = L.holes.map((h) => new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z)))); const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), wm); m.rotation.x = -Math.PI / 2; m.position.y = L.level + 0.25; m.userData.flow = true; group.add(m); }
+    for (const r of L.rings) { const sh = new THREE.Shape(r.map(([x, z]) => new THREE.Vector2(x, -z))); sh.holes = L.holes.map((h) => new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z)))); const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), wm); m.rotation.x = -Math.PI / 2; m.position.y = L.level + 0.25; m.userData.flow = true; m.name = L.sea ? 'water_sea' : 'water_lake'; group.add(m); }
   }
 
   // 길 (한 방향 표본으로 한 번만 그림)
@@ -649,6 +665,15 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impMesh[k].geometry.attributes.aKind.setX(impN[k], kr && kindHash(x, z) < 0.3 ? KIND.azalea : KIND.evergreen); impN[k]++; nS++; }
     }
   }
+  /* 물 위·물가 나무·덤불 거두기 (2026-12-14 강릉, 무무 님 12-08: 「물 위나 물가에 나무가 서는 일을 막을 방법」): 나무를 심는 길이 여러 갈래(숲 띠·가로수·옆길 나무·덤불·흩뿌림)라
+     갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 로드뷰로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
+  const SHORE = course.shore ?? 2, wetAt = (x, z) => !!lakeAt(x, z) || waterDist(x, z)[0] < SHORE;
+  let wetCut = 0;
+  if (useImp && lakes.length) for (const k in impMesh) { const M = impMesh[k], kA = M.geometry.attributes.aKind, mm = new THREE.Matrix4(), cc = new THREE.Color(); let w = 0;
+    for (let i = 0; i < impN[k]; i++) { M.getMatrixAt(i, mm); const x = mm.elements[12], z = mm.elements[14]; if (wetAt(x, z)) { wetCut++; continue; }
+      if (w !== i) { M.setMatrixAt(w, mm); if (M.instanceColor) { M.getColorAt(i, cc); M.setColorAt(w, cc); } if (kA) kA.setX(w, kA.getX(i)); } w++; }
+    impN[k] = w; }
+  if (typeof window !== 'undefined') window.__wet = { cut: wetCut, shore: SHORE, lakes: lakes.map((L) => ({ name: L.name, sea: L.sea, level: +L.level.toFixed(2) })), at: (x, z) => !!lakeAt(x, z), wet: (x, z) => !!wetAt(x, z), dist: (x, z) => waterDist(x, z)[0] }; /* 시험용 */
   if (useImp) { for (const k in impMesh) { impMesh[k].count = impN[k]; if (impN[k]) group.add(impMesh[k]); else impMesh[k].geometry.dispose(); } }
   else { fm.count = nPine; bm2.count = nBroad; tm.count = placed;
     for (const o of [fm, bm2, tm]) { o.castShadow = true; o.receiveShadow = true; }

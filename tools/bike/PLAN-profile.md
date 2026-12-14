@@ -715,3 +715,12 @@
 - 올린 곳: bike-pre 와 소스(bike/src)만. **실제 사이트 묶음(bike/app.js·index.html·app-update.json)은 그대로 둠** — 앱 자동 업데이트가 bike/app-update.json 을 보므로 무무 님 승인 전에는 건드리지 않음(12-13 까지는 bike/ 묶음도 같이 올라가 있었음 — 무무 님께 확인 필요).
 - 시험(12-14): feet·chars·menuchar·shopui·shopdrag·petcoat·petthumb(새)·reload·unlock 통과. fit 은 915×412 「메뉴 코스 밖: 실내 벨로드롬」 1건 실패 — **올라가 있는 bike-pre(고치기 전)에서도 같은 실패**라 이번 변경과 무관, 따로 볼 것. shop.test.mjs 는 12-08 상점 개편(값·물건) 뒤로 고치지 않아 여러 줄이 낡음(고치기 전에도 실패) — 선물 한 줄만 고침, 나머지는 따로.
 - 시험 사진(fit_*.png)이 tools/bike 에 남던 것: 올리기 전에 지움(올리지 않음).
+
+## 2026-12-14 저녁 — 강릉(Lv3) 1단계: 물·나무 (무무 님 선택: 「물·나무부터 지금」, 물가 거리 = 「로드뷰 보고 구간마다」 → 조사 전 임시 2 m)
+- 자료: OpenStreetMap(ODbL) 경포호 relation 6227602(섬 하나 holes), 해안선 way 148224750 — `tools/bike/gangneung_water.json`, `bike/src/lakes.js` LAKES.gangneung(경포호 + 동해 sea:true).
+  받는 길: 작업 공간·PC 셸은 Overpass 에 못 닿음 → 무무 님 크롬에서 overpass-api.de 페이지를 연 뒤 그 페이지 안에서 POST(다른 사이트 페이지에서는 막힘, 주소로 바로 열면 406). 서버가 자주 502 → kumi.systems·private.coffee 로 번갈아 다시.
+  **재발 방지: 크롬 스크립트로 만든 내려받기는 내려받기 폴더에 남지 않았음(막힘) — 자료는 페이지 글로 띄워 읽거나, 무무 님께 저장 위치를 먼저 확인할 것.** 옆길(gangneung_roads) 자료는 아직 못 넣음.
+- world.js: ① 호수 level: null 이면 물가 꼭짓점 지형 높이의 아래 20 % 로 자동(경포호 2.6 m) ② 호수마다 칸 크기 C(경포호 4 m·동해 8 m) ③ 물까지 거리 칸 지도(거리 변환) `waterDist` ④ 물가 15 m 안은 수면 + 0.15 m 에서 시작하는 비탈 아래로 — 길가 높이 맞춤 뒤에도 적용(전: 물가가 지형 칸 단위 톱니) ⑤ 바다 모양(sea)이 있으면 끝없는 바다판을 깔지 않음(전: 0.6 m 바다판이 호숫가·서쪽 들판까지 잠기게 함) ⑥ **나무·덤불은 다 심은 뒤 한곳(impMesh 마무리)에서 물 안·물가 course.shore m 안을 거둠** — 심는 갈래가 많아 갈래마다 검사하면 새 갈래에서 또 빠짐. 수면 그물 이름 water_lake·water_sea.
+- 시험: `tools/bike/water.test.js [코스]`(물 자리·수면 평평·물가 나무 0·바다판 없음) — 강릉 2,984그루 중 물가 0, 춘천 5,805그루 중 0. roadface·reload 통과. float.audit: 수면은 이름으로 제외, 흰 물체(#ffffff 인스턴스) 14곳 최대 0.62 m 뜸은 고치기 전 판에도 같음(따로 볼 것).
+  **float.audit 가 12-08 홈·코스 화면 분리 뒤로 달리기를 못 눌러 물체 0개로 거짓 통과하던 것 고침(setPage('course') 먼저).** 사진 도구 `tools/bike/shot.js <코스> <꼬리표> <거리들> [sky,top,high,chase,left,right]`.
+- 남은 것(다음): 로드뷰 양방향 조사 → 구간별 물가 거리·길 단면·시설, 옆길 넣기, 코스 설명 7번(강릉) 사실 확인 — 실제 코스는 경포호 둘레만 돌고 해변 바닷길은 지나지 않음(설명에 「경포해변 바닷길로」라고 씀, Claude 확인), 길가 상자 건물(호수 동쪽 3,600 m 부근) 로드뷰 대조.
