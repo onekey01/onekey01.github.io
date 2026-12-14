@@ -26,12 +26,19 @@ const trimStart = (c, skip) => {
   const len = c.len - skip;
   return { ...c, pts, len, elev: (t) => c.elev((skip + t * len) / c.len) };
 };
-/** 코스 가운데 한 토막 빼기 (2026-12-14 강릉): a 번 점 다음에 b 번 점을 바로 이음. 고도·길이는 뺀 만큼 당김 */
-const cutMid = (c, a, b) => {
+/** 코스 가운데 한 토막 빼기 (2026-12-14 강릉): a 번 점 다음에 b 번 점을 이음. 고도·길이는 뺀 만큼 당김.
+    arc: 이음 자리를 꺾지 않고 휘어 돌게 — 들어오는 방향(a-1→a)·나가는 방향(b→b+1)에 맞춘 3차 곡선 점을 넣음(21:42 무무 님 「자연스럽게 턴」) */
+const cutMid = (c, a, b, arc = false) => {
   const m = (p, q) => Math.hypot((q[0] - p[0]) * 88200 * Math.cos(p[1] * Math.PI / 180) / Math.cos(37.5 * Math.PI / 180), (q[1] - p[1]) * 111000);
   let Da = 0, Db = 0; for (let i = 0; i < b; i++) { const d = m(c.pts[i], c.pts[i + 1]); if (i < a) Da += d; Db += d; }
-  const removed = Db - Da - m(c.pts[a], c.pts[b]), len = c.len - removed;
-  return { ...c, pts: [...c.pts.slice(0, a + 1), ...c.pts.slice(b)], len, elev: (t) => { const dn = t * len; return c.elev((dn <= Da ? dn : dn + removed) / c.len); } };
+  let mid = [];
+  if (arc) { /* 3차 곡선: 들어오던 방향으로 조금 나간 점, 나갈 방향 뒤쪽 점을 조절점으로 — 두 직선이 앞에서 만나지 않아도 됨 */
+    const P0 = c.pts[a], P3 = c.pts[b], L = m(P0, P3) * 0.4, dir = (p, q) => { const d = m(p, q) || 1; return [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; }, u = dir(c.pts[a - 1], P0), v = dir(P3, c.pts[b + 1]);
+    const C1 = [P0[0] + u[0] * L, P0[1] + u[1] * L], C2 = [P3[0] - v[0] * L, P3[1] - v[1] * L];
+    for (let k = 1; k < 12; k++) { const w = k / 12, z = 1 - w; mid.push([0, 1].map((q) => z * z * z * P0[q] + 3 * z * z * w * C1[q] + 3 * z * w * w * C2[q] + w * w * w * P3[q])); } }
+  const seq = [c.pts[a], ...mid, c.pts[b]]; let hop = 0; for (let i = 0; i + 1 < seq.length; i++) hop += m(seq[i], seq[i + 1]);
+  const removed = Db - Da - hop, len = c.len - removed;
+  return { ...c, pts: [...c.pts.slice(0, a + 1), ...mid, ...c.pts.slice(b)], len, elev: (t) => { const dn = t * len; return c.elev((dn <= Da ? dn : dn <= Da + hop ? Da + (dn - Da) / hop * (Db - Da) : dn + removed) / c.len); } };
 };
 /** 순환 코스 출발점 옮기기 (2026-12-14 강릉): 앞 skip m 를 자르고, 끝도 새 출발점에 가장 가까운 점에서 끊어 고리가 새 출발점에서 닫히게 */
 const loopStartAt = (c, skip) => {
@@ -61,7 +68,7 @@ export const REAL = [
   { ...R('gyeongju'), id: 'gyeongju', country: 'KR', area: '경상', name: '경주 보문호·불국사', region: '국내', flag: '🇰🇷', sub: '보문호 한 바퀴 뒤 보불로 따라 불국사까지', kind: 'loop', theme: 'lake', lakes: LAKES.gyeongju, turnName: '불국사 반환점', note: '보문관광단지~불국사는 같은 길 왕복 · 실측 지도·고도',
     dirs: [['보문호 한 바퀴 → 불국사', '보문호를 먼저 돌고 불국사에 다녀와요'], ['불국사 → 보문호 한 바퀴', '불국사에 먼저 다녀온 뒤 보문호를 반대로 돌아요']] },
   { ...R('chuncheon'), id: 'chuncheon', country: 'KR', area: '강원', name: '춘천 의암호 순환', region: '국내', flag: '🇰🇷', sub: '공지천·의암댐·신매대교, 호반 도시 한 바퀴', kind: 'loop', theme: 'lake', lakes: LAKES.chuncheon, note: '실측 지도·고도' },
-  { ...loopStartAt(cutMid(R('gangneung'), 48, 112), 100), id: 'gangneung', /* 2026-12-14 무무 님 「경포대 앞 삼거리」: 경포대 아래 농로 100 m 를 빼고 삼거리에서 출발·도착 */ /* 2026-12-14 무무 님 「빼고 바로 잇기」: 574~1,338 m 의 경포로 큰 찻길 왕복(남쪽으로 갔다가 180° 되돌아옴 — 지도에서 길을 이을 때 생긴 군더더기, Claude 판단)을 빼고 그 갈림길에서 바로 호숫길로 */ country: 'KR', area: '강원', name: '강릉 경포호·해변', region: '국내', flag: '🇰🇷', sub: '경포대에서 호수를 돌고 경포해변 바닷길로', kind: 'loop', theme: 'lake', sea: { dir: [1, 0.3], level: 0 }, lakes: LAKES.gangneung, shore: 8, shoreBy: [[2350, 8], [2500, 2]], /* shoreBy: [[끝 m, 물가 거리 m]] 그 밖은 shore — 2026-12-14 무무 님 「제안대로」(로드뷰: 경포로 구간은 갈대밭 10~30 m 뒤에 물 → 8 m, 호수 동남쪽 석축 길 2,350~2,500 m 는 물에 바로 붙음 → 2 m, 로드뷰 없는 남쪽 둘레길은 확인 전 8 m) */ note: '실측 지도·고도' }, /* shore: 물가에서 나무를 비우는 거리(m) — 2026-12-14 무무 님: 로드뷰 보고 구간마다 정함, 조사 전 임시 2 */
+  { ...loopStartAt(cutMid(R('gangneung'), 36, 123, true), 100), id: 'gangneung', /* 21:42 무무 님 「조그마한 삐침 자리는 꺾지 말고 직진으로 통과」: 갈림길 갈고리(남쪽으로 더 갔다 132° 되돌아 꺾음)를 없애려고 21:42 「아래 큰 삐침도 자연스럽게 턴」: 큰길 36번 점에서 호숫길 123번 점(호숫길이 남동쪽으로 접어든 뒤)으로 곡선으로 이음 — 한 번에 약 57°를 휘어 돎(48·112 → 36·123) */ /* 2026-12-14 무무 님 「경포대 앞 삼거리」: 경포대 아래 농로 100 m 를 빼고 삼거리에서 출발·도착 */ /* 2026-12-14 무무 님 「빼고 바로 잇기」: 574~1,338 m 의 경포로 큰 찻길 왕복(남쪽으로 갔다가 180° 되돌아옴 — 지도에서 길을 이을 때 생긴 군더더기, Claude 판단)을 빼고 그 갈림길에서 바로 호숫길로 */ country: 'KR', area: '강원', name: '강릉 경포호·해변', region: '국내', flag: '🇰🇷', sub: '경포대에서 호수를 돌고 경포해변 바닷길로', kind: 'loop', theme: 'lake', sea: { dir: [1, 0.3], level: 0 }, lakes: LAKES.gangneung, shore: 8, shoreBy: [[2350, 8], [2500, 2]], /* shoreBy: [[끝 m, 물가 거리 m]] 그 밖은 shore — 2026-12-14 무무 님 「제안대로」(로드뷰: 경포로 구간은 갈대밭 10~30 m 뒤에 물 → 8 m, 호수 동남쪽 석축 길 2,350~2,500 m 는 물에 바로 붙음 → 2 m, 로드뷰 없는 남쪽 둘레길은 확인 전 8 m) */ note: '실측 지도·고도' }, /* shore: 물가에서 나무를 비우는 거리(m) — 2026-12-14 무무 님: 로드뷰 보고 구간마다 정함, 조사 전 임시 2 */
   { ...R('hangang'), id: 'hangang', country: 'KR', area: '수도권', name: '한강 여의도~반포', region: '국내', flag: '🇰🇷', sub: '한강 남쪽 자전거길, 여의도에서 세빛섬까지', kind: 'outback', theme: 'seoulFlat', summit: '반포 세빛섬', note: '실측 지도·고도' },
   { ...R('jeju2'), id: 'jeju2', country: 'KR', name: '제주 동쪽 해안 순환', region: '국내', flag: '🇰🇷', sub: '함덕·김녕·월정리·세화 바다와 중산간', kind: 'loop', theme: 'jeju', sea: { dir: [0, -1], level: 0 }, note: '실측 지도·고도' },
 ];
