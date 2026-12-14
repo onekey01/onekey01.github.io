@@ -667,7 +667,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   /* 물 위·물가 나무·덤불 거두기 (2026-12-14 강릉, 무무 님 12-08: 「물 위나 물가에 나무가 서는 일을 막을 방법」): 나무를 심는 길이 여러 갈래(숲 띠·가로수·옆길 나무·덤불·흩뿌림)라
      갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 로드뷰로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
-  const SHORE = course.shore ?? 2, wetAt = (x, z) => !!lakeAt(x, z) || waterDist(x, z)[0] < SHORE;
+  const SHORE = course.shore ?? 2, shoreAt = (x, z) => { if (!course.shoreBy) return SHORE; const d = path.nearest(x, z).i * path.step; let from = 0; for (const [end, v] of course.shoreBy) { if (d >= from && d < end) return v; from = end; } return SHORE; }; /* 구간별 물가 거리(코스 거리 기준, 가장 가까운 코스 지점으로 정함) */
+  const wetAt = (x, z) => !!lakeAt(x, z) || waterDist(x, z)[0] < shoreAt(x, z);
   let wetCut = 0;
   if (useImp && lakes.length) for (const k in impMesh) { const M = impMesh[k], kA = M.geometry.attributes.aKind, mm = new THREE.Matrix4(), cc = new THREE.Color(); let w = 0;
     for (let i = 0; i < impN[k]; i++) { M.getMatrixAt(i, mm); const x = mm.elements[12], z = mm.elements[14]; if (wetAt(x, z)) { wetCut++; continue; }

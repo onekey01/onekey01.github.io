@@ -49,7 +49,7 @@ const syncChar = () => { if (cfg.chars && cfg.chars[cfg.char | 0]) cfg.chars[cfg
 const saveCfg = () => { syncChar(); store.set('bike2.cfg', cfg); cloud?.push(localData()); };
 const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profile', {}));
 // 코스 자료가 바뀐 코스는 예전 최고 기록을 비교할 수 없으므로 지움 (길이·높이가 달라짐)
-const COURSE_VER = { namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
+const COURSE_VER = { gangneung: 3, /* 2: 경포로 왕복 구간을 뺌, 3: 경포대 앞 삼거리 출발(2026-12-14) */ namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
 for (const [id, v] of Object.entries(COURSE_VER)) if ((prof.ver[id] || 1) < v) { delete prof.best[id]; prof.ver[id] = v; }
 /* 시험 주행으로 남은 최고 기록·완주 표시 지우기(무무 님 결정 2026-12-05: 「전부 지우기」 — 기록에 시험 표시가 없어 골라낼 수 없음). 한 번만 하고 prof.bestFix 로 표시.
    실제로 완주했던 코스도 「첫 완주 보너스」를 한 번 더 받을 수 있게 됨(무무 님이 아시고 고름). 경험치·주행 기록 목록은 그대로.
