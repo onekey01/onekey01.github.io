@@ -765,3 +765,5 @@
 - 「눈에 띄는 건물」: OSM 에 씨마크호텔(20층, 약 64 m) 두 동이 이미 들어 있어 그대로 섬. 원통형 모양 등 따로 꾸밀지는 무무 님 확인 필요.
 - 첫 화면 초안 `mumuride-site/index.html`(미리보기 주소 tongdol.kr/mumuride-site/, 검색 제외): 「라이딩 시작」 버튼, 기기 판별(아이폰·블루투스 안 되는 브라우저 안내), 크롬 앱 설치 안내, 선착순 100명·참여자 1개월 혜택, 오류 신고(구글 로그인 + 글 + 사진 3장, 긴 변 1,280px 로 줄여 Firestore `reports` 에 저장).
   신고가 실제로 저장되려면 Firestore 보안 규칙에 `tools/bike/firestore-reports.rules` 를 덧붙여야 함(아직 안 함 — 무무 님 승인 필요). mumuride.com 연결 때 이 폴더를 새 저장소 첫 화면으로 옮김.
+- 씨마크호텔(무무 님 「건물의 실제 색상과 외형을 유사하게」): bldgFix 에 흰 외벽(0xf1f1ec) + `look: 'meier'`(층마다 가로 통유리 띠) 두 동, 높이 52 m(공개 자료: 최상층 15층). bldg.js — look 을 준 bldgFix 는 OSM 층수보다 우선.
+- 오류 신고: Firestore 규칙에 reports 쓰기 허용 게시함(무무 님 승인, 기존 users 규칙 그대로). tongdol.kr/mumuride-site/ 에서 시험 신고 1건 저장 확인(「[시험] Claude…」 — 지워도 됨). 사진 첨부는 실제 사진으로 아직 시험 안 함.
