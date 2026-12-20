@@ -244,6 +244,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   scene.environment = sky?.env || null; scene.environmentIntensity = 0.9; scene.backgroundIntensity = 1.0;
   scene.fog = new THREE.Fog(sky?.fog ?? th.fog, 700, th.fogFar * 1.8); // 먼 산이 지평선 색으로 흐려지는 대기 원근감
   const sea = course.sea || (thName === 'coast' ? null : null);
+  /* 경도·위도 다각형 안인지 (모래사장·솔숲 — 2026-12-20 강릉 「해변 솔숲·모래사장」) */
+  const llIn = (P, lo, la) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > la) !== (yj > la) && lo < ((xj - xi) * (la - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const sandIn = course.sandPolys ? (lo, la) => course.sandPolys.some((P) => llIn(P, lo, la)) : null;
   const parkInside = !!course.parkInside;
 
   // 지형 높이
@@ -355,7 +358,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     for (let i = 0; i < pos.count; i++) {
       const [lo, la] = path.lonlat(pos.getX(i), pos.getZ(i)); uvA.setXY(i, (lo - B.w) / (B.e - B.w), (la - B.s) / (B.n - B.s));
       const k = landKind(satAt(terr, lo, la)); forestV[i] = k.forest;
-      spl.set([k.grass, 1 - k.grass - k.snow, 0, k.snow], i * 4); col.set([1, 1, 1], i * 3);
+      if (sandIn && sandIn(lo, la)) { spl.set([0, 0, 1, 0], i * 4); forestV[i] = 0; } // 모래사장(course.sandPolys, 2026-12-20 강릉)
+      else spl.set([k.grass, 1 - k.grass - k.snow, 0, k.snow], i * 4); col.set([1, 1, 1], i * 3);
     }
   }
   for (let i = 0; i < pos.count && !terr; i++) {
@@ -577,6 +581,19 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const o = off + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
       if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (taken && taken(x, z, 0))) continue;
       putTree(x, z, 0.8 + rand() * 0.25, groundObj(x, z), true, KIND.cherry);
+    }
+  }
+  // 해변 솔숲(course.pinePolys): 다각형 안에 약 spacing m 간격으로 소나무를 빽빽이. 길·옆길·건물 자리는 피함
+  if (course.pinePolys && useImp) {
+    const sp = course.pineSpacing || 6;
+    for (const P of course.pinePolys) {
+      const XY = P.map(([lo, la]) => { const [a, b2] = path.proj.fwd(lo, la); return [a * path.scale, b2 * path.scale]; });
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of XY) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      for (let z = z0; z < z1; z += sp) for (let x = x0; x < x1; x += sp) {
+        const jx = x + (rand() - 0.5) * sp * 0.8, jz = z + (rand() - 0.5) * sp * 0.8; const [lo, la] = path.lonlat(jx, jz);
+        if (!llIn(P, lo, la) || (sandIn && sandIn(lo, la)) || path.nearest(jx, jz).dist < STREET.roadHalf + 2 || (taken && taken(jx, jz, 1))) continue;
+        putTree(jx, jz, 0.75 + rand() * 0.5, groundObj(jx, jz), false);
+      }
     }
   }
   // 공원길 숲 띠: 남산공원길은 길 양옆이 바로 숲(소나무·참나무 섞임, 가지가 길 위로 드리움) — 현장 사진로 확인, 위성사진 초록 판정과 상관없이 심음 (Claude 판단: 3 m 마다 양쪽 2그루, 길에서 7~50 m, 가까울수록 빽빽)
