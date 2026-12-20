@@ -2,7 +2,7 @@
 // 저장 구조: users/{uid} = 레벨·보상·최고기록·꾸미기,  users/{uid}/rides/{id} = 운동 기록 한 건씩
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, signOut, onAuthStateChanged, getRedirectResult } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, deleteDoc, collection, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, deleteDoc, collection, getDocs, writeBatch, query, where, serverTimestamp } from 'firebase/firestore';
 import { FIREBASE } from './firebaseConfig.js';
 
 let app, auth, db, user = null, pushTimer = null;
@@ -81,10 +81,16 @@ async function sync(hooks) {
     if (remote.look) for (const k of LOOK) if (remote.look[k] !== undefined) cfg[k] = remote.look[k]; // 꾸미기·몸무게는 계정 쪽을 따름
   }
   // 운동 기록 합치기
-  const rs = await getDocs(collection(db, 'users', user.uid, 'rides'));
+  /* 2026-12-20: 열 때마다 기록 전부를 읽던 것을 「지난번 맞춘 뒤 새로 생긴 기록만」 읽게 바꿈(무료 요금제 하루 읽기 5만 건 아끼기).
+     처음 맞추는 기기·계정은 전부 읽음. sinceKey 는 계정마다 따로. */
+  const sinceKey = 'bike2.cloudSince.' + user.uid;
+  let since = 0; try { since = +localStorage.getItem(sinceKey) || 0; } catch (e) { /* 저장소 막힘 */ }
+  if (since && !local.history.some((r) => r.start === since)) since = 0; // 이 기기 기록에 지난번 맞춘 마지막 기록이 없으면(지움·다른 계정 등) 전부 다시 읽음
+  const col = collection(db, 'users', user.uid, 'rides');
+  const rs = await getDocs(since ? query(col, where('start', '>', since)) : col);
   const byId = new Map();
   rs.forEach((d) => byId.set(String(d.id), d.data()));
-  const toUpload = local.history.filter((r) => !byId.has(String(r.id)));
+  const toUpload = local.history.filter((r) => !byId.has(String(r.id)) && (!since || (r.start || 0) > since));
   for (const r of local.history) byId.set(String(r.id), r);
   const history = [...byId.values()].sort((a, b) => b.start - a.start);
   if (toUpload.length) {
@@ -95,5 +101,7 @@ async function sync(hooks) {
     }
   }
   await setDoc(ref, profileDoc({ prof, cfg }), { merge: true });
+  const newest = history.reduce((m, r) => Math.max(m, r.start || 0), since);
+  try { localStorage.setItem(sinceKey, String(newest)); } catch (e) { /* 저장소 막힘 */ }
   hooks.applyMerged({ prof, cfg, history });
 }
