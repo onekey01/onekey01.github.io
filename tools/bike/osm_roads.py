@@ -9,6 +9,8 @@ import json, math, re, sys
 KEEP, FAR = 45, 220
 # OSM 이 실제와 다른 길(현장 사진로 확인한 것만): {OSM 길 번호: (종류, 너비 m)}. 종류 1 이고 너비 5.5 m 이상이면 가운데 노란 선을 그음(sideroads.js)
 FIX = {
+    # 강릉 경포호 둘레 자전거길(2026-12-20): 흙길 색이 아니라 포장 길 → 작은 아스팔트 길로, 폭 3 m (Claude 판단)
+    77738503: (1, 3.0), 77738493: (1, 3.0), 77738506: (1, 3.0), 631067560: (1, 3.0), 471365798: (1, 3.0), 631067562: (1, 3.0), 1323996387: (1, 3.0),
     1291318530: (1, 6.0),  # 남산 정상: 「서울한양도성 3코스」는 OSM 에 걷는 길 폭 2 m 로 적혀 있지만 현장 사진(2026-12-08 확인)로는 코스 끝에서 서쪽으로 이어지는 2차로 포장길(노란 겹선, 왼쪽 성곽) — 무무 님 「길이 끊긴것으로 나오잖아. 실제로 그렇지 않는데」
 }
 src, cid = sys.argv[1], sys.argv[2]
@@ -16,6 +18,7 @@ root = '/home/claude/onekey01.github.io/bike/'
 d = json.load(open(src, encoding='utf-8-sig'))
 s = open(root + 'src/realpts.js', encoding='utf-8').read()
 pts = json.loads(re.search(r'"%s":\{"len":\d+,"pts":(\[\[.*?\]\])' % cid, s).group(1))
+if len(sys.argv) > 3: pts = json.load(open(sys.argv[3]))  # 코스 선을 따로 줄 때([[경도, 위도]…]) — realcourses.js 에서 고친 코스(예: 강릉 자전거길, 2026-12-20)
 kx, ky = 111320 * math.cos(math.radians(pts[0][1])), 110540
 P = [(p[0] * kx, p[1] * ky) for p in pts]
 def dist(q):

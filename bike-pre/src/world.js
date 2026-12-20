@@ -568,6 +568,17 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       }
     }
   }
+  // 벚나무 줄(course.cherryRow — 2026-12-20 강릉 경포호 「자전거·보행길 + 벚나무 줄」): 코스 양쪽 길가에 gap m 마다 엇갈려 심음.
+  // 물 쪽에 걸린 나무는 아래 「물 위·물가 나무 거두기」가 뺌. ranges = [[시작 m, 끝 m]…] (없으면 코스 전체)
+  if (course.cherryRow) {
+    const C = course.cherryRow, gap = C.gap || 10, off = STREET.roadHalf + (C.off ?? 2.2);
+    for (const [a, b] of C.ranges || [[0, path.n * path.step]]) for (const sg of [-1, 1]) for (let d = a + (sg > 0 ? 0 : gap / 2); d < b; d += gap) {
+      const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
+      const o = off + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
+      if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (taken && taken(x, z, 0))) continue;
+      putTree(x, z, 0.8 + rand() * 0.25, groundObj(x, z), true, KIND.cherry);
+    }
+  }
   // 공원길 숲 띠: 남산공원길은 길 양옆이 바로 숲(소나무·참나무 섞임, 가지가 길 위로 드리움) — 현장 사진로 확인, 위성사진 초록 판정과 상관없이 심음 (Claude 판단: 3 m 마다 양쪽 2그루, 길에서 7~50 m, 가까울수록 빽빽)
   if (street?.mask.park) {
     const stepI = Math.max(1, Math.round(3 / path.step));
@@ -724,7 +735,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const half = (STREET.roadHalf || 4) + 1.2;
     const spots = placeReeds({ polys: R.polys, band: R.band || [0.3, 6], bandIf: R.bandIf, waterDist: (x, z) => { const w = waterDist(x, z); return w[1] && w[1].sea ? [Infinity] : w; }, lakeAt: (x, z) => lakeAt(x, z), fwd, inv: (x, z) => path.lonlat(x, z),
       ground: (x, z) => groundFine(x, z).y, bbox: { x0: x0 - 10, x1: x1 + 10, z0: z0 - 10, z1: z1 + 10 }, step: (R.step || 1.5) * (LOW_DETAIL ? 1.45 : 1), max: R.max || 24000,
-      avoid: (x, z) => path.nearest(x, z).dist < half });
+      avoid: (x, z) => path.nearest(x, z).dist < half || !!sideRoads?.hit(x, z, 1.2) });
     if (spots.length) group.add(makeReeds(spots, TIME));
     if (typeof window !== 'undefined') window.__reeds = spots.length / 6;
   }
