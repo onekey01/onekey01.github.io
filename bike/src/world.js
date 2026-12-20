@@ -6,6 +6,7 @@ import { roadRules } from './roads.js';
 import { IMP, impostorTrees, TIME, KIND, GROUND_U, SEASON_HOOKS, SEASON } from './impostor.js';
 import { ROCKS } from './rocks.js';
 import { makeGrass } from './grass.js';
+import { makeReeds, placeReeds } from './reeds.js';
 import { demAt, satAt, landKind } from './terrain.js';
 import { hiresPainter } from './hires.js';
 import { buildStreet, STREET, STYLES } from './street.js';
@@ -713,6 +714,20 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     avoid: (x, z) => (sea && groundAt(x, z).y < sea.level + 1.2) || (th.flat && parkInside && !path.inside(x, z)),
   }, TIME);
   grass.mesh.userData.shared = false; group.add(grass.mesh);
+
+  // 갈대밭 띠 (course.reeds — 2026-12-20 강릉 경포호): 호숫가 띠 + 습지 안. 길에서 roadHalf + 2.5 m 안에는 두지 않음
+  if (course.reeds && lakes.length) {
+    const R = course.reeds, fwd = (lo, la) => { const [a, b] = path.proj.fwd(lo, la); return [a * path.scale, b * path.scale]; };
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; const grow = (x, z) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); };
+    for (const L of lakes) if (!L.sea) { grow(L.bx.x0, L.bx.z0); grow(L.bx.x0 + L.nx * L.C, L.bx.z0 + L.nz * L.C); }
+    for (const P of R.polys || []) for (const [lo, la] of P) grow(...fwd(lo, la));
+    const half = (STREET.roadHalf || 4) + 1.2;
+    const spots = placeReeds({ polys: R.polys, band: R.band || [0.3, 6], bandIf: R.bandIf, waterDist: (x, z) => { const w = waterDist(x, z); return w[1] && w[1].sea ? [Infinity] : w; }, lakeAt: (x, z) => lakeAt(x, z), fwd, inv: (x, z) => path.lonlat(x, z),
+      ground: (x, z) => groundFine(x, z).y, bbox: { x0: x0 - 10, x1: x1 + 10, z0: z0 - 10, z1: z1 + 10 }, step: (R.step || 1.5) * (LOW_DETAIL ? 1.45 : 1), max: R.max || 24000,
+      avoid: (x, z) => path.nearest(x, z).dist < half });
+    if (spots.length) group.add(makeReeds(spots, TIME));
+    if (typeof window !== 'undefined') window.__reeds = spots.length / 6;
+  }
 
   // 건물 (실제 국내 코스는 아래에서 브이월드 실제 건물로 바꿈 — fakeB 는 그때 길 가까운 상자를 숨기려고 남겨 둠)
   let fakeB = null; const fakeNear = [], fakeKey = [];
