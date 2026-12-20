@@ -1,0 +1,9 @@
+// mumuride Firestore 보안 규칙에 덧붙일 부분 (2026-12-20 오류 신고 창). 기존 users/{uid} 규칙은 그대로 두고 이 match 만 더함.
+// 신고는 로그인한 사람이 자기 uid 로만 「새로 쓰기」 가능, 읽기·고치기·지우기는 앱에서 불가(무무 님은 Firebase 콘솔에서 봄).
+match /reports/{id} {
+  allow create: if request.auth != null
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.text is string && request.resource.data.text.size() <= 3000
+    && request.resource.data.pics is list && request.resource.data.pics.size() <= 3;
+  allow read, update, delete: if false;
+}

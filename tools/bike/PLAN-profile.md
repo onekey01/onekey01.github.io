@@ -763,3 +763,5 @@
 - 시험: water·lane·roadface 통과. float.audit 에 흰 무늬 판(PlaneGeometry) 최대 0.82 m 뜸이 새로 보임(650·1450·4800 m 등 자전거길 구간) — 화면에서는 안 보였음, 다음에 원인 확인.
 - 해변 솔숲·모래사장(코스 `sandPolys`·`pinePolys`): OSM 경포해수욕장·강문해변 안은 땅을 모래로(위성사진 위 모래 무늬), 해변 뒤 솔숲 여섯 칸에 소나무 약 6 m 간격. 길·옆길·건물 자리는 피함.
 - 「눈에 띄는 건물」: OSM 에 씨마크호텔(20층, 약 64 m) 두 동이 이미 들어 있어 그대로 섬. 원통형 모양 등 따로 꾸밀지는 무무 님 확인 필요.
+- 첫 화면 초안 `mumuride-site/index.html`(미리보기 주소 tongdol.kr/mumuride-site/, 검색 제외): 「라이딩 시작」 버튼, 기기 판별(아이폰·블루투스 안 되는 브라우저 안내), 크롬 앱 설치 안내, 선착순 100명·참여자 1개월 혜택, 오류 신고(구글 로그인 + 글 + 사진 3장, 긴 변 1,280px 로 줄여 Firestore `reports` 에 저장).
+  신고가 실제로 저장되려면 Firestore 보안 규칙에 `tools/bike/firestore-reports.rules` 를 덧붙여야 함(아직 안 함 — 무무 님 승인 필요). mumuride.com 연결 때 이 폴더를 새 저장소 첫 화면으로 옮김.
