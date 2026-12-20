@@ -17,7 +17,7 @@ import { VWORLD_KEY } from './keys.js';
 
 const DEFAULT_SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
 /** 산·고개 코스는 맑은 하늘, 나머지는 구름 낀 하늘 */
-/* 「낮음」 그래픽: 숲 나무·숲 아래 덤불을 절반만 심음(길가 가로수·로드뷰로 놓은 것은 그대로) — main.js 가 세계를 짓기 전에 정함 */
+/* 「낮음」 그래픽: 숲 나무·숲 아래 덤불을 절반만 심음(길가 가로수·현장 사진로 놓은 것은 그대로) — main.js 가 세계를 짓기 전에 정함 */
 let LOW_DETAIL = false; export const setLowDetail = (v) => { LOW_DETAIL = !!v; };
 export const skyFor = (course) => (['alps', 'stelvio', 'ventoux', 'seorak', 'mountain'].includes(course.theme) ? 'clear' : 'cloudy');
 
@@ -429,7 +429,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
 
   // 길 (한 방향 표본으로 한 번만 그림)
-  STREET.roadHalf = course.roadHalf || 4; // 코스마다 길 폭(남산공원길은 약 6.4 m — 로드뷰)
+  STREET.roadHalf = course.roadHalf || 4; // 코스마다 길 폭(남산공원길은 약 6.4 m — 현장 사진)
   const tex = roadTextureFor(roadRules(course)); const n = path.n, half = STREET.roadHalf; // 나라별 차선 색
   const rp = new Float32Array((n + 1) * 6), uv = new Float32Array((n + 1) * 4), idx = [];
   for (let i = 0; i <= n; i++) {
@@ -472,9 +472,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const kr = !!terr && course.real && course.country === 'KR';
   let osmFeats = kr && osmB ? osmFeatures(osmB) : null; applyBldgFix(osmFeats, course.bldgFix);
   /* 눈에 띄는 건물(코스에서 정함): 그 자리의 상자 건물을 빼고 모양을 따로 지음. landmarks: [{ at: [경도, 위도], kind: 'colonnade', h }]
-     colonnade = 기둥이 둘러선 넓은 지붕 건물(국립극장 해오름극장 — 출발점 정면, 로드뷰). 건물 자리·크기는 OSM 바닥 모양에서 가져옴 */
+     colonnade = 기둥이 둘러선 넓은 지붕 건물(국립극장 해오름극장 — 출발점 정면, 현장 사진). 건물 자리·크기는 OSM 바닥 모양에서 가져옴 */
   const marks = [], cen = (f) => { let x = 0, z = 0; for (const [lo, la] of f.rings[0]) { const q = path.ll(lo, la); x += q[0]; z += q[1]; } return [x / f.rings[0].length, z / f.rings[0].length]; };
-  const inMark = (f) => { const [x, z] = cen(f); if (marks.some((m) => Math.hypot(x - m.x, z - m.z) < m.r)) return true; const nr = path.nearest(x, z), d = nr.i * path.step; return (course.bldgClear || []).some(([a, b, r]) => d >= a && d <= b && nr.dist < r); }; /* bldgClear: [[시작, 끝, 거리]] — 로드뷰에 없는데 길 바로 옆에 서는 건물을 뺌 */
+  const inMark = (f) => { const [x, z] = cen(f); if (marks.some((m) => Math.hypot(x - m.x, z - m.z) < m.r)) return true; const nr = path.nearest(x, z), d = nr.i * path.step; return (course.bldgClear || []).some(([a, b, r]) => d >= a && d <= b && nr.dist < r); }; /* bldgClear: [[시작, 끝, 거리]] — 현장 사진에 없는데 길 바로 옆에 서는 건물을 뺌 */
   for (const L of (osmFeats && course.landmarks) || []) {
     const [lx, lz] = path.ll(L.at[0], L.at[1]); let best = null, bd = 30; for (const f of osmFeats) { const [x, z] = cen(f), d = Math.hypot(x - lx, z - lz); if (d < bd) { bd = d; best = f; } }
     if (!best) continue;
@@ -552,7 +552,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       for (const sgn of [-1, 1]) putTree(path.x[i] + (sx / l) * 11 * sgn, path.z[i] + (sz / l) * 11 * sgn, 0.75);
     }
   }
-  // 국내 시가지 가로수: 인도 바깥쪽 가장자리 0.7 m 안(나무 그늘이 차도로 덜 넘어오게), 모양마다 간격(회색 보도 8 m — 로드뷰 장충단로 은행나무), 가로등 6 m 안은 건너뜀
+  // 국내 시가지 가로수: 인도 바깥쪽 가장자리 0.7 m 안(나무 그늘이 차도로 덜 넘어오게), 모양마다 간격(회색 보도 8 m — 현장 사진 장충단로 은행나무), 가로등 6 m 안은 건너뜀
   if (street && kr) {
     for (const [key, sg] of [['L', 1], ['R', -1]]) {
       const lampI = street.lampAt[key], near6 = 6 / path.step; let next = 0;
@@ -567,7 +567,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       }
     }
   }
-  // 공원길 숲 띠: 남산공원길은 길 양옆이 바로 숲(소나무·참나무 섞임, 가지가 길 위로 드리움) — 로드뷰로 확인, 위성사진 초록 판정과 상관없이 심음 (Claude 판단: 3 m 마다 양쪽 2그루, 길에서 7~50 m, 가까울수록 빽빽)
+  // 공원길 숲 띠: 남산공원길은 길 양옆이 바로 숲(소나무·참나무 섞임, 가지가 길 위로 드리움) — 현장 사진로 확인, 위성사진 초록 판정과 상관없이 심음 (Claude 판단: 3 m 마다 양쪽 2그루, 길에서 7~50 m, 가까울수록 빽빽)
   if (street?.mask.park) {
     const stepI = Math.max(1, Math.round(3 / path.step));
     for (let i = 0; i <= n; i += stepI) {
@@ -581,14 +581,14 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const lat = first ? base + rand() * 3 : base + Math.pow(rand(), 1.7) * 45, fwd = (rand() - 0.5) * 3;
         const x = path.x[i] + sx * sg * lat - sz * fwd, z = path.z[i] + sz * sg * lat + sx * fwd; // 옆으로 lat, 앞뒤로 fwd
         if (path.nearest(x, z).dist < STREET.roadHalf + 1.4 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
-        putTree(x, z, first ? 0.9 + rand() * 0.6 : 0.75 + rand() * 0.75, undefined, rand() < (first ? 0.5 : 0.6), lat < 16 ? (kindHash(x, z) < 0.2 ? KIND.cherry : kindHash(x, z) < 0.45 ? KIND.maple : KIND.oak) : undefined); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲), 길가 16 m 안 활엽수는 벚나무 20 %·단풍나무 25 %·참나무 55 % (로드뷰 4월: 대부분 잎 없는 나무에 개나리만 노람 → 벚꽃을 줄임)
+        putTree(x, z, first ? 0.9 + rand() * 0.6 : 0.75 + rand() * 0.75, undefined, rand() < (first ? 0.5 : 0.6), lat < 16 ? (kindHash(x, z) < 0.2 ? KIND.cherry : kindHash(x, z) < 0.45 ? KIND.maple : KIND.oak) : undefined); // 활엽수 60 %·침엽수 40 % (남산 소나무 숲), 길가 16 m 안 활엽수는 벚나무 20 %·단풍나무 25 %·참나무 55 % (현장 사진 4월: 대부분 잎 없는 나무에 개나리만 노람 → 벚꽃을 줄임)
       }
     }
   }
   const bandN = placed; // 숲 띠·가로수는 따로 세고, 나머지 땅에는 원래 수만큼 심음
   while (placed < count + bandN && tries++ < count * 14) {
     const [x, z] = randPt();
-    const near = path.nearest(x, z); if (near.dist < (street?.mask.park?.[near.i] ? (street.mask.L[near.i] === 3 || street.mask.R[near.i] === 3 ? 7.2 : 6) : 9)) continue; // 공원길은 숲이 길가까지 (로드뷰 남산공원길)
+    const near = path.nearest(x, z); if (near.dist < (street?.mask.park?.[near.i] ? (street.mask.L[near.i] === 3 || street.mask.R[near.i] === 3 ? 7.2 : 6) : 9)) continue; // 공원길은 숲이 길가까지 (현장 사진 남산공원길)
     if (near.dist > 160 && rand() < 0.55) continue;
     if (th.flat && parkInside && !path.inside(x, z)) continue; // 공원 안에만 나무
     if (th.flat && !parkInside && near.dist > 60) continue;
@@ -615,13 +615,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   /* 큰 찻길 인도의 가로수(9 m 간격) — 찻길만 덩그러니 놓여 길로 안 읽혔음(무무 님 2026-12-04) */
   const takenT = osmAll && sideRoads?.trees?.length ? footprintGrid(osmAll, path, 1.5) : null; /* 나무 띠는 건물 벽 바로 앞까지 */
-  if (kr) for (const [x, z, y, row] of sideRoads?.trees || []) { if (row && ((takenT && takenT(x, z, 0)) || (parked && parked.inLot(x, z)))) continue; putTree(x, z, row ? 0.9 + rand() * 0.5 : 0.8 + rand() * 0.25, row ? undefined : y, row ? rand() < 0.5 : true); } /* row 1 = 인도 뒤 나무 띠(6 m 간격, 소나무 섞음): 로드뷰에서 큰길 건너편은 나무에 가려 건물 윗부분만 보임 */
+  if (kr) for (const [x, z, y, row] of sideRoads?.trees || []) { if (row && ((takenT && takenT(x, z, 0)) || (parked && parked.inLot(x, z)))) continue; putTree(x, z, row ? 0.9 + rand() * 0.5 : 0.8 + rand() * 0.25, row ? undefined : y, row ? rand() < 0.5 : true); } /* row 1 = 인도 뒤 나무 띠(6 m 간격, 소나무 섞음): 현장 사진에서 큰길 건너편은 나무에 가려 건물 윗부분만 보임 */
   // 길가 덤불 (실사 사진판)
   const SHR = ['shrub_b', 'shrub_c'].filter((k) => IMP[k]);
   const BUSH = ['bush_a', 'bush_b'].filter((k) => IMP[k]); // 코드로 만든 개나리 꼴 덤불
   if (street?.mask.park && BUSH.length) for (const k of BUSH) if (!SHR.includes(k)) SHR.push(k);
   const cleared = (i, key) => { const d = i * path.step; return (course.streetExtras?.clear || []).some(([a, b, k]) => d >= a && d <= b && (k === key || k === 'B')); };
-  const parkShrub = useImp && SHR.length && street?.mask.park; // 공원길: 산 쪽 길가 덤불 줄(개나리 — 로드뷰 남산공원길)
+  const parkShrub = useImp && SHR.length && street?.mask.park; // 공원길: 산 쪽 길가 덤불 줄(개나리 — 현장 사진 남산공원길)
   if (useImp && SHR.length && (!th.city || parkShrub)) {
     for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3) + (parkShrub ? Math.ceil(n * path.step * 3.2) : 0), TIME); impN[k] = 0; }
     if (parkShrub) {
@@ -630,7 +630,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       if (EV.length) for (let dd = 0; dd < n * path.step; dd += 2.2) {
         const i = Math.min(n, Math.round(dd / path.step)); if (!street.mask.park[i]) continue;
         const i1 = Math.min(n, i + 1), i0 = Math.max(0, i - 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
-        for (const [key, sg] of [['L', 1], ['R', -1]]) for (let q = 0; q < (LOW_DETAIL ? 2 : 5); q++) { /* 한쪽 2 → 5개: 로드뷰의 비탈은 잡목 덤불로 덮여 있는데 우리는 맨땅에 드문드문했음(겨울 비교 2026-12-04) */
+        for (const [key, sg] of [['L', 1], ['R', -1]]) for (let q = 0; q < (LOW_DETAIL ? 2 : 5); q++) { /* 한쪽 2 → 5개: 현장 사진의 비탈은 잡목 덤불로 덮여 있는데 우리는 맨땅에 드문드문했음(겨울 비교 2026-12-04) */
           const st = street.mask[key][i], lat = STREET.roadHalf + (st ? 0.2 + STYLES[st].w + 1.1 : 1.6) + Math.pow(rand(), 1.5) * 26, fw = (rand() - 0.5) * 2.2, x = path.x[i] + sx * sg * lat - sz * fw, z = path.z[i] + sz * sg * lat + sx * fw;
           if (cleared(i, key) || path.nearest(x, z).dist < STREET.roadHalf + 1.3 || (taken && taken(x, z, 0)) || (parked && parked.inLot(x, z))) continue;
           const k = EV[Math.floor(rand() * EV.length)], br = q >= 1 || rand() < 0.7, f = (br ? 0.8 + rand() * 1.0 : 1.1 + rand() * 1.3) / IMP[k].H; quat.setFromAxisAngle(up, rand() * 6.28); /* q 0 = 늘푸른 덤불, 나머지 = 잎 지는 잡목 */
@@ -666,7 +666,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     }
   }
   /* 물 위·물가 나무·덤불 거두기 (2026-12-14 강릉, 무무 님 12-08: 「물 위나 물가에 나무가 서는 일을 막을 방법」): 나무를 심는 길이 여러 갈래(숲 띠·가로수·옆길 나무·덤불·흩뿌림)라
-     갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 로드뷰로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
+     갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 현장 사진로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
   const SHORE = course.shore ?? 2, shoreAt = (x, z) => { if (!course.shoreBy) return SHORE; const d = path.nearest(x, z).i * path.step; let from = 0; for (const [end, v] of course.shoreBy) { if (d >= from && d < end) return v; from = end; } return SHORE; }; /* 구간별 물가 거리(코스 거리 기준, 가장 가까운 코스 지점으로 정함) */
   const wetAt = (x, z) => !!lakeAt(x, z) || waterDist(x, z)[0] < shoreAt(x, z);
   let wetCut = 0;
@@ -733,7 +733,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       if (terr) { const g = groundAt(x, z); if (g.grass > 0.35) continue; } // 위성사진에서 시가지(초록 아닌 곳)에만
       else if (th.city && h0 > th.cityBase + 10) continue;
       if (taken && taken(x, z, Math.max(w, d) * 0.6)) continue; // OSM 실제 건물 자리
-      if (street?.mask.park?.[near.i] && near.dist < 150) continue; // 숲 구간 길가에는 가짜 건물을 두지 않음 (로드뷰: 남산공원길에 상자 건물 없음)
+      if (street?.mask.park?.[near.i] && near.dist < 150) continue; // 숲 구간 길가에는 가짜 건물을 두지 않음 (현장 사진: 남산공원길에 상자 건물 없음)
       const far = smoothstep(40, 500, near.dist);
       const hgt = kc ? kc.h[0] + rand() * (kc.h[1] - kc.h[0]) : B.h[0] + rand() * (B.h[1] - B.h[0]) * (thName === 'nyc' ? 0.3 + far * 0.7 : 1);
       const i0 = near.i, i1 = Math.min(path.n, i0 + 2);
@@ -908,7 +908,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const moon = new THREE.Color(0x8fa6e6), dusk = new THREE.Color(0xff9a5c), nightSky = new THREE.Color(0x5c6ea8), nightGnd = new THREE.Color(0x1c2236), lerp = (a, b, t) => a + (b - a) * t;
   const applyLight = () => {
     const kind = wxNow, f = day.f, w = day.warm * (kind === 'clear' || kind === 'cloudy' ? 1 : 0.3);
-    const L = { clear: [3.05, 0.45, 0.72], cloudy: [2.1, 0.55, 0.9], /* 맑음·구름 조금: 해는 조금 세게, 둘러싼 빛은 약하게 → 길 위 나무 그림자가 또렷(로드뷰는 그림자가 길을 덮음, 2026-12-04). 전 값 2.8/0.5/0.9 · 2.0/0.6/1.0 */ overcast: [0.55, 0.9, 1.25], fog: [0.45, 0.9, 1.2], rain: [0.4, 0.85, 1.15], snow: [0.6, 1.0, 1.3] }[kind] || [2.8, 0.5, 0.9];
+    const L = { clear: [3.05, 0.45, 0.72], cloudy: [2.1, 0.55, 0.9], /* 맑음·구름 조금: 해는 조금 세게, 둘러싼 빛은 약하게 → 길 위 나무 그림자가 또렷(현장 사진는 그림자가 길을 덮음, 2026-12-04). 전 값 2.8/0.5/0.9 · 2.0/0.6/1.0 */ overcast: [0.55, 0.9, 1.25], fog: [0.45, 0.9, 1.2], rain: [0.4, 0.85, 1.15], snow: [0.6, 1.0, 1.3] }[kind] || [2.8, 0.5, 0.9];
     sun.intensity = lerp(0.42, L[0] * lerp(1, 0.7, w), f); sun.color.copy(moon).lerp(sunCol0, f).lerp(dusk, w * 0.85);
     hemi.intensity = lerp(0.55, L[1], f); hemi.color.copy(nightSky).lerp(hemiSky0, f).lerp(dusk, w * 0.25); hemi.groundColor.copy(nightGnd).lerp(hemiGnd0, f);
     scene.environmentIntensity = L[2] * lerp(0.2, 1, f); scene.backgroundIntensity = lerp(0.06, 1, f) * lerp(1, 0.8, w);

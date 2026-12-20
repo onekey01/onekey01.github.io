@@ -89,7 +89,7 @@ export async function loadOsmBuildings(id) {
 }
 
 /** 실제 건물이 차지한 자리 (가짜 상자가 겹쳐 서지 않게): taken(x, z, 반지름) */
-/** 로드뷰에서 직접 본 건물의 높이·색을 덮어씀(무무 님 2026-12-04: 「건물 높이를 짐작할 땐 로드뷰를 참고해」). fix = [[경도, 위도, 높이 m, 색]] — 그 점을 품은 건물 */
+/** 현장 사진에서 직접 본 건물의 높이·색을 덮어씀(무무 님 2026-12-04: 「건물 높이를 짐작할 땐 현장 사진을 참고해」). fix = [[경도, 위도, 높이 m, 색]] — 그 점을 품은 건물 */
 export function applyBldgFix(feats, fix) {
   if (!feats || !fix) return feats;
   for (const [lo, la, h, colr, look] of fix) for (const f of feats) { const R = f.rings[0]; let inn = false;
@@ -97,7 +97,7 @@ export function applyBldgFix(feats, fix) {
     if (!inn) { let ax = 0, ay = 0; for (const q of R) { ax += q[0]; ay += q[1]; } inn = Math.hypot((ax / R.length - lo) * 88000, (ay / R.length - la) * 111000) < 5; } /* 꼭짓점 평균점으로 적어 둔 좌표(오목한 건물은 그 점이 바닥 밖일 수 있음) */
     if (inn && h <= 0) { f.gone = true; continue; }
     if (inn) { if (!f.h) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; if (look) f.look = look; } }
-  for (let q = feats.length - 1; q >= 0; q--) if (feats[q].gone) feats.splice(q, 1); /* 높이 0 = 로드뷰에 없는 건물 → 뺌 */
+  for (let q = feats.length - 1; q >= 0; q--) if (feats[q].gone) feats.splice(q, 1); /* 높이 0 = 현장 사진에 없는 건물 → 뺌 */
   return feats;
 }
 
@@ -175,7 +175,7 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
     const h = (f.h || fl * BLDG.storey) * (path.scale || 1), y0 = gmin - 1.2, y1 = gmax + h;
     const pal = fl >= 10 ? COL.apt : fl >= 4 ? COL.mid : COL.low;
     col.setHex(pal[Math.floor(rand() * pal.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.06);
-    if (f.col) col.setHex(f.col); /* 로드뷰에서 본 색(코스의 bldgFix) */
+    if (f.col) col.setHex(f.col); /* 현장 사진에서 본 색(코스의 bldgFix) */
     roof.copy(col).multiplyScalar(0.62); if (fl <= 5 && rand() < 0.45) roof.setHex(0x6e9a78); // 낮은 건물 옥상 초록 방수칠
     // 벽
     let u = 0;
@@ -186,7 +186,7 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
       for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(col.r, col.g, col.b); }
       W.push(u, y0 - gmin, u + len, y0 - gmin, u, y1 - gmin, u + len, y1 - gmin); u += len;
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-      if (f.look === 'fins' && len > 5) { /* 세로 콘크리트 기둥 날개(로드뷰: 출발 삼거리 건너편 호텔 — 창문 격자 상자가 아니라 기둥이 늘어선 모양) */
+      if (f.look === 'fins' && len > 5) { /* 세로 콘크리트 기둥 날개(현장 사진: 출발 삼거리 건너편 호텔 — 창문 격자 상자가 아니라 기둥이 늘어선 모양) */
         const n = Math.max(1, Math.round(len / 5.5)), fw = 1.1, fd = 1.6, fk = 0.9, dxu = (bx - ax) / len, dzu = (bz - az) / len;
         for (let q = 0; q < n; q++) { const t0 = (q + 0.5) / n * len - fw / 2, hTop = y1 + 1.2 + ((q * 7) % 3) * 1.1;
           const c = [[ax + dxu * t0, az + dzu * t0], [ax + dxu * (t0 + fw), az + dzu * (t0 + fw)]], o = c.map(([x, z]) => [x + nx * fd, z + nz * fd]);

@@ -459,7 +459,7 @@ function updateCamera(dt, menu) {
     camera.position.copy(P.cam); camera.lookAt(P.look); return;
   }
   const back = world.path.at(ride.d - CHASE_BACK), ahead = world.path.at(ride.d + 14);
-  const want = back.clone(); want.y += CHASE_H; /* 뒤에서 보기 높이 = 로드뷰 카메라 높이(차 지붕 위 약 2.4 m) — 2026-12-04 무무 님: 로드뷰와 같은 높이여야 실제 보이는 만큼만 보임. 전엔 3.0 m */
+  const want = back.clone(); want.y += CHASE_H; /* 뒤에서 보기 높이 = 현장 사진 카메라 높이(차 지붕 위 약 2.4 m) — 2026-12-04 무무 님: 현장 사진와 같은 높이여야 실제 보이는 만큼만 보임. 전엔 3.0 m */
   want.x += rp.x - P.pos.x; want.z += rp.z - P.pos.z;
   const k = P.cam.lengthSq() === 0 || P.cam.distanceTo(want) > 40 ? 1 : Math.min(1, dt * 4); // 순간 이동(출발·코스 바꿈)이거나 시선을 막 바꿨으면 바로 따라붙음 — 보는 곳(P.look)도 함께(전에는 낡은 값에서 천천히 돌아왔음)
   P.cam.lerp(want, k);

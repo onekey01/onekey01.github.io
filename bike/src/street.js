@@ -1,7 +1,7 @@
 // 길가 시설: 인도(연석 + 보도블록)와 가로등 — 실제 지형 코스의 시가지 구간에만 (2026-12-01)
 // 무무 님: 「도로 주변의 물건들을 세워 줘」「가능하면 인도도 구현하도록」
 // 시가지 판정(Claude 판단): 위성사진에서 길 양옆 12 m 지점이 초록(풀·숲)이 아닌 곳이 30 m 이상 이어지면 시가지.
-// 산길은 인도 없이 갓길만 둠. 코스에 course.street 구간이 적혀 있으면 그대로(시가지·광장·공원길, 2026-12-02 로드뷰 참고). 가로등은 인도가 있는 쪽 바깥에 40 m 간격(양쪽을 엇갈려).
+// 산길은 인도 없이 갓길만 둠. 코스에 course.street 구간이 적혀 있으면 그대로(시가지·광장·공원길, 2026-12-02 현장 사진 참고). 가로등은 인도가 있는 쪽 바깥에 40 m 간격(양쪽을 엇갈려).
 import * as THREE from 'three';
 import { asphaltTexture } from './textures.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -71,7 +71,7 @@ const fortressTexture = () => fortTex || (fortTex = canvasTex((g) => {
   for (let k = 0; k < 1800; k++) { g.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,250,235'},${0.04 + R() * 0.07})`; g.fillRect(R() * 256, R() * 256, 1 + R() * 2, 1 + R() * 2); }
 }));
 /** 자연석 쌓기 옹벽 */
-const stoneTexture = () => canvasTex((g) => { /* 로드뷰(남산공원길 800~1600 m): 어둡고 누런 막돌을 불규칙하게 쌓은 벽, 틈은 검고 이끼·흙때. 전엔 밝은 회색 큰 네모라 새 블록 담처럼 보였음(양방향 비교 2026-12-04) */
+const stoneTexture = () => canvasTex((g) => { /* 현장 사진(남산공원길 800~1600 m): 어둡고 누런 막돌을 불규칙하게 쌓은 벽, 틈은 검고 이끼·흙때. 전엔 밝은 회색 큰 네모라 새 블록 담처럼 보였음(양방향 비교 2026-12-04) */
   const R = (() => { let s = 7741; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   g.fillStyle = '#1f1c18'; g.fillRect(0, 0, 256, 256);
   let y = 0; while (y < 256) { const h = 15 + R() * 15; let x = -R() * 24; while (x < 256) { const w = 18 + R() * 30, v = 70 + R() * 52, j = () => (R() - 0.5) * 5;
@@ -92,13 +92,13 @@ export const STYLES = {
 const KIND = { city: 1, plaza: 2, park: 3 };
 
 /** 코스에 적어 둔 구간(street: [[끝 거리 m, 'city'|'plaza'|'park'], …])으로 양쪽 모양 정하기.
- *  park 는 보행로를 골짜기 쪽(땅이 낮은 쪽) 한쪽에만, 반대쪽(산 쪽)은 옹벽·숲 (2026-12-02 카카오 로드뷰로 남산공원길 확인) */
+ *  park 는 보행로를 골짜기 쪽(땅이 낮은 쪽) 한쪽에만, 반대쪽(산 쪽)은 옹벽·숲 (2026-12-02 현장 사진로 남산공원길 확인) */
 /* 보행 차로(길과 같은 높이의 갈색 차로 — 남산공원길): 모양 3 을 턱 없는 띠로 다룸. buildStreet 가 extras.flushWalk 로 켬
-   (2026-12-02 양방향 로드뷰: 보행로가 따로 솟은 길이 아니라 노란 두 줄 옆의 갈색 차로이고 울타리는 그 바깥 가장자리) */
+   (2026-12-02 양방향 현장 사진: 보행로가 따로 솟은 길이 아니라 노란 두 줄 옆의 갈색 차로이고 울타리는 그 바깥 가장자리) */
 let FLUSH = false;
 const SW = (st) => (FLUSH && st === 3 ? 0.3 : STYLES[st].w), SC = (st) => (FLUSH && st === 3 ? 0 : STYLES[st].curb), SL = (st) => (FLUSH && st === 3 ? 30 : STYLES[st].lamp);
 export function planMask(path, groundAt, plan) {
-  if (!Array.isArray(plan)) { // 쪽마다 따로 적은 계획(로드뷰로 100 m 마다 확인): { L: [[끝 m, 모양 0~4, 울타리 0|1]], R: […], forest: [[시작, 끝]] }
+  if (!Array.isArray(plan)) { // 쪽마다 따로 적은 계획(현장 사진로 100 m 마다 확인): { L: [[끝 m, 모양 0~4, 울타리 0|1]], R: […], forest: [[시작, 끝]] }
     const n = path.n, o = { L: new Uint8Array(n + 1), R: new Uint8Array(n + 1), park: new Uint8Array(n + 1), fenceL: new Uint8Array(n + 1), fenceR: new Uint8Array(n + 1) };
     for (let i = 0; i <= n; i++) { const d = i * path.step;
       for (const k of ['L', 'R']) { const sg = (plan[k] || []).find(([to]) => d < to); if (sg) { o[k][i] = sg[1]; o['fence' + k][i] = sg[2] ? 1 : 0; } }
@@ -110,7 +110,7 @@ export function planMask(path, groundAt, plan) {
     const d = i * path.step, kind = KIND[(plan.find(([to]) => d < to) || plan[plan.length - 1])[1]];
     const seg = plan.find(([to]) => d < to) || plan[plan.length - 1];
     if (kind !== 3) { L[i] = R[i] = kind; continue; }
-    if (seg[2]) { park[i] = 1; forced[i] = seg[2] === 'L' ? 1 : -1; continue; } // 보행로 쪽을 코스에서 정함(로드뷰로 확인한 쪽)
+    if (seg[2]) { park[i] = 1; forced[i] = seg[2] === 'L' ? 1 : -1; continue; } // 보행로 쪽을 코스에서 정함(현장 사진로 확인한 쪽)
     park[i] = 1;
     const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
     low[i] = groundAt(path.x[i] + sx * 10, path.z[i] + sz * 10).y - groundAt(path.x[i] - sx * 10, path.z[i] - sz * 10).y; // + 이면 L 쪽이 높음
@@ -226,7 +226,7 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
       ri.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     }
   }
-  // 돌 옹벽: 로드뷰에서 본 구간에만 (무무 님 2026-12-02: 「실제 로드뷰와 비교하여 있는 구간에만」) — rwall: [[시작, 끝, 'L'|'R', 높이 m]]
+  // 돌 옹벽: 현장 사진에서 본 구간에만 (무무 님 2026-12-02: 「실제 현장 사진와 비교하여 있는 구간에만」) — rwall: [[시작, 끝, 'L'|'R', 높이 m]]
   for (const [d0, d1, key, hgt] of rwall || []) {
     const sg = key === 'R' ? -1 : 1, on = mask[key], i0 = Math.round(d0 / path.step), i1 = Math.min(n, Math.round(d1 / path.step));
     for (let i = i0; i < i1; i++) {
@@ -256,7 +256,7 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt) {
   }
 }
 
-/** 코스별 덧붙이(로드뷰에서 본 것): 시가지 생울타리, 버스정류장(extras.bus: [거리 m, 'L'|'R']), 공원길 굽은 곳 중앙 주황 시선유도봉, 성곽 돌담(extras.wall: [[시작, 끝, 길에서 m]]) */
+/** 코스별 덧붙이(현장 사진에서 본 것): 시가지 생울타리, 버스정류장(extras.bus: [거리 m, 'L'|'R']), 공원길 굽은 곳 중앙 주황 시선유도봉, 성곽 돌담(extras.wall: [[시작, 끝, 길에서 m]]) */
 function cityExtras(group, path, mask, side, mk, extras) {
   const n = path.n, S = STREET, H = [], hi = [], M = new THREE.Matrix4();
   // 생울타리: 회색 보도(1) 바깥 가장자리, 높이 0.7 m, 폭 0.6 m (가로등·가로수 자리는 그냥 겹쳐도 자연스러움)
@@ -294,7 +294,7 @@ function cityExtras(group, path, mask, side, mk, extras) {
   }
   // 표지판: [거리 m(음수면 끝에서), 'L'|'R'|'W'(보행로 쪽), 글, 'brown'(관광·시설 이름)|'green'(방향)|'map'(코스 안내도), 작은 글]. {left} = 정상까지 남은 거리
   const total = (path.fwd || n * path.step);
-  /* 교통 표지(로드뷰에서 본 것만): roadSigns: [[거리 m, 'L'|'R', 제한속도 숫자, 위에 주의 세모 붙임?]] — 기둥 + 빨간 테 둥근 판. 올라가는 쪽에서 읽힘 */
+  /* 교통 표지(현장 사진에서 본 것만): roadSigns: [[거리 m, 'L'|'R', 제한속도 숫자, 위에 주의 세모 붙임?]] — 기둥 + 빨간 테 둥근 판. 올라가는 쪽에서 읽힘 */
   for (const [d0, key, num, warn] of extras.roadSigns || []) {
     const i = Math.min(n - 1, Math.max(1, Math.round(d0 / path.step))), sg = key === 'R' ? -1 : 1, [sx, sz] = side(i), off = S.roadHalf + 0.9, x = path.x[i] + sx * sg * off, z = path.z[i] + sz * sg * off, y = path.y[i] + 0.12;
     const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256; const c = cv.getContext('2d');
@@ -307,7 +307,7 @@ function cityExtras(group, path, mask, side, mk, extras) {
     g.add(pole, face, back); g.position.set(x, y, z); const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); g.rotation.y = Math.atan2(path.x[i0] - path.x[i1], path.z[i0] - path.z[i1]); /* 판이 내려오는 쪽(올라가는 사람 정면)을 봄 */
     group.add(g);
   }
-  /* 과속방지턱(로드뷰에서 본 자리만): bumps: [거리 m] — 노랑·흰 빗금 띠 3.6 m */
+  /* 과속방지턱(현장 사진에서 본 자리만): bumps: [거리 m] — 노랑·흰 빗금 띠 3.6 m */
   for (const d0 of extras.bumps || []) {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const c = cv.getContext('2d'); c.fillStyle = '#e9b81c'; c.fillRect(0, 0, 256, 128); c.fillStyle = '#f2f2ee'; for (let k = -2; k < 8; k++) { c.beginPath(); c.moveTo(k * 64, 128); c.lineTo(k * 64 + 32, 128); c.lineTo(k * 64 + 96, 0); c.lineTo(k * 64 + 64, 0); c.fill(); }
     const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; const pp = [], uu = [], ii = [], i0 = Math.max(1, Math.round(d0 / path.step));
@@ -342,7 +342,7 @@ function cityExtras(group, path, mask, side, mk, extras) {
     g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.12 + (st ? SC(st) : 0), path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(-fx, -fz); // 판 앞면이 다가오는 라이더 쪽
     group.add(g);
   }
-  // 넓은 포장 광장(버스 정류장 등): [시작, 끝, 'L'|'R', 폭 m, 버스 수] — 로드뷰 남산 2.0 km
+  // 넓은 포장 광장(버스 정류장 등): [시작, 끝, 'L'|'R', 폭 m, 버스 수] — 현장 사진 남산 2.0 km
   for (const [d0, d1, key, wd, nb] of extras.lot || []) {
     const A = [], ai = [], auv = [], sg = key === 'R' ? -1 : 1;
     for (let i = Math.round(d0 / path.step); i < Math.min(n, Math.round(d1 / path.step)); i++) { const base = A.length / 3;
@@ -358,7 +358,7 @@ function cityExtras(group, path, mask, side, mk, extras) {
         lix.push(base, base + 2, base + 1, base + 1, base + 2, base + 3); }
       mk(L, lix, new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
     }
-    for (let b = 0; b < (nb || 0); b++) { /* 서 있는 버스(로드뷰: 초록 순환버스·노란 버스가 길과 나란히 섬). 상자 하나라 컨테이너처럼 보였음(무무 님 2026-12-02) → 차체·창·앞유리·바퀴·범퍼를 나눠 만듦. 상표·노선 번호 없음 */
+    for (let b = 0; b < (nb || 0); b++) { /* 서 있는 버스(현장 사진: 초록 순환버스·노란 버스가 길과 나란히 섬). 상자 하나라 컨테이너처럼 보였음(무무 님 2026-12-02) → 차체·창·앞유리·바퀴·범퍼를 나눠 만듦. 상표·노선 번호 없음 */
       const i = Math.round((d0 + (d1 - d0) * (b + 0.7) / (nb + 0.4)) / path.step), [sx, sz] = side(i), off = S.roadHalf + wd * (b % 2 ? 0.72 : 0.38), g = new THREE.Group();
       const col = [0x3f9b4c, 0xe2b21c, 0x3f9b4c][b % 3], M = (c, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), bx = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
       const paint = M(col), white = M(0xf2f2ee), dark = M(0x18212a, 0.2), black = M(0x15171a, 0.9);
@@ -369,7 +369,7 @@ function cityExtras(group, path, mask, side, mk, extras) {
       const wheel = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14).rotateZ(Math.PI / 2); for (const [wx, wz] of [[-1.12, 3.4], [1.12, 3.4], [-1.12, -3.2], [1.12, -3.2]]) { const w = new THREE.Mesh(wheel, black); w.position.set(wx, 0.5, wz); g.add(w); }
       g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.1, path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(path.x[i + 1] - path.x[i - 1], path.z[i + 1] - path.z[i - 1]) + (b % 2 ? Math.PI : 0); group.add(g);
     }
-    if (nb) { /* 나무 지붕 쉼터(로드뷰 2000 m, 내려가는 방향 화면): 갈색 기둥 4개 + 납작한 나무 지붕 + 긴 의자, 주차장 바깥 가장자리 */
+    if (nb) { /* 나무 지붕 쉼터(현장 사진 2000 m, 내려가는 방향 화면): 갈색 기둥 4개 + 납작한 나무 지붕 + 긴 의자, 주차장 바깥 가장자리 */
       const i = Math.round((d0 + (d1 - d0) * 0.5) / path.step), [sx, sz] = side(i), off = S.roadHalf + wd + 2.2, g = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.9 }), roof = new THREE.MeshStandardMaterial({ color: 0x4d3423, roughness: 0.95 });
       const bx = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); };
       for (const px of [-1.3, 1.3]) for (const pz of [-3.6, 3.6]) bx(0.2, 2.7, 0.2, wood, px, 1.35, pz);
@@ -377,7 +377,7 @@ function cityExtras(group, path, mask, side, mk, extras) {
       g.position.set(path.x[i] + sx * sg * off, path.y[i] + 0.1, path.z[i] + sz * sg * off); g.rotation.y = Math.atan2(path.x[i + 1] - path.x[i - 1], path.z[i + 1] - path.z[i - 1]); group.add(g);
     }
   }
-  /* 성곽 돌담(한양도성 남산 구간): 높이 1.9 m·두께 1 m 몸체 + 살짝 내민 덮개돌. 로드뷰 1800 m — 크기가 제각각인 어두운 회갈색 다듬은 돌을 줄 맞춰 쌓음, 길에서 보이는 높이는 차 지붕 남짓.
+  /* 성곽 돌담(한양도성 남산 구간): 높이 1.9 m·두께 1 m 몸체 + 살짝 내민 덮개돌. 현장 사진 1800 m — 크기가 제각각인 어두운 회갈색 다듬은 돌을 줄 맞춰 쌓음, 길에서 보이는 높이는 차 지붕 남짓.
      전엔 옹벽과 같은 무늬·WH m 라 성곽으로 안 읽혔음(무무 님 2026-12-04) */
   const WH = 1.9;
   for (const [d0, d1, off, key, up0] of extras.wall || []) {

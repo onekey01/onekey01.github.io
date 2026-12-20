@@ -29,9 +29,9 @@ export function roadTextureFor(rules) {
   if (asphaltImg) { g.drawImage(asphaltImg, 0, 0, 512, 512); g.drawImage(asphaltImg, 0, 512, 512, 512); g.fillStyle = 'rgba(40,42,46,.35)'; g.fillRect(0, 0, 512, 1024); }
   else { g.fillStyle = '#4a4d52'; g.fillRect(0, 0, 512, 1024); }
   if (rules.ped) { /* 갈색 보행 차로를 길 무늬 안에 칠함(u 0 = 왼쪽). 따로 덮는 띠로 만들었을 땐 굽은 오르막에서 길 면과 8 mm 차이로 어긋나 아스팔트가 조각조각 비쳐 올라왔음(무무 님 2026-12-03 사진) */
-    g.globalAlpha = 0.88; g.fillStyle = '#6c4a3b'; /* 로드뷰는 바랜 어두운 갈색 — 전 색(#8a5a45)은 햇빛 아래 연어색으로 떴음(양방향 비교 2026-12-04) */ if (rules.ped === 'L') g.fillRect(0, 0, 238, 1024); else g.fillRect(274, 0, 238, 1024); }
+    g.globalAlpha = 0.88; g.fillStyle = '#6c4a3b'; /* 현장 사진는 바랜 어두운 갈색 — 전 색(#8a5a45)은 햇빛 아래 연어색으로 떴음(양방향 비교 2026-12-04) */ if (rules.ped === 'L') g.fillRect(0, 0, 238, 1024); else g.fillRect(274, 0, 238, 1024); }
   g.globalAlpha = 0.92;
-  g.fillStyle = rules.edge; if (rules.ped !== 'L') g.fillRect(14, 0, 14, 1024); if (rules.ped !== 'R') g.fillRect(484, 0, 14, 1024); /* 보행 차로 쪽은 흰 가장자리 줄 없음(로드뷰) */
+  g.fillStyle = rules.edge; if (rules.ped !== 'L') g.fillRect(14, 0, 14, 1024); if (rules.ped !== 'R') g.fillRect(484, 0, 14, 1024); /* 보행 차로 쪽은 흰 가장자리 줄 없음(현장 사진) */
   g.fillStyle = rules.center;
   if (rules.double) { g.fillRect(240, 0, 11, 1024); g.fillRect(261, 0, 11, 1024); } // 노란 두 줄 실선(추월 금지 — 남산공원길)
   else g.fillRect(249, 0, 14, Math.round((Math.min(16, rules.dash) / 16) * 1024));

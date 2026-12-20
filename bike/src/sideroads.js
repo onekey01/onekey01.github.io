@@ -77,10 +77,10 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
         const yy0 = B.P[(base + (M - 1) / 2) * 3 + 1];
         [-1, 1].forEach((sg, si) => { const o0 = sg * hw, o1 = sg * (hw + 2.6), x1 = x + tz * o1, z1 = z - tx * o1;
           if (jd < JR - 1 || path.nearest(x1, z1).dist < roadHalf + 2.2 || path.nearest(x + tz * o0, z - tx * o0).dist < roadHalf + 2.2) { sprev[si] = null; return; }
-          const sb = SWK.P.length / 3, sh = 0.9 + 0.1 * (Math.floor(len / 1.25) % 2); SWK.P.push(x + tz * o0, yy0 - 0.02, z - tx * o0, x + tz * o0, yy0 + 0.13, z - tx * o0, x1, yy0 + 0.13, z1, x1, yy0 - 1.0, z1); SWK.C.push(0.55, 0.55, 0.53, 0.56 * sh, 0.3 * sh, 0.24 * sh, 0.56 * sh, 0.3 * sh, 0.24 * sh, 0.36, 0.34, 0.31); /* 붉은 벽돌 인도 + 회색 턱(로드뷰: 장충단로 인도는 붉은 벽돌) */ /* 넷째 점 = 바깥 가장자리 아래 1 m 받침면: 땅이 낮은 자리에서 인도 판이 떠 보이지 않게(전수조사 0.52 m) */
+          const sb = SWK.P.length / 3, sh = 0.9 + 0.1 * (Math.floor(len / 1.25) % 2); SWK.P.push(x + tz * o0, yy0 - 0.02, z - tx * o0, x + tz * o0, yy0 + 0.13, z - tx * o0, x1, yy0 + 0.13, z1, x1, yy0 - 1.0, z1); SWK.C.push(0.55, 0.55, 0.53, 0.56 * sh, 0.3 * sh, 0.24 * sh, 0.56 * sh, 0.3 * sh, 0.24 * sh, 0.36, 0.34, 0.31); /* 붉은 벽돌 인도 + 회색 턱(현장 사진: 장충단로 인도는 붉은 벽돌) */ /* 넷째 점 = 바깥 가장자리 아래 1 m 받침면: 땅이 낮은 자리에서 인도 판이 떠 보이지 않게(전수조사 0.52 m) */
           if (sprev[si] !== null) { const a = sprev[si]; SWK.I.push(a, sb, a + 1, a + 1, sb, sb + 1, a + 1, sb + 1, a + 2, a + 2, sb + 1, sb + 2, a + 2, sb + 2, a + 3, a + 3, sb + 2, sb + 3); } sprev[si] = sb;
           if (len >= treeAt && jd > ZR + 2) { const ox = sg * (hw + 0.9); const txx = x + tz * ox, tzz = z - tx * ox; if (path.nearest(txx, tzz).dist > roadHalf + 6) trees.push([txx, tzz, yy0 + 0.13]); } });
-        if (Math.floor(len / 6) !== Math.floor((len - STEP) / 6)) for (const sg of [-1, 1]) for (const rw of [0, 1, 2]) { /* 세 줄(5.4·8.2·11 m 밖, 엇갈림): 두 줄로는 건너편 건물이 훤히 보였음 — 로드뷰는 나무 벽 */ const ox = sg * (hw + 5.4 + rw * 2.8 + (Math.floor(len / 6) % 2) * 1.2), al = (rw % 2) * 3, bx = x + tz * ox + tx * al, bz = z - tx * ox + tz * al; if (endD(bx, bz) > JR + 3 && path.nearest(bx, bz).dist > roadHalf + 6) trees.push([bx, bz, 0, 1]); }
+        if (Math.floor(len / 6) !== Math.floor((len - STEP) / 6)) for (const sg of [-1, 1]) for (const rw of [0, 1, 2]) { /* 세 줄(5.4·8.2·11 m 밖, 엇갈림): 두 줄로는 건너편 건물이 훤히 보였음 — 현장 사진는 나무 벽 */ const ox = sg * (hw + 5.4 + rw * 2.8 + (Math.floor(len / 6) % 2) * 1.2), al = (rw % 2) * 3, bx = x + tz * ox + tx * al, bz = z - tx * ox + tz * al; if (endD(bx, bz) > JR + 3 && path.nearest(bx, bz).dist > roadHalf + 6) trees.push([bx, bz, 0, 1]); }
         if (len >= treeAt) treeAt = len + 9;
         bigMark(x, z, hw + 3.2); }
       if ((kind === 0 && jd >= ZR) || (kind === 1 && w >= 5.5 && nr.dist > roadHalf + 1.5)) { const lb = LP.length / 3, cy = B.P[(base + (M - 1) / 2) * 3 + 1]; for (const o of [-0.12, 0.12]) LP.push(x + tz * o, cy + 0.03, z - tx * o); if (prev !== null && lb >= 2 && ylast === k - 1) li.push(lb - 2, lb, lb - 1, lb - 1, lb, lb + 1); ylast = k; } // 큰 찻길·2차로 작은 찻길(osm_roads.py FIX) 가운데 노란 선
@@ -105,20 +105,20 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   const resnap = (P, lift) => { for (let i = 0; i < P.length; i += 3) { const q = flat.get(Math.floor(P[i]) * 100003 + Math.floor(P[i + 2])); if (q && q[1] > 0.5) P[i + 1] += (q[0] + 0.07 + lift - P[i + 1]) * q[1]; } };
   resnap(LP, 0.03); resnap(WHT.P, 0.03);
   for (let i = 0; i < SWK.P.length; i += 12) { const q = flat.get(Math.floor(SWK.P[i]) * 100003 + Math.floor(SWK.P[i + 2])); if (q && q[1] > 0.5) { const dy = (q[0] + 0.07 - 0.02 - SWK.P[i + 1]) * q[1]; SWK.P[i + 1] += dy; SWK.P[i + 4] += dy; SWK.P[i + 7] += dy; SWK.P[i + 10] += dy; } }
-  /* 삼거리 노란 빗금 상자(정차 금지 지대 — 로드뷰 2026-07: 출발점 앞 큰길 한가운데): 큰길 방향 10 m × 차로 폭, 테두리 + 빗금 */
-  for (const e of ends) if (e.box) { const [, bx0, bz0, tx, tz, by, bh] = e.box, L = 4.5, Wd = (bh - 1.0) / 2, th = 0.09, sd = (e.x - bx0) * tz - (e.z - bz0) * tx > 0 ? 1 : -1, bx = bx0 + tz * sd * (Wd + 0.3), bz = bz0 - tx * sd * (Wd + 0.3); /* 로드뷰: 상자는 큰길에서 코스 입구 바로 앞쪽 절반(로드뷰 139°: 횡단보도 바로 너머에서 시작) */
+  /* 삼거리 노란 빗금 상자(정차 금지 지대 — 현장 사진 2026-07: 출발점 앞 큰길 한가운데): 큰길 방향 10 m × 차로 폭, 테두리 + 빗금 */
+  for (const e of ends) if (e.box) { const [, bx0, bz0, tx, tz, by, bh] = e.box, L = 4.5, Wd = (bh - 1.0) / 2, th = 0.09, sd = (e.x - bx0) * tz - (e.z - bz0) * tx > 0 ? 1 : -1, bx = bx0 + tz * sd * (Wd + 0.3), bz = bz0 - tx * sd * (Wd + 0.3); /* 현장 사진: 상자는 큰길에서 코스 입구 바로 앞쪽 절반(현장 사진 139°: 횡단보도 바로 너머에서 시작) */
     const seg = (a0, o0, a1, o1) => { const dx = a1 - a0, dz = o1 - o0, l = Math.hypot(dx, dz) || 1, nx = -dz / l * th, nz = dx / l * th, b = LP.length / 3;
       for (const [a, o] of [[a0 + nx, o0 + nz], [a0 - nx, o0 - nz], [a1 + nx, o1 + nz], [a1 - nx, o1 - nz]]) LP.push(bx + tx * a + tz * o, by + 0.035, bz + tz * a - tx * o);
       li.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); };
     seg(-L, -Wd, L, -Wd); seg(-L, Wd, L, Wd); seg(-L, -Wd, -L, Wd); seg(L, -Wd, L, Wd);
     for (let q = -L - 2 * Wd + 2.2; q < L; q += 2.2) { const a0 = Math.max(-L, q), a1 = Math.min(L, q + 2 * Wd); if (a1 > a0) seg(a0, -Wd + (a0 - q), a1, -Wd + (a1 - q)); } }
   resnap(LP, 0.03);
-  /* 코스 입구 횡단보도: 큰 찻길과 만나는 코스 끝에서 1.5~5.5 m (로드뷰: 삼거리 네 방향 모두 횡단보도) */
+  /* 코스 입구 횡단보도: 큰 찻길과 만나는 코스 끝에서 1.5~5.5 m (현장 사진: 삼거리 네 방향 모두 횡단보도) */
   for (const e of ends) if (e.big) { const s = e.i === 0 ? 1 : -1, i0 = e.i + s * Math.round(1.5 / path.step), i1 = e.i + s * Math.round(5.5 / path.step);
     for (let o = -roadHalf + 0.45; o + 0.45 <= roadHalf - 0.35; o += 0.95) { const b = WHT.P.length / 3;
       for (const i of [i0, i1]) { const ia = Math.max(0, i - 1), ib = Math.min(path.n, i + 1); let tx = path.x[ib] - path.x[ia], tz = path.z[ib] - path.z[ia]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; for (const q of [o, o + 0.45]) WHT.P.push(path.x[i] + tz * q, path.y[i] + 0.135, path.z[i] - tx * q); }
       WHT.I.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); } }
-  /* 신호등(로드뷰: 삼거리 횡단보도마다 기둥 + 가로 팔 + 신호 상자). 횡단보도가 시작되는 자리의 인도 가장자리에 하나씩 */
+  /* 신호등(현장 사진: 삼거리 횡단보도마다 기둥 + 가로 팔 + 신호 상자). 횡단보도가 시작되는 자리의 인도 가장자리에 하나씩 */
   if (lights.length) { const mp = new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.6, metalness: 0.4 }), mb = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.7 }), ml = [0xd8362c, 0xe0a41c, 0x2fae5a].map((c, q) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: q === 2 ? 1.6 : 0.25 }));
     const box = (w, h, d, m, x, y, z, ry) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; o.name = 'signal'; group.add(o); };
     lights.forEach(([x, z, tx, tz, y, hw], q) => { const sg = q % 2 ? -1 : 1, px = x + tz * sg * (hw + 0.7), pz = z - tx * sg * (hw + 0.7), ry = Math.atan2(tx, tz), arm = hw * 0.9, ax = px - tz * sg * arm / 2, az = pz + tx * sg * arm / 2, ex = px - tz * sg * arm, ez = pz + tx * sg * arm;
