@@ -401,7 +401,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     /* 갓길 높이. 길 면 아래는 0.45 m 낮게 그대로 두고(땅이 길 위로 솟지 않게), 길 가장자리 바깥 1.3 m 에 걸쳐 「길 높이 − 0.07」까지 올림 → 갓길 끝(sh)까지 유지 → 그 밖 4 m 에 걸쳐 원래 땅.
        (2026-12-04 저녁: 길 면 아래까지 올렸다가 출발부 오르막에서 흙이 길 위로 솟았음 — 무무 님 사진. 길 가장자리 틈은 길 옆 비탈면(roadSkirt)이 가림) */
     const RH = course.roadHalf || 4, sh = lotFlat(near, x, z) || blend0N;
-    if (near.dist < sh + 4) { const tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + 1.3, near.dist); g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
+    if (near.dist < sh + 4) { const ER = course.edgeRise ?? 1.3, tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + ER, near.dist); /* edgeRise: 길 가장자리에서 갓길 높이까지 오르는 폭. 평지 자전거길(강릉 0.3, 2026-12-21)은 짧게 — 길었으면 치마가 「턱」으로 보였음 */ g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
     if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
     if (near.dist < RH + 0.3) g.y = Math.min(g.y, near.y - 0.3); /* 마지막 안전판: 길 면 아래 땅은 늘 길보다 0.3 m 넘게 낮음 */
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
@@ -459,7 +459,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   if (bankOn) { /* 길 옆 비탈면: 길 가장자리에서 0.9 m 밖·0.2 m 아래 갓길까지 잇는 자갈빛 띠 + 그 아래 0.5 m 치마. 길과 갓길 사이 틈이 보이지 않게 */
     const kp = [], ki = [];
     for (const sg of [1, -1]) { const b0 = kp.length / 3; for (let i = 0; i <= n; i++) { const a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1); let sx = path.z[a1] - path.z[a0], sz = -(path.x[a1] - path.x[a0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
-        for (const [o, dy] of [[half - 0.02, 0.115], [half + 0.9, -0.08], [half + 0.9, -0.6]]) kp.push(path.x[i] + sx * sg * o, path.y[i] + dy, path.z[i] + sz * sg * o);
+        const kw = Math.min(0.9, (course.edgeRise ?? 1.3) * 0.7); for (const [o, dy] of [[half - 0.02, 0.115], [half + kw, -0.08], [half + kw, -0.6]]) kp.push(path.x[i] + sx * sg * o, path.y[i] + dy, path.z[i] + sz * sg * o);
         if (i < n) { const q = b0 + i * 3; ki.push(q, q + 3, q + 1, q + 1, q + 3, q + 4, q + 1, q + 4, q + 2, q + 2, q + 4, q + 5); } } }
     const kg = new THREE.BufferGeometry(); kg.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3)); kg.setIndex(ki); kg.computeVertexNormals();
     const km = new THREE.Mesh(kg, new THREE.MeshStandardMaterial({ color: 0x6a6157, roughness: 1, side: THREE.DoubleSide })); km.receiveShadow = true; km.name = 'roadSkirt'; group.add(km);
