@@ -81,6 +81,7 @@ async function sync(hooks) {
     prof.lvBonus = Math.max(local.prof.lvBonus || 0, remote.lvBonus || 0);
     prof.items = { ...(remote.items || {}), ...(local.prof.items || {}) }; // 산 물건은 합집합 → 쓴 경험치(낸 값의 합)도 저절로 맞음
     if (remote.look) for (const k of LOOK) if (remote.look[k] !== undefined) cfg[k] = remote.look[k]; // 꾸미기·몸무게는 계정 쪽을 따름
+    if (remote.look?.petLooks || local.cfg.petLooks) cfg.petLooks = { ...(local.cfg.petLooks || {}), ...(remote.look?.petLooks || {}) }; // 펫 모습은 한 번 정하면 못 바꿈 → 마리마다 합침(계정 쪽 우선)
   }
   // 운동 기록 합치기
   /* 2026-12-20: 열 때마다 기록 전부를 읽던 것을 「지난번 맞춘 뒤 새로 생긴 기록만」 읽게 바꿈(무료 요금제 하루 읽기 5만 건 아끼기).
