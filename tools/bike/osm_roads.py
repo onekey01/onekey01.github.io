@@ -7,6 +7,7 @@
 # 너비(Claude 판단): 큰 찻길 = 차로 수 × 3.2 m(모르면 4차로), 작은 찻길 5 m(track 3.5), 걷는 길 2.2 m(width 태그 있으면 그 값), 자전거길 2.5 m, 계단 2 m
 import json, math, re, sys
 KEEP, FAR = 45, 220
+KEEP_WALK = int(__import__('os').environ.get('KEEP_WALK', 45))  # 걷는 길만 따로(강릉 150)
 # OSM 이 실제와 다른 길(현장 사진로 확인한 것만): {OSM 길 번호: (종류, 너비 m)}. 종류 1 이고 너비 5.5 m 이상이면 가운데 노란 선을 그음(sideroads.js)
 FIX = {
     # 강릉 경포호 둘레 자전거길(2026-12-20): 흙길 색이 아니라 포장 길 → 작은 아스팔트 길로, 폭 3 m (Claude 판단)
@@ -53,7 +54,8 @@ for w in d['elements']:
     cut = [False] * len(g)
     if w['id'] in FIX:  # 넓힌 길이 코스와 나란히 겹치는 부분은 뺌(코스 면을 덮었음 — roadface 시험) — 코스에서 4 m 넘게 떨어진 점과 그 바로 옆 점만 남기고, 빠진 자리에서 길을 끊음
         cut = [not (ds[i] > 4 or (i > 0 and ds[i - 1] > 4) or (i + 1 < len(g) and ds[i + 1] > 4)) for i in range(len(g))]
-    if min(ds) > KEEP or sum(1 for x in ds if x < 6) / len(ds) > 0.7: continue
+    keep = KEEP_WALK if kind in (2, 3, 4) else KEEP  # 공원 안 보행로·데크는 코스에서 멀어도 보임(2026-12-21 강릉 「공원이 허허벌판」)
+    if min(ds) > keep or sum(1 for x in ds if x < 6) / len(ds) > 0.7: continue
     run = []
     def flush():
         if len(run) >= 2:
