@@ -42,7 +42,7 @@ export function drawCard(d) {
   if (d.zones) drawZones(x, d.zones, 48, my + mapS + 28, W - 96, font); /* 심박 구간 (2026-12-13 무무 님: 삼성 헬스 「심박수 구간」처럼) */
   // 맨 아래 줄: 캐릭터 · 앱 이름
   x.fillStyle = 'rgba(255,255,255,.75)'; x.font = font(700, 30); x.fillText(fit(x, `🚴 ${d.nick || '라이더'} · Lv ${d.level}${d.xp ? `  +${d.xp} XP` : ''}`, W - 420), 48, H - 66);
-  x.textAlign = 'right'; x.fillStyle = '#ffb02e'; x.font = font(800, 34); x.fillText('무무 라이딩', W - 48, H - 70); x.textAlign = 'left';
+  x.textAlign = 'right'; x.fillStyle = '#ffb02e'; x.font = font(800, 34); x.fillText('MUMU RIDE', W - 48, H - 70); x.textAlign = 'left';
   return c;
 }
 
