@@ -807,3 +807,15 @@
 - 수정(미리보기): LOOK에 petLooks·chars·char 추가, petLooks는 마리마다 합침(계정 쪽 우선). cloud.test.mjs가 필수 칸 누락을 막음.
 - 재발 방지: cfg에 계정마다 달라야 하는 칸을 새로 만들면 LOOK에 더하고 cloud.test.mjs 목록에도 넣을 것.
 - 옛 값 살리기: tongdol.kr/bike-pre(=tongdol.kr 저장소)를 로그인 상태로 한 번 열면 옛 펫 모습이 계정에 올라감 → mumuride.com/app은 「올려」 뒤에 받아 옴.
+
+## 2026-12-21 저녁 강릉 무무 님 시험 피드백 6가지 (mumuride.com/app = 실제 사이트 복사본이라 오늘 작업이 하나도 없던 화면)
+- **재발 방지 1: 무무 님이 「코스 확인」할 주소를 먼저 맞출 것** — mumuride.com/app 은 실제 사이트 복사본. 미리보기는 tongdol.kr/bike-pre. 피드백을 받으면 어느 주소였는지부터 확인.
+- 삐침(무무 님 「A와 B·C 모두」): B 작은 쐐기 곧게, C 갈고리 없앰·꼭짓점 휘어 돌기, A 남서 갈림점 지그재그·북쪽 53° 꺾임도 폄 → 25° 넘는 꺾임 0. 길이 4,812 m, COURSE_VER gangneung 6.
+  이음 자리 고도가 몰려 최대 경사 4 → 12 % 로 튐 → `smoothElev(…, 80)`. **재발 방지 2: 코스 선을 고치면 최대 경사도 다시 잰다(코스 화면 「최대 경사」).**
+- **빈 땅의 큰 원인: 강릉 osmb 에 옆길이 0개였음**(12-20 자전거길 3개만). OSM API 로 길 110개 받아(`tools/bike/gangneung_roads_osm.txt`, # 줄은 설명) osm_roads.py → 98개(찻길 29, 보행로 57, 데크 다리 12).
+  osm_roads.py: 저장소 자리(BIKE_ROOT), 출력(OSMB_OUT), 걷는 길 KEEP_WALK(강릉 150), 걷는 다리(bridge) = 나무 데크(Claude 판단).
+  **재발 방지 3: 실제 코스는 옆길 수(osmb r)를 꼭 세어 본다 — 0 이면 길가가 허허벌판.**
+- 공원(OSM leisure=park 5곳) 나무: world.js parkPolys(간격·소나무 비율 Claude 판단).
+- 그래픽 품질은 기기마다(clouddoc LOOK 에서 뺌). 펫 무늬·색(petLooks)·캐릭터 여러 개(chars·char)는 계정에 저장.
+- 시험 도구: 모든 puppeteer 시험이 `APP=bike-pre` 로 미리보기를 볼 수 있게 함. **재발 방지 4: deploy-pre.sh 뒤 bike/ 는 HEAD(옛 빌드)로 돌아가므로, 미리보기 확인 시험은 APP=bike-pre 로.**
+- 남은 것: 호수 남쪽(로드뷰 없음) 길가 빈 땅, 호숫가 석축·난간(동쪽 좁은 길), 북쪽 해안로 잔디 띠·장식 가로등, 떠 보이는 옆길(float.audit 최대 2.2 m — 화면 확인 필요).
