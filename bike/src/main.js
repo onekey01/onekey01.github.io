@@ -342,7 +342,9 @@ function step(dt) {
 }
 
 /* ---------------- 카메라 ---------------- */
-const LANE_OFFSET = 1.6; // 길 가운데에서 오른쪽으로 1.6 m (길 폭 8 m의 오른쪽 차선 가운데쯤)
+const LANE_OFFSET = 1.6;
+/* 구간별 길 폭(course.widths, 2026-12-21 강릉): 넓은 구간에서는 그만큼 오른쪽 차선으로(반폭 4 m 면 1.6 m) */
+const laneAt = (d) => { const b = course.lane ?? LANE_OFFSET, P = world?.path; if (!P?.extra) return b; const i = Math.max(0, Math.min(P.n, Math.round((((d % (P.n * P.step)) + P.n * P.step) % (P.n * P.step)) / P.step))); return b + P.extra[i] * 0.34; }; // 길 가운데에서 오른쪽으로 1.6 m (길 폭 8 m의 오른쪽 차선 가운데쯤)
 // 반환점 유턴 모양: 반지름 r(m) 반원을 그리며 돌고, 앞뒤 pre(m) 동안 차선 가장자리 쪽으로 벌렸다가 돌아옴
 const TURN = { r: 2.6, pre: 14, vt: 2.8, brake: 1.3 }; TURN.ta = Math.PI * TURN.r / 2;
 const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
@@ -392,7 +394,7 @@ function placeRider() {
   // 통행 방향은 나라별 도로 규칙(roads.js). 진행 방향의 오른쪽 = 진행 방향 × 위쪽 = (-dz, 0, dx)
   // ※ 예전엔 이 벡터에 -1.6을 곱해 왼쪽 차선을 달렸음 (2026-11-26 무무 님 지적). 아래 laneCheck 가 매 코스마다 확인
   const side = new THREE.Vector3(-dir.z / flat, 0, dir.x / flat);
-  rider.root.position.copy(P.pos).addScaledVector(side, (course.lane ?? LANE_OFFSET) * laneSign(roadRules(course))); rider.root.position.y += 0.12; // 좌측통행 나라면 왼쪽 차선 (벨로드롬은 lane 0: 경기선 위)
+  rider.root.position.copy(P.pos).addScaledVector(side, laneAt(ride.d) * laneSign(roadRules(course))); rider.root.position.y += 0.12; // 좌측통행 나라면 왼쪽 차선 (벨로드롬은 lane 0: 경기선 위)
   // 벨로드롬: 코너에서만 안쪽으로 기울임 (inside +1 = 진행 방향 오른쪽이 안쪽, rotation.z 양수 = 오른쪽)
   // ※ 2026-11-27 무무 님 지적: 예전엔 바닥 경사(직선도 약 12°)를 그대로 따라 직선에서도 넘어질 듯 기울었음.
   //   지금은 「얼마나 꺾이는가(곡률)」로 코너 정도(0~1)를 구해 경사에 곱함 → 직선 0°, 코너 = 바닥 경사. tools/bike/velodrome.test.mjs 가 확인
@@ -828,7 +830,7 @@ function walkY(x, z, y) {
 /** 자전거가 지나는 길 위의 점(진행 거리 d) — 유턴 중이면 유턴 곡선, 아니면 차선 가운데 */
 function riderTrack(d, out) {
   if (turnPoint(d, out)) return out;
-  const path = world.path; path.at(d, out); path.at(d + 3, _pe); const dx = _pe.x - out.x, dz = _pe.z - out.z, l = Math.hypot(dx, dz) || 1, lane = (course.lane ?? LANE_OFFSET) * laneSign(roadRules(course));
+  const path = world.path; path.at(d, out); path.at(d + 3, _pe); const dx = _pe.x - out.x, dz = _pe.z - out.z, l = Math.hypot(dx, dz) || 1, lane = laneAt(d) * laneSign(roadRules(course));
   out.x += (-dz / l) * lane; out.z += (dx / l) * lane; return out;
 }
 /** 그 길에서 옆으로 lx(자전거 기준: 오른쪽이 -x) 비켜난 점 */
