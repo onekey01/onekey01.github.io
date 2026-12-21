@@ -7,7 +7,7 @@ import { NIGHT } from './daylight.js';
 import { VWORLD_KEY } from './keys.js';
 
 export const BLDG_CREDIT = '건물: 브이월드(국토교통부) 공공저작물 출처표시';
-export const BLDG = { reach: 400, minRoad: 8, cellLon: 0.004, cellLat: 0.003, maxPages: 3, parallel: 8, storey: 3.2 };
+export const BLDG = { reach: 400, minRoad: 7, /* 2026-12-21: 8 → 7 m — 길가에 바짝 붙은 상가·호텔이 통째로 빠져 빈 땅처럼 보였음(강릉 창해로, 현장 사진 대조). 찻길 4 + 인도 2.6 m 바깥이면 둠 */ cellLon: 0.004, cellLat: 0.003, maxPages: 3, parallel: 8, storey: 3.2 };
 /** 격자 칸 이름 (브이월드를 받는 단위 = OSM·가짜 건물을 바꿔 끼우는 단위) */
 export const cellKey = (lon, lat) => Math.floor(lon / BLDG.cellLon) + ',' + Math.floor(lat / BLDG.cellLat);
 
