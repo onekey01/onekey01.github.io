@@ -183,9 +183,14 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
     if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
     if (ring.length < 3) continue;
     let cx = 0, cz = 0, near = Infinity, gmin = Infinity, gmax = -Infinity;
-    for (const [x, z] of ring) { cx += x; cz += z; near = Math.min(near, path.nearest(x, z).dist); }
+    for (const [x, z] of ring) { cx += x; cz += z; }
     cx /= ring.length; cz /= ring.length;
-    if (near < BLDG.minRoad || path.nearest(cx, cz).dist > BLDG.reach) continue;
+    { const cd = path.nearest(cx, cz).dist; if (cd < BLDG.minRoad + 2 || cd > BLDG.reach) continue; } /* 가운데가 길 위·너무 먼 건물만 뺌 */
+    /* 길·인도로 삐져나온 꼭짓점은 인도 바깥선(minRoad)까지 밀어냄(2026-12-21) — 예전엔 한 점만 닿아도 건물을 통째로 빼서, 길이 좁은 상가 거리(강릉 창해로)가 빈 땅이 됐음.
+       실제 길(지도 선)과 건물 자료 사이에 몇 m 어긋남이 흔해, 길가 건물을 살리는 쪽을 고름(Claude 판단) */
+    for (const q of ring) { const nr = path.nearest(q[0], q[1]); if (nr.dist < BLDG.minRoad) { const i = nr.i, dx = q[0] - path.x[i], dz = q[1] - path.z[i], l = Math.hypot(dx, dz);
+      let ux, uz; if (l > 0.05) { ux = dx / l; uz = dz / l; } else { const i0 = Math.max(0, i - 1), i1 = Math.min(path.x.length - 1, i + 1), tx = path.x[i1] - path.x[i0], tz = path.z[i1] - path.z[i0], tl = Math.hypot(tx, tz) || 1, sg = Math.sign(tx * (cz - path.z[i]) - tz * (cx - path.x[i])) || 1; ux = (-tz / tl) * sg; uz = (tx / tl) * sg; }
+      q[0] = path.x[i] + ux * BLDG.minRoad; q[1] = path.z[i] + uz * BLDG.minRoad; } near = Math.min(near, Math.max(nr.dist, BLDG.minRoad)); }
     for (const [x, z] of ring) { const y = groundAt(x, z).y; gmin = Math.min(gmin, y); gmax = Math.max(gmax, y); }
     // 시계 방향 맞추기 (벽 법선이 바깥으로)
     let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; area += a[0] * b[1] - b[0] * a[1]; }
