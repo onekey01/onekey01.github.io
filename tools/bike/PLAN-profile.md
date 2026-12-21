@@ -793,3 +793,11 @@
   **재발 방지: 「빈 땅」이 보이면 먼저 그 자리 건물 자료가 있는지(브이월드 직접 조회)와 길 선과의 거리부터 볼 것. 작업 공간은 브이월드가 막혀 있어 실제 건물은 무무 님 크롬의 미리보기에서 확인(시험 모드, ride.test = true).**
 - 스카이베이호텔 경포(무무 님이 고른 「원통형 고층 호텔」은 이 건물이었음 — 앞서 씨마크로 잘못 짚음): look 'skybay' 흰 외벽 + 가로 유리 띠 + 아래 세 층 초록 유리 기단, 높이는 브이월드 값.
 - 공중화장실·샤워장: OSM amenity=toilets·shower 8곳에 단층 모형(흰 판벽·파란 띠·짙은 회색 지붕·문 둘·남녀 그림 표지 / 샤워장은 지붕 있는 개방형) — 현장 사진 참고.
+
+## 2026-12-21 mumuride.com 을 GitHub 으로 옮김 (무무 님 「예, 옮기기」)
+- 이유: 첫 화면이 Firebase 무료 호스팅(하루 전송 360 MB)에 있었는데 첫 화면 영상만 1인 약 30 MB → 하루 10명 남짓이면 멈춤. 앱(약 25 MB)도 못 얹음.
+- 새 저장소 onekey01/mumuride (GitHub Pages, CNAME mumuride.com): 첫 화면(원본 PC `문서\mumuride\site`) + 앱 `app/`(실제 앱 bike/ 와 같은 판, src 제외). tongdol.kr 저장소는 그대로.
+- 가비아 DNS(무무 님 승인 후 Claude): A @ 185.199.108~111.153, CNAME www → onekey01.github.io., TXT hosting-site=mumuride 는 그대로. Firebase 호스팅 사이트는 지우지 않음.
+- Firebase 로그인 허용 도메인에 mumuride.com 추가. 브이월드(건물) 자료는 mumuride.com 에서도 받아짐(확인).
+- 첫 화면 고침: 무료 테스트 = 안드로이드·PC 크롬 선착순 100명(아이폰은 실제로 못 타서 인원에서 뺌 — 무무 님), 아이폰 답, 「라이딩 가기」→ app/, tester.html 새로, report.html(오류 신고) 추가.
+- **앞으로: 실제 앱을 「올려」 할 때는 tongdol.kr/bike/ 와 mumuride 저장소 app/ 두 곳에 함께 올린다.** 첫 화면 원본은 PC site 폴더 → 바꾸면 mumuride 저장소에도 반영.
