@@ -95,8 +95,8 @@ export function applyBldgFix(feats, fix) {
   for (const [lo, la, h, colr, look] of fix) for (const f of feats) { const R = f.rings[0]; let inn = false;
     for (let i = 0, j = R.length - 1; i < R.length; j = i++) if ((R[i][1] > la) !== (R[j][1] > la) && lo < (R[j][0] - R[i][0]) * (la - R[i][1]) / (R[j][1] - R[i][1]) + R[i][0]) inn = !inn;
     if (!inn) { let ax = 0, ay = 0; for (const q of R) { ax += q[0]; ay += q[1]; } inn = Math.hypot((ax / R.length - lo) * 88000, (ay / R.length - la) * 111000) < 5; } /* 꼭짓점 평균점으로 적어 둔 좌표(오목한 건물은 그 점이 바닥 밖일 수 있음) */
-    if (inn && h <= 0) { f.gone = true; continue; }
-    if (inn) { if (!f.h || look) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 모양(look)까지 정해 준 건물은 확인한 높이를 따름(씨마크호텔: OSM 20층 → 실제 15층) */ /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; if (look) f.look = look; } }
+    if (inn && h !== null && h <= 0) { f.gone = true; continue; }
+    if (inn) { if (h && (!f.h || look)) { f.h = h; f.fl = Math.round(h / BLDG.storey); } /* 모양(look)까지 정해 준 건물은 확인한 높이를 따름(씨마크호텔: OSM 20층 → 실제 15층) */ /* 실제 층수 자료(브이월드)가 있으면 그쪽이 우선 */ if (colr) f.col = colr; if (look) f.look = look; } }
   for (let q = feats.length - 1; q >= 0; q--) if (feats[q].gone) feats.splice(q, 1); /* 높이 0 = 현장 사진에 없는 건물 → 뺌 */
   return feats;
 }
@@ -194,11 +194,12 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
             P.push(p0[0], y0, p0[1], p1[0], y0, p1[1], p0[0], hTop, p0[1], p1[0], hTop, p1[1]);
             for (let k = 0; k < 4; k++) { N.push(qx, 0, qz); C.push(col.r * fk, col.g * fk, col.b * fk); W.push(0, 0); }
             idx.push(fb, fb + 1, fb + 2, fb + 1, fb + 3, fb + 2); } } }
-      if (f.look === 'meier' && len > 3) { /* 흰 건물 + 층마다 가로 통유리 띠(2026-12-20 씨마크호텔 — 리처드 마이어의 흰 건축, 대부분 통유리): 벽보다 5 cm 앞에 유리 띠 */
+      if ((f.look === 'meier' || f.look === 'skybay') && len > 3) { /* 흰 건물 + 층마다 가로 통유리 띠(2026-12-20 씨마크호텔 — 리처드 마이어의 흰 건축, 대부분 통유리): 벽보다 5 cm 앞에 유리 띠 */
         const flo = Math.max(1, Math.round((y1 - y0 - 1.2) / BLDG.storey)), sh = (y1 - y0 - 1.2) / flo, inset = Math.min(0.9, len * 0.08), gx = nx * 0.05, gz = nz * 0.05, dxu = (bx - ax) / len, dzu = (bz - az) / len;
         const sx = ax + dxu * inset + gx, sz = az + dzu * inset + gz, ex = bx - dxu * inset + gx, ez = bz - dzu * inset + gz, gc = [0.36, 0.45, 0.52];
-        for (let q = 1; q < flo; q++) { const ya = y0 + 1.2 + q * sh + 0.55, yb = ya + sh - 1.1, gb = P.length / 3;
-          P.push(sx, ya, sz, ex, ya, ez, sx, yb, sz, ex, yb, ez); for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(...gc); W.push(0, 0); }
+        for (let q = 1; q < flo; q++) { const pod = f.look === 'skybay' && q <= 3; /* 스카이베이: 아래 세 층은 초록빛 통유리 기단(현장 사진) */
+          const ya = y0 + 1.2 + q * sh + (pod ? 0.1 : 0.55), yb = ya + sh - (pod ? 0.2 : 1.1), gb = P.length / 3, cc = pod ? [0.34, 0.55, 0.52] : gc;
+          P.push(sx, ya, sz, ex, ya, ez, sx, yb, sz, ex, yb, ez); for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(...cc); W.push(0, 0); }
           idx.push(gb, gb + 1, gb + 2, gb + 1, gb + 3, gb + 2); } }
       if (fl >= 3) { /* 옥상 난간 턱(0.9 m, 한 톤 어둡게): 벽이 지붕과 칼같이 만나 상자처럼 보였음(무무 님 2026-12-04) */
         const pb = P.length / 3, pk = 0.74; P.push(ax, y1, az, bx, y1, bz, ax, y1 + 0.9, az, bx, y1 + 0.9, bz);
