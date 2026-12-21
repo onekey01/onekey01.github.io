@@ -767,3 +767,5 @@
   신고가 실제로 저장되려면 Firestore 보안 규칙에 `tools/bike/firestore-reports.rules` 를 덧붙여야 함(아직 안 함 — 무무 님 승인 필요). mumuride.com 연결 때 이 폴더를 새 저장소 첫 화면으로 옮김.
 - 씨마크호텔(무무 님 「건물의 실제 색상과 외형을 유사하게」): bldgFix 에 흰 외벽(0xf1f1ec) + `look: 'meier'`(층마다 가로 통유리 띠) 두 동, 높이 52 m(공개 자료: 최상층 15층). bldg.js — look 을 준 bldgFix 는 OSM 층수보다 우선.
 - 오류 신고: Firestore 규칙에 reports 쓰기 허용 게시함(무무 님 승인, 기존 users 규칙 그대로). tongdol.kr/mumuride-site/ 에서 시험 신고 1건 저장 확인(「[시험] Claude…」 — 지워도 됨). 사진 첨부는 실제 사진으로 아직 시험 안 함.
+
+## 2026-12-21 코스 설명 16개 — 무무 님 「ok」(검수 완료)
