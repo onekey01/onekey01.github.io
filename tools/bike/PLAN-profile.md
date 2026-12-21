@@ -801,3 +801,9 @@
 - Firebase 로그인 허용 도메인에 mumuride.com 추가. 브이월드(건물) 자료는 mumuride.com 에서도 받아짐(확인).
 - 첫 화면 고침: 무료 테스트 = 안드로이드·PC 크롬 선착순 100명(아이폰은 실제로 못 타서 인원에서 뺌 — 무무 님), 아이폰 답, 「라이딩 가기」→ app/, tester.html 새로, report.html(오류 신고) 추가.
 - **앞으로: 실제 앱을 「올려」 할 때는 tongdol.kr/bike/ 와 mumuride 저장소 app/ 두 곳에 함께 올린다.** 첫 화면 원본은 PC site 폴더 → 바꾸면 mumuride 저장소에도 반영.
+
+## 2026-12-21 펫 색이 새 주소에서 바뀌어 보임 (계정 저장 누락)
+- 원인: 펫 무늬·색(cfg.petLooks)과 캐릭터 여러 개(cfg.chars·char)가 계정 저장 목록(clouddoc.js LOOK)에 없어 브라우저 저장소에만 있었음. mumuride.com은 저장소가 비어 품종 기본색으로 보임.
+- 수정(미리보기): LOOK에 petLooks·chars·char 추가, petLooks는 마리마다 합침(계정 쪽 우선). cloud.test.mjs가 필수 칸 누락을 막음.
+- 재발 방지: cfg에 계정마다 달라야 하는 칸을 새로 만들면 LOOK에 더하고 cloud.test.mjs 목록에도 넣을 것.
+- 옛 값 살리기: tongdol.kr/bike-pre(=tongdol.kr 저장소)를 로그인 상태로 한 번 열면 옛 펫 모습이 계정에 올라감 → mumuride.com/app은 「올려」 뒤에 받아 옴.
