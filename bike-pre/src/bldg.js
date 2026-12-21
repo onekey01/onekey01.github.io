@@ -153,9 +153,9 @@ function wallMaterial() {
             float gf = ${BLDG.storey.toFixed(2)} + 0.4; /* 상가 1층 높이 */
             if (vW.y < gf - 0.95) { /* 1층 가게: 3.6 m 칸마다 통유리 + 문틀 */
               float cx = fract(vW.x / 3.6), fr = step(0.06, cx) * step(cx, 0.94) * step(0.35, vW.y);
-              vec3 glass = vec3(0.16, 0.2, 0.23) + vec3(0.1, 0.1, 0.08) * smoothstep(0.35, gf, vW.y);
-              diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, glass, fr);
-              totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fr * (0.25 + 0.75 * uNight) * 0.55;
+              vec3 glass = vec3(0.1, 0.13, 0.16) + vec3(0.14, 0.17, 0.2) * smoothstep(gf * 0.55, gf, vW.y); /* 위로 갈수록 하늘이 비친 유리 */
+              diffuseColor.rgb = mix(diffuseColor.rgb * 0.55, glass, fr); /* 문틀은 벽보다 어둡게 */
+              totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fr * (0.06 + 0.94 * uNight) * 0.55 * step(0.35, fract(sin(floor(vW.x / 3.6) * 12.7) * 91.3)); /* 가게 안 불빛: 낮엔 아주 조금, 밤엔 환하게 */
             } else if (vW.y < gf - 0.1) { /* 간판 띠: 상호 없는 색 판 */
               float edge = step(0.06, fract(vW.x / 7.2)) * step(fract(vW.x / 7.2), 0.97);
               diffuseColor.rgb = mix(diffuseColor.rgb * 0.7, vS.yzw, edge);

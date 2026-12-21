@@ -4330,9 +4330,9 @@ varying vec2 vW; varying float vUp; varying vec4 vS; uniform float uNight;`).rep
             float gf = ${Xn.storey.toFixed(2)} + 0.4; /* \uC0C1\uAC00 1\uCE35 \uB192\uC774 */
             if (vW.y < gf - 0.95) { /* 1\uCE35 \uAC00\uAC8C: 3.6 m \uCE78\uB9C8\uB2E4 \uD1B5\uC720\uB9AC + \uBB38\uD2C0 */
               float cx = fract(vW.x / 3.6), fr = step(0.06, cx) * step(cx, 0.94) * step(0.35, vW.y);
-              vec3 glass = vec3(0.16, 0.2, 0.23) + vec3(0.1, 0.1, 0.08) * smoothstep(0.35, gf, vW.y);
-              diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, glass, fr);
-              totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fr * (0.25 + 0.75 * uNight) * 0.55;
+              vec3 glass = vec3(0.1, 0.13, 0.16) + vec3(0.14, 0.17, 0.2) * smoothstep(gf * 0.55, gf, vW.y); /* \uC704\uB85C \uAC08\uC218\uB85D \uD558\uB298\uC774 \uBE44\uCE5C \uC720\uB9AC */
+              diffuseColor.rgb = mix(diffuseColor.rgb * 0.55, glass, fr); /* \uBB38\uD2C0\uC740 \uBCBD\uBCF4\uB2E4 \uC5B4\uB461\uAC8C */
+              totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fr * (0.06 + 0.94 * uNight) * 0.55 * step(0.35, fract(sin(floor(vW.x / 3.6) * 12.7) * 91.3)); /* \uAC00\uAC8C \uC548 \uBD88\uBE5B: \uB0AE\uC5D4 \uC544\uC8FC \uC870\uAE08, \uBC24\uC5D4 \uD658\uD558\uAC8C */
             } else if (vW.y < gf - 0.1) { /* \uAC04\uD310 \uB760: \uC0C1\uD638 \uC5C6\uB294 \uC0C9 \uD310 */
               float edge = step(0.06, fract(vW.x / 7.2)) * step(fract(vW.x / 7.2), 0.97);
               diffuseColor.rgb = mix(diffuseColor.rgb * 0.7, vS.yzw, edge);
