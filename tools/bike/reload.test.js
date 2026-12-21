@@ -8,7 +8,7 @@ const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAl
 await pg.evaluateOnNewDocument(()=>{if(!localStorage.getItem('bike2.cfg'))localStorage.setItem('bike2.cfg',JSON.stringify({quality:'high',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,realWeather:true,view:'fp'}));window.__wx={kind:'clear',wind:1,windFrom:0,precip:0,temp:3,cloud:10};});
 const state=()=>pg.evaluate(()=>{const w=__bike.world,sc=w.group.parent;let lights=0;if(sc)sc.traverse(o=>{if(o.isDirectionalLight&&o.intensity>0)lights++;});return {inScene:!!sc,kids:w.group.children.length,lights,box:document.getElementById('errBox').style.display!=='none'?document.getElementById('errBox').textContent.slice(0,300):''};});
 const check=async(t)=>{const s=await state();ok(s.inScene&&s.kids>20&&s.lights>0&&!s.box,`${t}: 세계가 장면에 있음(그물 ${s.kids}개, 햇빛 ${s.lights}) ${s.box?'· 진단 상자: '+s.box:''}`);};
-const load=async()=>{await pg.goto('http://localhost:8791/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:150000});await sleep(800);};
+const load=async()=>{await pg.goto('http://localhost:8791/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:150000});await sleep(800);};
 await load();await check('처음 열기');
 await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);await check('첫 라이딩');
 await load();await check('다시 열기(두 번째)');

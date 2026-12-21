@@ -8,7 +8,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m)=>{cons
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{window.__recTest=true;localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'velodrome',tab:'가상',test:true,testMode:'manual',avatarDone:true,bodyAsked:true}))});
-await pg.goto('http://localhost:8783/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8783/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.evaluate(()=>__bike.setPage('course'));await pg.click('#btnRide');
 await pg.evaluate(()=>{const r=document.getElementById('simRange');r.value=90;r.dispatchEvent(new Event('input'))});await sleep(8000);
 const a=await pg.evaluate(()=>({kcal:__bike.ride.kj,min:__bike.ride.moving/60,xp:__bike.ride.xp,est:__bike.ride.kcalEst,unit:document.getElementById('vCalU').textContent,hud:document.getElementById('hXp').textContent,laps:__bike.ride.laps}));

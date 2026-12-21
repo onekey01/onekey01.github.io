@@ -8,7 +8,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let bad=0;const ok=(c,m)=>{if(!c)bad++;console.log((c?'맞음 ':'틀림 ')+m);};
 for(const wx of ['rain','clear']){const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
   await pg.evaluateOnNewDocument((wx)=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'min',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,realWeather:true}));window.__wx={kind:wx,wind:1,windFrom:0,precip:wx==='rain'?2:0,temp:8,cloud:50};},wx);
-  await pg.goto('http://localhost:8789/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+  await pg.goto('http://localhost:8789/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
   await pg.mouse.click(320,200);await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(1500);await pg.mouse.click(320,200);await sleep(2500);
   const lv=async(v,cad,ms=1800)=>{await pg.evaluate((v,cad)=>{clearInterval(window.__pin);__bike.cfg.test=cad>0;window.__pin=setInterval(()=>{__bike.ride.v=v},15);},v,cad);await sleep(ms);return pg.evaluate(()=>window.__sfx?{...window.__sfx.levels,state:window.__sfx.state}:null);};
   const a=await lv(0,80);if(!a){ok(false,`[${wx}] 소리 장치가 켜지지 않음`);await pg.close();continue;}
@@ -29,7 +29,7 @@ for(const wx of ['rain','clear']){const pg=await b.newPage();await pg.evaluateOn
    맑은 날·비만 오는 날에는 30초 동안 한 번도 치지 않음. 「⚡ 번개」 단추는 없음 */
 for(const [sym,want] of [['heavyrainandthunder',true],['heavyrain',false]]){const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
   await pg.evaluateOnNewDocument((sym)=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'min',courseId:'namsan',test:true,testMode:'steady',avatarDone:true,bodyAsked:true,realWeather:true}));window.__wx={kind:'rain',symbol:sym,wind:2,windFrom:0,precip:3,temp:18,cloud:100};},sym);
-  await pg.goto('http://localhost:8789/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+  await pg.goto('http://localhost:8789/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
   await pg.mouse.click(320,200);await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(1500);await pg.mouse.click(320,200);await sleep(1500);
   const r=await pg.evaluate(async()=>{await new Promise(r=>setTimeout(r,2500));const B=__bike,sl=ms=>new Promise(r=>setTimeout(r,ms));let base=0;for(let i=0;i<10;i++){base=Math.max(base,window.__sfx.peak());await sl(50);}
     /* 이 시험 환경은 장면이 초당 몇 장뿐이고 한 장면의 시간을 0.1초로 묶어, 실제 30초가 앱 안에서는 몇 초밖에 안 감 → 「칠 때인가」(thunderOn)는 앱이 정한 값을 그대로 보고,

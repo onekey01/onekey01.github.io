@@ -8,7 +8,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m)=>{cons
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.history',JSON.stringify([{id:1,start:1,course:'시험',sec:60,km:1,xp:5,test:true},{id:2,start:2,course:'진짜',sec:60,km:1,xp:5}]));localStorage.setItem('bike2.profile',JSON.stringify({xp:500,best:{},done:{},items:{},shopV:1}));localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'velodrome',tab:'가상',test:true,testMode:'steady',avatarDone:true,bodyAsked:true}))});
-await pg.goto('http://localhost:8784/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8784/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.evaluate(()=>__bike.setPage('course'));await pg.click('#btnRide');await sleep(1500);
 await pg.evaluate(()=>{const r=__bike.ride;r.moving=600;r.kj=250;r.d=__bike.world.path.length*2-30;r.v=9;}); // 10분·250 kcal 달린 셈 + 곧 바퀴 완주
 await pg.waitForFunction(()=>__bike.ride.laps>=2,{timeout:120000,polling:300});

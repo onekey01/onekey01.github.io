@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const b=await p.launch({executablePath:'/usr/bin/google-chrome',protocolTimeout:600000,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});
 await pg.evaluateOnNewDocument((id)=>{window.__day={f:1,warm:0};window.__season='winter';localStorage.setItem('bike2.cfg',JSON.stringify({quality:'high',courseId:id,test:true,avatarDone:true,bodyAsked:true,realWeather:false}))},id);
-await pg.goto('http://localhost:8788/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8788/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.evaluate(()=>{__bike.setPage('course');document.getElementById('btnRide').click();});await sleep(2500); /* 2026-12-14: 12-08 홈·코스 화면 분리 뒤로 코스 화면을 먼저 열지 않으면 달리기가 안 눌려 물체 0개로 거짓 통과했음 */
 const r=await pg.evaluate((TOL)=>{const w=__bike.world,P=w.path,T=__bike.THREE,out={},v=new T.Vector3(),m4=new T.Matrix4(),HALF=3.2;
  const SKIP=/^#(5a4230|dedbd2|d7dde3|d23b3b|e8e8e8|6f6a60)\//, SKIP2=/PlaneGeometry\/꼭짓점(32319|40401)$|^rwall(Bank)?#|^water_/; /* 2026-12-14: 수면(water_lake·water_sea)은 물 바닥 위에 떠 있는 것이 맞음 */ /* 2026-12-08: 옹벽을 꼭짓점 수(2856)로 가렸더니 12-07 마구리를 더하자 수가 바뀌어 거짓 「뜸 1.9 m」로 잡힘 → 이름으로 가림. 규칙: 점검 제외는 꼭짓점 수가 아니라 이름으로 */ // 일부러 떠 있는 부분: 울타리 가로대 · 가로등 머리 · 타워 · 성곽 갓돌(6f6a60, 벽 위에 얹힘) / 지형 조각 자체 · 옹벽(윗면이 높은 게 정상)

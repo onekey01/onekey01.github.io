@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x='')=>
 const looks={'cat-Korean':{type:'calico',base:0xd9903d,pat:0x222020,eye:0x4a8ad8,white:60,k:1},'cat-Korean#2':{type:'solid',base:0x222020,pat:0x222020,eye:0xe8c23a,white:20,k:1},'dog-Corgi':{type:'cow',base:0xf4f1ea,pat:0x5a3a26,eye:null,white:50,k:1}};
 await pg.evaluateOnNewDocument((looks)=>{window.__day={f:1,warm:0};localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true},pet:'cat-Korean',petLooks:looks,petNames:{'cat-Korean':'삼색이','cat-Korean#2':'까망이','dog-Corgi':'얼룩이'}}));
  localStorage.setItem('bike2.profile',JSON.stringify({xp:5000,best:{},done:{},xpFix:1,items:{'pet:cat-Korean':300,'pet:cat-Korean#2':300,'pet:dog-Corgi':300,'pet:cat-Siamese':300}}));},looks);
-await pg.goto('http://localhost:8813/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1500);
+await pg.goto('http://localhost:8813/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1500);
 await pg.click('#btnPets');await sleep(600);
 await pg.waitForFunction(()=>[...document.querySelectorAll('#mShop .sitem i.th')].filter(i=>/data:image/.test(i.style.backgroundImage)).length>=3,{timeout:120000}).catch(()=>{});
 const th=await pg.evaluate(()=>[...document.querySelectorAll('#mShop .sitem')].filter(b=>b.querySelector('i.th')).map(b=>({id:b.dataset.id,name:b.querySelector('span').textContent,src:b.querySelector('i.th').style.backgroundImage.slice(5,40)})));

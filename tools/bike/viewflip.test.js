@@ -6,7 +6,7 @@ const root=path.join(__dirname,'../..');const srv=http.createServer((q,r)=>{let 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'min',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,realWeather:false}));});
-await pg.goto('http://localhost:8787/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);
+await pg.goto('http://localhost:8787/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);
 let bad=0;
 // 세 가지 순서. 마지막 것이 무무 님이 겪은 것에 가장 가까움: 호 안에서 뒤에서 보기 → 바이커 시선(1초) → 다시 뒤에서 보기(카메라가 쓰던 값이 1초 낡음)
 for(const seq of [['fp','chase'],['chase','fp'],['chase','fp','chase']]){

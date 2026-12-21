@@ -15,7 +15,7 @@ const check=(sel,groups)=>{const out=[];const W=innerWidth,H=innerHeight;
  return out;};
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});pg.on('dialog',d=>d.accept());const errs=[];pg.on('pageerror',e=>errs.push(e.message));
-await pg.goto('http://localhost:8769/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'));
+await pg.goto('http://localhost:8769/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'));
 await pg.evaluate(()=>{__bike.cfg.test=true;document.body.classList.add('testing')});
 let bad=0;
 for(const [w,h] of sizes){await pg.setViewport({width:w,height:h});await sleep(400);

@@ -8,7 +8,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:800,height:500});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 const pets=(process.argv[2]||'cat-Korean,dog-Retriever').split(',');
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,realWeather:false}));});
-await pg.goto('http://localhost:8786/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2000);
+await pg.goto('http://localhost:8786/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2000);
 const spots=await pg.evaluate(()=>{const P=__bike.world.path,V=__bike.THREE.Vector3,a=new V(),c=new V(),L=[];for(let d=60;d<P.length-60;d+=15){P.at(d,a);P.at(d+6,c);L.push([d,(c.y-a.y)/6]);}L.sort((x,y)=>x[1]-y[1]);const flat=L.slice().sort((x,y)=>Math.abs(x[1])-Math.abs(y[1]))[0];return [L[L.length-1],L[L.length-8],L[0],L[7],flat].map(x=>[x[0],+(x[1]*100).toFixed(1)]);});
 let bad=0;
 for(const id of pets){await pg.evaluate((id)=>{__bike.cfg.pet=id;__bike.applyPet(id)},id);await sleep(6000);

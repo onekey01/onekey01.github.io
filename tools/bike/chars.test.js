@@ -5,7 +5,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{if
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const errs=[];
 const open=async(cfg,xp)=>{const pg=await b.newPage();await pg.setViewport({width:1280,height:800});pg.on('pageerror',e=>errs.push(e.message));
  await pg.evaluateOnNewDocument((cfg,xp)=>{if(!sessionStorage.getItem('s')){sessionStorage.setItem('s',1);localStorage.clear();localStorage.setItem('bike2.cfg',JSON.stringify(cfg));localStorage.setItem('bike2.profile',JSON.stringify({xp,best:{},done:{},xpFix:1}));}},cfg,xp);
- await pg.goto('http://localhost:8800/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1200);return pg;};
+ await pg.goto('http://localhost:8800/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1200);return pg;};
 const slots=(pg)=>pg.evaluate(()=>[...document.querySelectorAll('#chList .chslot')].map(e=>e.innerText.replace(/\n/g,' / ')));
 // ① 전부터 쓰던 계정(레벨 3): 지금 모습이 1번 캐릭터로 고정, 2·3번은 잠김, 고치는 길 없음
 let pg=await open({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,nick:'무무',look:{model:'m1',hair:0x222222,shirt:0x7a9c55,shorts:0x334455,rolled:true}},80);

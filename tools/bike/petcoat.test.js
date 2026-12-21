@@ -5,7 +5,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x='')=>
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{if(sessionStorage.getItem('done'))return;sessionStorage.setItem('done',1);window.__day={f:1,warm:0};localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true},pet:'cat-Simple'}));localStorage.setItem('bike2.profile',JSON.stringify({xp:5000,best:{},done:{},xpFix:1,items:{'pet:cat-Simple':300}}));});
 const go=async()=>{await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1200);};
-await pg.goto('http://localhost:8811/bike/');await go();await pg.click('#btnPets');await sleep(800);
+await pg.goto('http://localhost:8811/'+(process.env.APP||'bike')+'/');await go();await pg.click('#btnPets');await sleep(800);
 ok(!!await pg.$('.cbox'),'아직 안 고른 펫이면 「모습 고르기」 칸이 보임');ok(/코리안 숏헤어/.test(await pg.evaluate(()=>document.querySelector('.cbox h3').textContent)),'옛 고등어(cat-Simple) 마리 → 코리안 숏헤어로 보임');
 await pg.click('[data-ct=calico]');await sleep(300);await pg.click('[data-ce="4885208"]');await pg.waitForFunction(()=>__petDbg&&__petDbg['cat-Korean'],{timeout:60000});await sleep(500);
 const coat=()=>pg.evaluate(()=>{let m;__petDbg['cat-Korean'].sc.traverse(o=>{if(o.isMesh)m=o});const U=m.material.userData.coat;return U?{type:U.uType.value,eye:U.cEye.value.getHex(),fur:!!m.geometry.attributes.aFur}:null;});

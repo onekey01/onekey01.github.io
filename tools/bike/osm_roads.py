@@ -14,7 +14,9 @@ FIX = {
     1291318530: (1, 6.0),  # 남산 정상: 「서울한양도성 3코스」는 OSM 에 걷는 길 폭 2 m 로 적혀 있지만 현장 사진(2026-12-08 확인)로는 코스 끝에서 서쪽으로 이어지는 2차로 포장길(노란 겹선, 왼쪽 성곽) — 무무 님 「길이 끊긴것으로 나오잖아. 실제로 그렇지 않는데」
 }
 src, cid = sys.argv[1], sys.argv[2]
-root = '/home/claude/onekey01.github.io/bike/'
+import os
+root = os.environ.get('BIKE_ROOT', '/home/claude/repo/bike/')  # 2026-12-21: 저장소 자리 바뀜(옛 /home/claude/onekey01.github.io)
+OUT = os.environ.get('OSMB_OUT')  # 미리보기 자료는 tools/bike/pre-osmb/<코스>.json 으로 (실제 앱 bike/osmb 는 건드리지 않음)
 d = json.load(open(src, encoding='utf-8-sig'))
 s = open(root + 'src/realpts.js', encoding='utf-8').read()
 pts = json.loads(re.search(r'"%s":\{"len":\d+,"pts":(\[\[.*?\]\])' % cid, s).group(1))
@@ -43,7 +45,7 @@ for w in d['elements']:
         continue
     if hw in ('primary', 'secondary', 'tertiary', 'trunk', 'primary_link', 'secondary_link', 'tertiary_link'): kind, wd = 0, (num(t.get('lanes')) or 4) * 3.2
     elif hw in ('residential', 'unclassified', 'service', 'living_street', 'track'): kind, wd = 1, 3.5 if hw == 'track' else 5
-    elif hw in ('path', 'footway', 'pedestrian', 'cycleway'): kind, wd = (4 if t.get('surface') == 'wood' else 2), num(t.get('width')) or (2.5 if hw == 'cycleway' else 2.2)
+    elif hw in ('path', 'footway', 'pedestrian', 'cycleway'): kind, wd = (4 if t.get('surface') == 'wood' or (t.get('bridge') and hw != 'cycleway') else 2), num(t.get('width')) or (2.5 if hw == 'cycleway' else 2.2)  # 걷는 다리(bridge) = 나무 데크길(2026-12-21 강릉 습지 다리, Claude 판단)
     elif hw == 'steps': kind, wd = 3, 2
     else: continue
     if w['id'] in FIX: kind, wd = FIX[w['id']]
@@ -71,6 +73,6 @@ for kind, wd, rel in EXTRA.get(cid, []):
     q = [(round((pts[-1][0] + ex / kx) * 1e6), round((pts[-1][1] + ny / ky) * 1e6)) for ex, ny in rel]; row = [kind, round(wd * 10), q[0][0], q[0][1]]
     for a, b in zip(q, q[1:]): row += [b[0] - a[0], b[1] - a[1]]
     out.append(row)
-f = root + f'osmb/{cid}.json'; j = json.load(open(f, encoding='utf-8')); j['r'] = out; j['a'] = areas
+f = OUT or root + f'osmb/{cid}.json'; j = json.load(open(f, encoding='utf-8')); j['r'] = out; j['a'] = areas
 json.dump(j, open(f, 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False)
 import os; print(cid, len(out), '길', len(areas), '광장', os.path.getsize(f), 'bytes', {k: sum(1 for r in out if r[0] == k) for k in range(5)})

@@ -8,7 +8,7 @@ const CAM={sky:{ang:180,dist:400,hgt:2600,at:[0,0,0]},chase:{ang:180,dist:7.5,hg
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:960,height:600});
 pg.on('pageerror',e=>console.log('ERR',e.message));
 await pg.evaluateOnNewDocument((id,season)=>{window.__unlockAll=1;window.__day={f:1,warm:0};if(season)window.__season=season;localStorage.setItem('bike2.cfg',JSON.stringify({quality:'high',courseId:id,avatarDone:true,bodyAsked:true,realWeather:false,introOff:true}));localStorage.setItem('bike2.profile',JSON.stringify({xp:100,best:{},done:{},xpFix:1,items:{}}));},id,process.env.SEASON||'');
-await pg.goto('http://localhost:8821/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:180000});
+await pg.goto('http://localhost:8821/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:180000});
 await pg.evaluate(()=>{__bike.setPage('course');document.getElementById('btnRide').click();});await sleep(4000);
 await pg.addStyleTag({content:'#ui,.modal,#hud,#homeBar{display:none!important}'});
 if(process.env.PRE)console.log('PRE',await pg.evaluate(process.env.PRE));

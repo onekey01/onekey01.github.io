@@ -8,7 +8,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{if
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const errs=[];
 const open=async(q)=>{const pg=await b.newPage();await pg.setViewport({width:1200,height:760});pg.on('pageerror',e=>errs.push(e.message));
  await pg.evaluateOnNewDocument(()=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded',1);localStorage.clear();localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'namsan',avatarDone:true,bodyAsked:true,realWeather:false,tab:'수도권'}));localStorage.setItem('bike2.profile',JSON.stringify({xp:0,best:{},done:{},xpFix:1}));}});
- await pg.goto('http://localhost:8793/bike/'+q);await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>__bike.setPage('course'));await sleep(1500);return pg;};
+ await pg.goto('http://localhost:8793/'+(process.env.APP||'bike')+'/'+q);await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>__bike.setPage('course'));await sleep(1500);return pg;};
 const cards=(pg,tab)=>pg.evaluate(async(tab)=>{document.querySelector(`[data-tab="${tab}"]`).click();await new Promise(r=>setTimeout(r,300));return [...document.querySelectorAll('#courses .course')].map(e=>[e.querySelector('.cname').textContent.trim(),e.classList.contains('locked'),e.title])},tab);
 let pg=await open('');let v=await cards(pg,'가상');ok(v.length>=4&&v.every(x=>!x[1]),'경험치 0: 가상 코스 전부 열림',v.map(x=>x[0]+(x[1]?'🔒':'')));
 let c=await cards(pg,'수도권');const nam=c.find(x=>/남산/.test(x[0])),oly=c.find(x=>/올림픽/.test(x[0])),han=c.find(x=>/한강/.test(x[0]));

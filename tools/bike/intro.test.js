@@ -4,7 +4,7 @@ const root=path.join(__dirname,'../..');const srv=http.createServer((q,r)=>{let 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{if(!c)bad++;console.log(c?'맞음':'틀림',m,x!==undefined?JSON.stringify(x):'');};
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,realWeather:false,tab:'수도권'}));localStorage.setItem('bike2.profile',JSON.stringify({xp:80,best:{},done:{},xpFix:1}));});
-await pg.goto('http://localhost:8796/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8796/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.evaluate(()=>{__bike.setPage('course');document.querySelector('[data-tab="수도권"]').click()});await sleep(800);
 const pick=(n)=>pg.evaluate((n)=>[...document.querySelectorAll('#courses .course')].find(e=>e.textContent.includes(n)).click(),n);
 await pick('남산');await sleep(400);

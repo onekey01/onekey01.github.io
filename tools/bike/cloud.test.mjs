@@ -14,4 +14,5 @@ const r = clean({ id: 1, hr: undefined, laps: [{ t: 1, w: undefined }] }); if (h
 if (lookDoc({ weight: 70 }).weight !== 70 || lookDoc({ look: { skin: 5 } }).look.skin !== 5) fail.push('있는 값이 사라짐');
 // 2026-12-21: 펫 무늬·색, 캐릭터 여러 개가 계정에 안 올라가 새 주소에서 펫 색이 바뀌어 보였음 — 꼭 계정에 올라갈 칸
 for (const k of ['pet', 'petNames', 'petLooks', 'chars', 'char', 'look', 'nick']) if (!LOOK.includes(k)) fail.push('계정에 안 올라가는 칸: ' + k);
+if (LOOK.includes('quality')) fail.push('그래픽 품질이 계정에 올라감(기기마다 따로여야 함)');
 console.log(fail.length ? '실패\n' + fail.join('\n') : '모두 정상'); process.exit(fail.length ? 1 : 0);

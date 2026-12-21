@@ -6,7 +6,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m)=>{cons
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{window.__day={f:1,warm:0};window.__season='summer';localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,realWeather:false}))});
-await pg.goto('http://localhost:8787/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8787/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);
 const r=await pg.evaluate(()=>{const w=__bike.world,P=w.path,half=3.2;let v=0,tot=0;w.group.traverse(o=>{if(o.name==='sideRoads'||o.name==='sidePaths'){const a=o.geometry.attributes.position;for(let i=0;i<a.count;i++){tot++;const nr=P.nearest(a.getX(i),a.getZ(i));if(nr.dist<half-0.25){const endZone=nr.i*P.step<=4||(P.n-nr.i)*P.step<=4;/* 코스 끝 4 m(삼거리): 큰 찻길이 코스 밑으로 깔림 — 길 면보다 낮으면 괜찮음(2026-12-04) */if(!(endZone&&a.getY(i)<=P.y[nr.i]+0.105))v++;}}}});return {inside:w.sideRoads.inside,v,tot};});
 ok(r.inside===0&&r.v===0&&r.tot>500,`갈림길 꼭짓점 ${r.tot}개 중 코스 길 면 안 ${r.v}개 (기대 0)`);

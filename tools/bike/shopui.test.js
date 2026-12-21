@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));let bad=0;const ok=(c,m,x)=>{co
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{window.__recTest=true;if(!localStorage.getItem('bike2.cfg')){localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true,bike:'red',look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true,helmet:'road',helmetColor:0xd8343a}}));localStorage.setItem('bike2.profile',JSON.stringify({xp:1100,best:{},done:{},xpFix:1,items:{'shirt:d64545':50,'helmet:road':200,'hcolor:d8343a':50,'bike:red':50}}));}});
-const load=async()=>{await pg.goto('http://localhost:8785/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});await sleep(1200);};
+const load=async()=>{await pg.goto('http://localhost:8785/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});await sleep(1200);};
 await load();
 const W=()=>pg.evaluate(()=>+document.getElementById('shWallet').textContent.replace(/\D/g,''));
 const tap=async(id)=>{await pg.click(`.sitem[data-id="${id}"]`);await sleep(600);};const open=async(btn)=>{await pg.click('#'+btn);await sleep(1000);};const close=async()=>{await pg.click('#shClose');await sleep(600);};

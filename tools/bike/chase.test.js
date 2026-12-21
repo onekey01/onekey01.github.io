@@ -12,7 +12,7 @@ const look=()=>{const B=__bike,c=B.camera,r=B.rider.root;const V=c.position.cons
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:sessionStorage.getItem('want')||'coast',avatarDone:true,bodyAsked:true,test:true,view:'chase'}));}); /* 코스는 다시 불러올 때마다 sessionStorage 로 정함 */
-await pg.goto('http://localhost:8789/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});
+await pg.goto('http://localhost:8789/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});
 let ids=process.argv.slice(2);
 if(!ids.length){const all=await pg.evaluate(()=>__bike.COURSES.filter(c=>!c.hidden).map(c=>[c.id,c.kind]));ids=[...all.filter(c=>c[1]==='outback').map(c=>c[0]),(all.find(c=>c[1]==='loop')||[])[0],(all.find(c=>c[1]==='track'||/velo/.test(c[0]))||[])[0]].filter(Boolean);}
 for(const id of ids){

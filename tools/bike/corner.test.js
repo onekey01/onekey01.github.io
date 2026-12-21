@@ -9,7 +9,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const caps={};
 for(const wx of ['clear','rain']){const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:480,height:300});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
   await pg.evaluateOnNewDocument((wx)=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'min',courseId:'namsan',test:true,testMode:'steady',avatarDone:true,bodyAsked:true,realWeather:true}));window.__wx={kind:wx,wind:0,windFrom:0,precip:wx==='rain'?2:0,temp:10,cloud:50};},wx);
-  await pg.goto('http://localhost:8792/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);
+  await pg.goto('http://localhost:8792/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(2500);
   /* 장면 그리기를 기다리지 않고 물리만 빠르게 돌림: 1/30초씩 정상(fwd+20)부터 출발점 30 m 앞까지 내려옴. 화면 시각과 상관없이 같은 결과 */
   const r=await pg.evaluate(()=>{const B=__bike,P=B.world.path,V=B.THREE.Vector3,a=new V(),b=new V(),c=new V();
     const rad=(d)=>{P.at(d-8,a);P.at(d,b);P.at(d+8,c);const ux=b.x-a.x,uz=b.z-a.z,wx=c.x-b.x,wz=c.z-b.z,cr=Math.abs(ux*wz-uz*wx);return cr<1e-6?1e6:Math.hypot(ux,uz)*Math.hypot(wx,wz)*Math.hypot(c.x-a.x,c.z-a.z)/(2*cr);};

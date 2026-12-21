@@ -29,7 +29,7 @@ const webMock=(S)=>{const st=window.__web={calls:[],next:null,devs:{}};
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const open=async(mock)=>{const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});pg.errs=[];pg.on('pageerror',e=>pg.errs.push(e.message));
  await pg.evaluateOnNewDocument(seed,CFG);if(mock)await pg.evaluateOnNewDocument(mock,SVC);
- pg.load=async()=>{await pg.goto('http://localhost:8787/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});await sleep(1200);};
+ pg.load=async()=>{await pg.goto('http://localhost:8787/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});await sleep(1200);};
  await pg.load();return pg;};
 const bt=(pg)=>pg.evaluate(()=>({s:{...__bike.BT.sensor},h:{...__bike.BT.hr},cad:document.getElementById('dgCad').textContent,hr:document.getElementById('dgHr').textContent,chipS:document.getElementById('txtSensor').textContent,chipH:document.getElementById('txtHr').textContent,
   tip:document.getElementById('dgTip').textContent,toast:document.getElementById('toast').textContent,saved:JSON.parse(localStorage.getItem('bike2.bt')||'{}'),shown:document.getElementById('mSensor').classList.contains('show'),mode:document.querySelector('#dgSensor [data-f="mode"]').textContent,batt:document.querySelector('#dgSensor [data-f="batt"]').textContent}));

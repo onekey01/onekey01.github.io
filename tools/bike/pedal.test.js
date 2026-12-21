@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',protocolTimeout:600000,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:640,height:400});
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',test:true,testMode:'steady',view:'chase',level:6}))});
-await pg.goto('http://localhost:8778/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8778/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.evaluate(()=>__bike.setPage('course'));await pg.click('#btnRide');await sleep(1500);
 const r=await pg.evaluate(()=>new Promise(res=>{const R=__bike.rider,out=[];let prev=null,n=0;const f=()=>{R.root.updateWorldMatrix(true,true);const ped=R.pedals[0];const w=ped.getWorldPosition(ped.position.clone());const l=R.root.worldToLocal(w);
  if(prev&&l.y>0.266+0.12)out.push(Math.sign(l.z-prev.z));prev=l;if(++n<400)requestAnimationFrame(f);else res(out);};requestAnimationFrame(f);}));

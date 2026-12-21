@@ -7,7 +7,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));const fail=[];const ok=(c,m)=>{
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',protocolTimeout:900000,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',test:true,testMode:'steady',level:6}))});
-await pg.goto('http://localhost:8778/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
+await pg.goto('http://localhost:8778/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});
 await pg.screenshot({path:'home.png'});await pg.click('#btnExit');await sleep(300);ok(await pg.evaluate(()=>document.getElementById('mExit').classList.contains('show')),'종료 확인창');
 await pg.click('#xYes');await sleep(900);await pg.screenshot({path:'exit_modal.png'});ok(await pg.evaluate(()=>document.getElementById('xYes').style.display==='none'),'창 닫기 막힘 안내');await pg.click('#xNo');await sleep(200);
 await pg.evaluate(()=>document.querySelector('[data-tab="수도권"]').click());await sleep(400);

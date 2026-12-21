@@ -9,7 +9,7 @@ const sizes=[[800,500],[915,412],[1024,600],[1280,800],[1366,1024],[1472,920],[1
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const pg=await b.newPage();await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1});await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.evaluateOnNewDocument(()=>{localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'coast',avatarDone:true,bodyAsked:true}))});
-await pg.goto('http://localhost:8779/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});
+await pg.goto('http://localhost:8779/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.waitForFunction(()=>!!__bike.rider.avatar,{timeout:60000});
 let bad=0;
 for(const [w,h] of sizes){await pg.setViewport({width:w,height:h});await sleep(1500);
  const r=await pg.evaluate(()=>{const a=__bike.rider.avatar,cam=__bike.camera,W=innerWidth,H=innerHeight;cam.updateMatrixWorld();

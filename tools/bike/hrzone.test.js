@@ -6,7 +6,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const pg=await b.newPage();await pg.setViewport({width:1280,height:800});const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 let bad=0;const ok=(c,m,x='')=>{console.log(c?'맞음':'틀림',m,x);if(!c)bad++;};
 await pg.evaluateOnNewDocument(()=>{window.__unlockAll=1;window.__day={f:1,warm:0};localStorage.setItem('bike2.cfg',JSON.stringify({quality:'low',courseId:'namsan',test:true,avatarDone:true,bodyAsked:true,nick:'무무',birthYear:1988,hrRest:60,look:{model:'m1',shirt:0x7a9c55,shorts:0x334455,rolled:true}}));});
-await pg.goto('http://localhost:8812/bike/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1500);
+await pg.goto('http://localhost:8812/'+(process.env.APP||'bike')+'/');await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await sleep(1500);
 await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(1500);await pg.evaluate(()=>{const b=document.getElementById('dFwd');if(b&&b.offsetParent)b.click();});await sleep(2000);
 // 1) 실시간 표시: 심박 100(쉬는 중)·140(Z2)·170(Z5)
 const live=[];for(const hr of [100,140,170]){await pg.evaluate((hr)=>{__bike.HR.value=hr;__bike.HR.at=performance.now();__bike.ride.v=5;},hr);await sleep(700);live.push(await pg.evaluate(()=>({u:document.getElementById('vHrU').textContent,c:document.getElementById('vHr').style.color})));if(hr===140)await pg.screenshot({path:'/tmp/hz_hud.png'});}
