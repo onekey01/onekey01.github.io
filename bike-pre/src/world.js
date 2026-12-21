@@ -846,6 +846,11 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const [lx, lz] = path.ll(...course.landmark.ll), ly = heightAt(lx, lz);
     group.add(landmark(course.landmark.type, lx, ly, lz));
   }
+  /* 편의시설(course.facilities — 2026-12-21 무무 님 「화장실, 샤워장 등」): 공중화장실·샤워장을 작은 단층 건물로. 문 쪽이 가장 가까운 길을 봄 */
+  for (const F of (path.proj && course.facilities) || []) {
+    const [fx, fz] = path.ll(F.ll[0], F.ll[1]), nr = path.nearest(fx, fz); if (nr.dist < STREET.roadHalf + 4) continue;
+    const g = facility(F.kind); g.position.set(fx, groundObj(fx, fz) + 0.05, fz); g.rotation.y = Math.atan2(path.x[nr.i] - fx, path.z[nr.i] - fz); group.add(g);
+  }
 
   const hemi = new THREE.HemisphereLight(0xdfeaff, 0x55603f, 0.5); group.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff0d6, 2.8);
@@ -993,6 +998,30 @@ function gate(path, d, text, color) {
   return g;
 }
 
+/** 공중화장실·샤워장 (현장 사진: 흰 판벽 단층 + 파란 띠, 짙은 회색 지붕). 상호·글자는 없이 그림 표지만 */
+let facTex = null;
+function facility(kind) {
+  const g = new THREE.Group(), M = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  if (!facTex && typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#1f5fa8'; x.fillRect(0, 0, 128, 64); x.fillStyle = '#fff';
+    const man = (cx, skirt) => { x.beginPath(); x.arc(cx, 14, 7, 0, 7); x.fill(); if (skirt) { x.beginPath(); x.moveTo(cx - 12, 50); x.lineTo(cx + 12, 50); x.lineTo(cx + 5, 24); x.lineTo(cx - 5, 24); x.fill(); } else x.fillRect(cx - 7, 24, 14, 26); x.fillRect(cx - 6, 50, 4, 10); x.fillRect(cx + 2, 50, 4, 10); };
+    man(40, false); man(88, true); facTex = new THREE.CanvasTexture(c); facTex.colorSpace = THREE.SRGBColorSpace; }
+  if (kind === 'shower') { // 지붕 있는 개방형 샤워장: 콘크리트 바닥 + 기둥 넷 + 지붕 + 샤워 기둥 셋
+    add(new THREE.BoxGeometry(6, 0.2, 3.4), M(0xbdbab2), 0, 0.1, 0);
+    for (const sx of [-2.8, 2.8]) for (const sz of [-1.5, 1.5]) add(new THREE.BoxGeometry(0.15, 2.6, 0.15), M(0x8d949b), sx, 1.4, sz);
+    add(new THREE.BoxGeometry(6.4, 0.18, 3.8), M(0x2f6fb0), 0, 2.75, 0);
+    for (const sx of [-1.6, 0, 1.6]) { add(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), M(0xc9ced3), sx, 1.2, -1.2); add(new THREE.CylinderGeometry(0.12, 0.05, 0.08, 8), M(0xc9ced3), sx, 2.25, -1.0); }
+    return g;
+  }
+  // 화장실: 8 × 5 m 흰 판벽 단층, 파란 띠, 짙은 회색 지붕, 문 둘(어두운 칸) + 그림 표지
+  const W = 8, D = 5, H = 3.1;
+  add(new THREE.BoxGeometry(W, H, D), M(0xeeeeea), 0, H / 2, 0);
+  add(new THREE.BoxGeometry(W + 0.02, 0.35, D + 0.02), M(0x2f6fb0), 0, H - 0.5, 0);
+  add(new THREE.BoxGeometry(W + 0.8, 0.25, D + 0.8), M(0x55595e), 0, H + 0.12, 0);
+  for (const sx of [-2, 2]) add(new THREE.BoxGeometry(1.1, 2.2, 0.06), M(0x3a3f45), sx, 1.1, D / 2 + 0.01);
+  if (facTex) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: facTex })); sign.position.set(0, 2.15, D / 2 + 0.03); g.add(sign); }
+  return g;
+}
 function landmark(type, x, y, z) {
   const g = new THREE.Group(); g.position.set(x, y, z);
   const M = (c) => new THREE.MeshLambertMaterial({ color: c });
