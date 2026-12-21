@@ -654,6 +654,18 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       lampP.forEach(([x, y, z], k) => { m4.makeTranslation(x, y, z); pole.setMatrixAt(k, m4); arm.setMatrixAt(k, m4); m4.makeTranslation(x - 0.48, y + 4.25, z); glb.setMatrixAt(k * 2, m4); m4.makeTranslation(x + 0.48, y + 4.25, z); glb.setMatrixAt(k * 2 + 1, m4); });
       for (const o of [pole, arm, glb]) { o.name = 'promLamp'; group.add(o); } }
   }
+  // 자전거길 입구(course.entry — 2026-12-21 로드뷰 출발점: 찻길과 만나는 자리에 볼라드 1개 + 노란 점자블록 띠): 자전거길 구간(extra≈0)의 옆길 입구마다
+  if (Array.isArray(course.entry)) {
+    const bl = [], tk = [];
+    const Lc = n * path.step, idxOf = (d) => Math.round((course.dir === 'rev' ? Lc - d : d) / path.step); /* 자리는 정방향 거리로 적음(로드뷰로 본 곳) */
+    for (const d of course.entry) { const ic = idxOf(d);
+      for (const ie of [ic]) { const i = Math.max(1, Math.min(n - 1, ie)); let sx = path.z[i + 1] - path.z[i - 1], sz = -(path.x[i + 1] - path.x[i - 1]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+        bl.push([path.x[i] - sx * 0.35, path.y[i] + 0.12, path.z[i] - sz * 0.35]); tk.push([i, sx, sz]); } }
+    if (bl.length) { const m4 = new THREE.Matrix4(), bm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.11, 0.8, 10).translate(0, 0.4, 0), new THREE.MeshStandardMaterial({ color: 0x2c3e66, roughness: 0.5 }), bl.length);
+      bl.forEach(([x, y, z], k) => { m4.makeTranslation(x, y, z); bm.setMatrixAt(k, m4); }); bm.name = 'bollard'; bm.castShadow = true; group.add(bm);
+      const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(STREET.roadHalf * 2 - 0.2, 0.02, 0.6), new THREE.MeshStandardMaterial({ color: 0xe0b52a, roughness: 0.8 }), tk.length), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      tk.forEach(([i, sx, sz], k) => { q4.setFromAxisAngle(up, Math.atan2(sx, sz) + Math.PI / 2); m4.compose(new THREE.Vector3(path.x[i] + (path.x[i + 1] - path.x[i]) * 0.6, path.y[i] + 0.135, path.z[i] + (path.z[i + 1] - path.z[i]) * 0.6), q4, new THREE.Vector3(1, 1, 1)); tm.setMatrixAt(k, m4); }); tm.name = 'tactile'; group.add(tm); }
+  }
   // 해변 솔숲(course.pinePolys): 다각형 안에 약 spacing m 간격으로 소나무를 빽빽이. 길·옆길·건물 자리는 피함
   if (course.pinePolys && useImp) {
     const sp = course.pineSpacing || 6;
