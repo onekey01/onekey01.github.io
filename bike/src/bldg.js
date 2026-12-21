@@ -44,7 +44,7 @@ export function parseFeatures(d) {
     const polys = g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : [];
     const fl = +p.grnd_flr || 0, hh = +p.height || 0;
     const h = hh > 2 ? hh : fl > 0 ? fl * BLDG.storey : 2 * BLDG.storey;
-    for (const poly of polys) if (poly[0]?.length >= 4) out.push({ id: f.id || p.gid || p.pnu, h, fl, rings: [poly[0]] });
+    for (const poly of polys) if (poly[0]?.length >= 4) out.push({ id: f.id || p.gid || p.pnu, h, fl, use: String(p.usability || ''), rings: [poly[0]] }); /* use: 건축물 주용도 코드(15000 숙박, 03000·04000 근린생활, 07000 판매, 02000 공동주택 …) */
   }
   return { list: out, pages: +(r.page?.total || 1) };
 }
@@ -138,9 +138,9 @@ export const KR_FAKE = {
 function wallMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = NIGHT;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 wuv; varying vec2 vW; varying float vUp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wuv; vUp = normal.y;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying float vUp; uniform float uNight;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 wuv; attribute vec4 wsty; varying vec2 vW; varying float vUp; varying vec4 vS;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wuv; vUp = normal.y; vS = wsty;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying float vUp; varying vec4 vS; uniform float uNight;')
       .replace('#include <map_fragment>', `
         if (vUp < 0.5) {
           vec2 cell = fract(vec2(vW.x / 3.0, vW.y / ${BLDG.storey.toFixed(2)}));
@@ -148,6 +148,25 @@ function wallMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.43, 0.5), win * 0.6); /* 창문을 작고 옅게: 벽 색이 살아 보이게 */
           { vec2 ci = floor(vec2(vW.x / 3.0, vW.y / ${BLDG.storey.toFixed(2)})); float lit = step(0.6, fract(sin(dot(ci, vec2(12.9898, 78.233))) * 43758.5453)); totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * win * lit * uNight * 0.8; } /* 밤: 창 열에 넷쯤 불 켜짐 */
           diffuseColor.rgb *= 0.93 + 0.07 * step(0.5, fract(vW.y / ${BLDG.storey.toFixed(2)}));
+          /* 건물 용도별 겉모습(2026-12-21 무무 님 「호텔, 2층 상가… 최소한의 디테일」). vS.x: 0 아파트·기본, 1 상가, 2 호텔 / vS.yzw: 간판 색 */
+          if (vS.x > 0.5 && vS.x < 1.5 && vW.y > 0.05) {
+            float gf = ${BLDG.storey.toFixed(2)} + 0.4; /* 상가 1층 높이 */
+            if (vW.y < gf - 0.95) { /* 1층 가게: 3.6 m 칸마다 통유리 + 문틀 */
+              float cx = fract(vW.x / 3.6), fr = step(0.06, cx) * step(cx, 0.94) * step(0.35, vW.y);
+              vec3 glass = vec3(0.16, 0.2, 0.23) + vec3(0.1, 0.1, 0.08) * smoothstep(0.35, gf, vW.y);
+              diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, glass, fr);
+              totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fr * (0.25 + 0.75 * uNight) * 0.55;
+            } else if (vW.y < gf - 0.1) { /* 간판 띠: 상호 없는 색 판 */
+              float edge = step(0.06, fract(vW.x / 7.2)) * step(fract(vW.x / 7.2), 0.97);
+              diffuseColor.rgb = mix(diffuseColor.rgb * 0.7, vS.yzw, edge);
+              totalEmissiveRadiance += vS.yzw * edge * uNight * 0.6;
+            }
+          } else if (vS.x > 1.5 && vW.y > 2.0) { /* 호텔: 층마다 가로로 길게 이어진 창 + 발코니 턱 */
+            float cy = fract(vW.y / ${BLDG.storey.toFixed(2)});
+            float rib = step(0.3, cy) * step(cy, 0.88);
+            diffuseColor.rgb = mix(diffuseColor.rgb * 1.05, vec3(0.3, 0.4, 0.47), rib * 0.75);
+            totalEmissiveRadiance += vec3(1.0, 0.82, 0.55) * rib * uNight * 0.35 * step(0.55, fract(sin(floor(vW.x / 4.0) * 7.31 + floor(vW.y / ${BLDG.storey.toFixed(2)}) * 3.17) * 437.5));
+          }
         }`);
   };
   return mat;
@@ -155,9 +174,11 @@ function wallMaterial() {
 
 /** 받은 건물로 그물(mesh) 하나 만들기. 길·인도에 걸치는 건물과 너무 먼 건물은 뺌 */
 export function buildBuildings(feats, path, groundAt, rand = Math.random) {
-  const P = [], N = [], C = [], W = [], idx = [], col = new THREE.Color(), roof = new THREE.Color();
+  const P = [], N = [], C = [], W = [], S = [], idx = [], col = new THREE.Color(), roof = new THREE.Color();
+  const SIGN = [0xc0392b, 0x1f6fb2, 0xe0a224, 0x2e8b57, 0x7d3c98, 0xd35400, 0x16a085, 0xf5f5f0]; /* 간판 색(상호 없이 색 판만) */
   let kept = 0;
   for (const f of feats) {
+    const v0 = P.length / 3;
     const ring = f.rings[0].map(([lo, la]) => path.ll(lo, la));
     if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
     if (ring.length < 3) continue;
@@ -210,12 +231,19 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
     const tri = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []), base = P.length / 3;
     for (const [x, z] of ring) { P.push(x, y1, z); N.push(0, 1, 0); C.push(roof.r, roof.g, roof.b); W.push(0, 0); }
     for (const [a, b, c] of tri) idx.push(base + a, base + c, base + b);
+    { /* 용도별 겉모습: 숙박 = 호텔, 근린생활·판매·위락·관광휴게 = 상가, 용도 모름 + 3층 이하 + 바닥 1,500 m² 미만 + 코스 길에서 40 m 안 = 길가 상가로 봄(Claude 판단), 그 밖 = 기본 */
+      const U = f.use || '', a2b = Math.abs(area) / 2, look = !!f.look;
+      const sty = look ? 0 : U === '15000' ? 2 : /^(03|04|07|16|28)000$/.test(U) || !U && fl <= 3 && a2b < 1500 && a2b > 25 && path.nearest(cx, cz).dist < 40 ? 1 : 0;
+      const sc = new THREE.Color(SIGN[Math.floor(rand() * SIGN.length)]);
+      for (let k = v0; k < P.length / 3; k++) S.push(sty, sc.r, sc.g, sc.b);
+      f._sty = sty;
+    }
     kept++;
   }
   if (!kept) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('wuv', new THREE.Float32BufferAttribute(W, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('wuv', new THREE.Float32BufferAttribute(W, 2)); g.setAttribute('wsty', new THREE.Float32BufferAttribute(S, 4));
   g.setIndex(idx); g.computeBoundingSphere();
   const m = new THREE.Mesh(g, wallMaterial()); m.castShadow = m.receiveShadow = true; m.userData.count = kept;
   return m;
