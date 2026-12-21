@@ -14,6 +14,6 @@ let bad=0;const L=await pg.evaluate(()=>__bike.world.path.length);
 for(const fr of [0.1,0.3,0.45,0.6,0.8,0.95]){
  await pg.evaluate((d)=>{__bike.ride.d=d},L*fr);await sleep(1500);
  let r=await pg.evaluate(()=>{const P=__bike.world.path,d=__bike.ride.d,a=P.at(d),c=P.at(d+3),dx=c.x-a.x,dz=c.z-a.z,l=Math.hypot(dx,dz)||1,rp=__bike.rider.root.position;
-  const right=((rp.x-a.x)*(-dz)+(rp.z-a.z)*dx)/l,R=__bike.roadRules(__bike.course);return {right,left:R.drive==='left',name:R.name};});
- const ok=r.left?r.right<-0.8:r.right>0.8;if(!ok)bad++;const r0=r;r=r0.right;console.log(ok?'맞음':'틀림!',r0.name,r0.left?'좌측통행':'우측통행',(fr*100).toFixed(0)+'% 지점','중앙선에서',r.toFixed(2)+'m');}
+  const right=((rp.x-a.x)*(-dz)+(rp.z-a.z)*dx)/l,R=__bike.roadRules(__bike.course);return {right,left:R.drive==='left',name:R.name,lane:__bike.course.lane};});
+ const need=Math.min(0.8,(r.lane??1.6)*0.8),ok=r.left?r.right<-need:r.right>need; /* 좁은 자전거길(강릉 lane 0.75, 2026-12-21)은 그 코스 차선 기준 */if(!ok)bad++;const r0=r;r=r0.right;console.log(ok?'맞음':'틀림!',r0.name,r0.left?'좌측통행':'우측통행',(fr*100).toFixed(0)+'% 지점','중앙선에서',r.toFixed(2)+'m');}
 console.log(bad?'실패 '+bad:'모두 맞음');await b.close();srv.close();process.exit(bad?1:0);})();
