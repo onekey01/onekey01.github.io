@@ -5,7 +5,7 @@ import { buildWorld, skyFor, setLowDetail } from './world.js';
 import { buildVelodrome, veloLean } from './velodrome.js';
 import { buildPlaza } from './plaza.js';
 import { bodyOf, kcalRate, xpFromKcal, FIRST_FINISH_XP } from './calorie.js';
-import { ITEMS, GEAR, SLOTS, PALETTE, PAINT, GEAR_DEFAULT, randomColor, owns, buy, walletOf, levelOf, giftOpen, claimGift, PET_LEVEL, PET_KINDS, PET_ALIAS, petBase, petsOwned, itemById, needFor } from './shop.js';
+import { ITEMS, GEAR, SLOTS, PALETTE, PAINT, GEAR_DEFAULT, randomColor, owns, buy, walletOf, levelOf, setLevelBonus, levelBonusFor, giftOpen, claimGift, PET_LEVEL, PET_KINDS, PET_ALIAS, petBase, petsOwned, itemById, needFor } from './shop.js';
 import { makePet } from './pets.js';
 import { snapRider, drawCard, photoPose } from './sharecard.js';
 import { loadAvatar } from './avatar.js';
@@ -48,6 +48,9 @@ const localData = () => ({ prof, cfg, history: store.get('bike2.history', []) })
 const syncChar = () => { if (cfg.chars && cfg.chars[cfg.char | 0]) cfg.chars[cfg.char | 0] = JSON.parse(JSON.stringify({ look: cfg.look || {}, nick: cfg.nick || '' })); };
 const saveCfg = () => { syncChar(); store.set('bike2.cfg', cfg); cloud?.push(localData()); };
 const prof = Object.assign({ xp: 0, best: {}, done: {} }, store.get('bike2.profile', {}));
+/** 레벨 규칙 2로 옮기기(2026-12-21): 예전 규칙으로 오른 레벨을 지키는 보정치를 한 번 정함(합친 경험치가 더 크면 다시 정함) */
+function lvMigrate() { let ch = false; if ((prof.lvRule || 0) < 2) { prof.lvBonus = Math.max(prof.lvBonus || 0, levelBonusFor(prof.xp || 0)); prof.lvRule = 2; store.set('bike2.profile', prof); ch = true; } setLevelBonus(prof.lvBonus || 0); return ch; }
+lvMigrate();
 // 코스 자료가 바뀐 코스는 예전 최고 기록을 비교할 수 없으므로 지움 (길이·높이가 달라짐)
 const COURSE_VER = { gangneung: 5, /* 5: 서쪽도 자전거길(2026-12-20) */ /* 2: 경포로 왕복 구간을 뺌, 3: 경포대 앞 삼거리 출발, 4: 갈림길 갈고리 없앰(2026-12-14) */ namsan: 3, /* 3: 출발점을 국립극장 삼거리로 옮김(2026-12-02) → 옛 최고 기록과 견줄 수 없음 */ stelvio: 2, cpark: 2, olympic: 2, jeju1: 2, bunwon: 2 }; prof.ver = prof.ver || {};
 for (const [id, v] of Object.entries(COURSE_VER)) if ((prof.ver[id] || 1) < v) { delete prof.best[id]; prof.ver[id] = v; }
@@ -1289,6 +1292,7 @@ function boot() {
       store.set('bike2.history', m.history);
       purgeTestRides(); if (LV3 !== null && LV3 !== 'off' && (prof.xp || 0) < 80) { prof.xp = 80; store.set('bike2.profile', prof); cloud?.push(localData()); } // ?lv3: 계정 값이 덮어써도 다시 채움
       if (!prof.xpFix || window.__xpOff) { window.__xpOff = 0; recountXp(); cloud?.push(localData()); }
+      if (lvMigrate()) cloud?.push(localData());
       if (!prof.bestFix) { wipeBests(); cloud?.push(localData()); if (mode === 'menu') renderMenu(); }
       applyLook(); if (q !== cfg.quality) applyQuality(); if (mode === 'menu') renderMenu();
       applyAvatar(); applyPet(); showName();

@@ -78,8 +78,16 @@ export function buy(xp, items, id) {
 /** 두 기기의 물건 목록 합치기: 합집합(같은 물건은 한 번만 값을 침) */
 export const mergeItems = (a, b) => ({ ...(b || {}), ...(a || {}) });
 /** 레벨에 필요한 경험치 (2026-11-28 무무 님 결정): Lv 1→2 에 25, 레벨마다 +30. 레벨은 번 경험치 합계로 정하고 사도 내려가지 않음 */
-export const needFor = (L) => 25 + 30 * (L - 1);
-export function levelOf(xp) { let L = 1; xp = Math.max(0, xp || 0); while (xp >= needFor(L)) { xp -= needFor(L); L++; } return { level: L, into: xp, need: needFor(L) }; }
+/* 레벨 규칙 2 (2026-12-21 무무 님 「초반은 빠르게, 뒤로 갈수록 느리게」 — 3→4레벨이 남산 업힐 1시간에 올라 너무 빠름):
+   다음 레벨까지 25 + 30k + 5k² (k = 지금 레벨 − 1). 한 시간 600 kcal(경험치 60) 어림으로 Lv4 약 3시간, Lv10 약 39시간, Lv20 약 270시간.
+   예전 규칙(25 + 30k)으로 이미 오른 레벨은 지켜 줌(무무 님 「지금 레벨은 지켜 주기」): 바꿀 때 한 번 레벨 보정치(lvBonus)를 정해 레벨 계산에만 더함 — 지갑(경험치)은 그대로 */
+export const needFor = (L) => { const k = L - 1; return 25 + 30 * k + 5 * k * k; };
+const needForOld = (L) => 25 + 30 * (L - 1);
+let LV_BONUS = 0;
+export const setLevelBonus = (b) => { LV_BONUS = Math.max(0, b || 0); };
+/** 예전 규칙의 레벨을 새 규칙에서도 지키려면 더해야 할 경험치 (0 이면 그대로도 같거나 높음) */
+export function levelBonusFor(xp) { let L = 1, x = Math.max(0, xp || 0); while (x >= needForOld(L)) { x -= needForOld(L); L++; } let cum = 0; for (let i = 1; i < L; i++) cum += needFor(i); return Math.max(0, cum - Math.max(0, xp || 0)); }
+export function levelOf(xp) { let L = 1; xp = Math.max(0, xp || 0) + LV_BONUS; while (xp >= needFor(L)) { xp -= needFor(L); L++; } return { level: L, into: xp, need: needFor(L) }; }
 /** 레벨 3 선물: 레벨 3 이상이고 아직 안 받았으면 동물 한 마리를 값 없이 받을 수 있음 */
 export const giftOpen = (xp, petGift) => levelOf(xp).level >= PET_LEVEL && !(petGift && itemById(petGift)); // 없어진 동물을 선물로 받았던 사람은 다시 고름
 export function claimGift(xp, items, petGift, id) {

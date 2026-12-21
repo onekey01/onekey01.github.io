@@ -59,7 +59,7 @@ export function initCloud(hooks) {
 }
 
 import { LOOK, clean, lookDoc } from './clouddoc.js';
-const profileDoc = (local) => ({ xp: local.prof.xp ?? 0, xpFix: local.prof.xpFix ? 1 : 0, bestFix: local.prof.bestFix ? 1 : 0, best: clean(local.prof.best ?? {}), done: clean(local.prof.done ?? {}), items: clean(local.prof.items ?? {}), shopV: local.prof.shopV ?? 1, petGift: local.prof.petGift ?? null, look: lookDoc(local.cfg), updatedAt: serverTimestamp() });
+const profileDoc = (local) => ({ xp: local.prof.xp ?? 0, xpFix: local.prof.xpFix ? 1 : 0, bestFix: local.prof.bestFix ? 1 : 0, best: clean(local.prof.best ?? {}), done: clean(local.prof.done ?? {}), items: clean(local.prof.items ?? {}), shopV: local.prof.shopV ?? 1, petGift: local.prof.petGift ?? null, lvRule: local.prof.lvRule ?? 0, lvBonus: local.prof.lvBonus ?? 0, look: lookDoc(local.cfg), updatedAt: serverTimestamp() });
 
 /** 이 기기 자료와 계정 자료를 합침: 경험치는 큰 쪽, 최고 기록은 빠른 쪽, 완주 표시·산 물건은 둘 다, 운동 기록은 합집합 */
 async function sync(hooks) {
@@ -77,6 +77,8 @@ async function sync(hooks) {
     for (const [k, v] of Object.entries(local.prof.best || {})) if (!prof.best[k] || v < prof.best[k]) prof.best[k] = v;
     prof.done = { ...(remote.done || {}), ...(local.prof.done || {}) };
     prof.petGift = local.prof.petGift || remote.petGift || null; // 레벨 3 선물은 한 번만
+    prof.lvRule = Math.min(local.prof.lvRule || 0, remote.lvRule || 0); // 레벨 규칙 2(2026-12-21): 양쪽 다 옮겼을 때만 끝난 것으로 — 아니면 앱이 합친 경험치로 다시 보정치를 셈
+    prof.lvBonus = Math.max(local.prof.lvBonus || 0, remote.lvBonus || 0);
     prof.items = { ...(remote.items || {}), ...(local.prof.items || {}) }; // 산 물건은 합집합 → 쓴 경험치(낸 값의 합)도 저절로 맞음
     if (remote.look) for (const k of LOOK) if (remote.look[k] !== undefined) cfg[k] = remote.look[k]; // 꾸미기·몸무게는 계정 쪽을 따름
   }
