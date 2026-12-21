@@ -596,6 +596,21 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       }
     }
   }
+  // 공원(course.parkPolys, 2026-12-21 강릉 무무 님 「공원이 허허벌판」): OSM 공원 다각형 안에 나무를 듬성듬성(sp m 간격) — 활엽수(벚·단풍·참나무)와 소나무 섞어,
+  // 보행로·찻길·건물·주차장·물가는 피함. 길가에는 벤치를 띄엄띄엄. 간격·섞는 비율은 Claude 판단(현장 사진 대조 전)
+  if (course.parkPolys && useImp) {
+    const wetHere = (x, z) => { try { return !!lakeAt(x, z) || waterDist(x, z)[0] < 6; } catch (e) { return false; } };
+    for (const pk of course.parkPolys) {
+      const P = pk.P, sp = pk.sp || 11, pine = pk.pine ?? 0.35;
+      const XY = P.map(([lo, la]) => { const [a, b2] = path.proj.fwd(lo, la); return [a * path.scale, b2 * path.scale]; });
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of XY) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      for (let z = z0; z < z1; z += sp) for (let x = x0; x < x1; x += sp) {
+        const jx = x + (rand() - 0.5) * sp * 0.9, jz = z + (rand() - 0.5) * sp * 0.9; const [lo, la] = path.lonlat(jx, jz);
+        if (!llIn(P, lo, la) || (sandIn && sandIn(lo, la)) || path.nearest(jx, jz).dist < STREET.roadHalf + 3 || (taken && taken(jx, jz, 2)) || (parked && parked.inLot(jx, jz)) || wetHere(jx, jz)) continue;
+        const r = rand(); putTree(jx, jz, 0.75 + rand() * 0.5, groundObj(jx, jz), r >= pine, r < pine ? undefined : (r < pine + 0.25 ? KIND.cherry : undefined));
+      }
+    }
+  }
   // 공원길 숲 띠: 남산공원길은 길 양옆이 바로 숲(소나무·참나무 섞임, 가지가 길 위로 드리움) — 현장 사진로 확인, 위성사진 초록 판정과 상관없이 심음 (Claude 판단: 3 m 마다 양쪽 2그루, 길에서 7~50 m, 가까울수록 빽빽)
   if (street?.mask.park) {
     const stepI = Math.max(1, Math.round(3 / path.step));
