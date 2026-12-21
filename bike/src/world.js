@@ -1004,6 +1004,19 @@ function landmark(type, x, y, z) {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 135, 12), M(0xe8e8e8)); body.position.y = 67; g.add(body);
     const pod = new THREE.Mesh(new THREE.CylinderGeometry(12, 9, 16, 16), M(0xd7dde3)); pod.position.y = 125; g.add(pod);
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.5, 60, 6), M(0xd23b3b)); ant.position.y = 163; g.add(ant);
+  } else if (type === 'jeongja') { // 경포대 같은 누각(2026-12-21 강릉): 돌 기단 + 붉은 기둥 + 들어 올린 마루 + 단청 띠 + 끝이 들린 기와지붕(팔작지붕을 단순화)
+    const W = 17, D = 11, stone = M(0xb9b2a3), col = M(0x8a2f22), wood = M(0x6b4a32), dan = M(0x2e6a57), tile = M(0x3b3f45);
+    const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; g.add(o); return o; };
+    add(new THREE.BoxGeometry(W + 4, 1.4, D + 4), stone, 0, 0.2, 0); // 기단
+    for (let i = 0; i <= 5; i++) for (let j = 0; j <= 3; j++) { if (j > 0 && j < 3 && i > 0 && i < 5) continue; add(new THREE.CylinderGeometry(0.28, 0.32, 5.2, 10), col, -W / 2 + (W * i) / 5, 3.5, -D / 2 + (D * j) / 3); }
+    add(new THREE.BoxGeometry(W + 0.6, 0.35, D + 0.6), wood, 0, 2.1, 0); // 들어 올린 마루
+    add(new THREE.BoxGeometry(W + 0.8, 0.7, D + 0.8), dan, 0, 6.2, 0); // 기둥 위 단청 띠
+    // 지붕: 처마가 넓게 나온 낮은 사각뿔 + 용마루. 네 귀를 살짝 들어 올림
+    const rg = new THREE.CylinderGeometry(0.01, 1, 1, 4, 1, false); rg.rotateY(Math.PI / 4); const pos = rg.attributes.position;
+    for (let k = 0; k < pos.count; k++) { if (pos.getY(k) < 0) { pos.setX(k, pos.getX(k) * (W + 6) / Math.SQRT2); pos.setZ(k, pos.getZ(k) * (D + 6) / Math.SQRT2); pos.setY(k, -0.5 + 0.35); } else { pos.setX(k, pos.getX(k) * 0); } }
+    rg.computeVertexNormals(); const roof = add(rg, tile, 0, 8.3, 0); roof.scale.set(1, 3.4, 1);
+    add(new THREE.BoxGeometry(W * 0.62, 0.45, 0.5), tile, 0, 10.05, 0); // 용마루
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const tip = add(new THREE.ConeGeometry(0.35, 1.4, 6), tile, sx * (W + 6) / 2 * 0.98, 7.4, sz * (D + 6) / 2 * 0.98); tip.rotation.z = -sx * 0.9; } // 들린 귀
   } else if (type === 'antenna') { // 몽 방투 기상 관측탑
     const base = new THREE.Mesh(new THREE.BoxGeometry(18, 10, 14), M(0xf0f0f0)); base.position.y = 5; g.add(base);
     for (let i = 0; i < 6; i++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(3, 3.4, 8, 12), M(i % 2 ? 0xd8322f : 0xffffff)); seg.position.y = 14 + i * 8; g.add(seg); }
