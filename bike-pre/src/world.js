@@ -237,6 +237,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const SUN_DIR = sky?.sun || DEFAULT_SUN;
   const thName = course.theme, th = THEMES[thName];
   const path = new Path(course);
+  /* 코스 자료의 구간(ranges)은 늘 정방향 거리로 적음 → 반대 방향(dir rev)이면 뒤집어 씀 (2026-12-21: 강릉 시계 방향에서 보도·벚나무 구간이 엉뚱한 자리에 깔렸음) */
+  const fwdR = (R) => course.dir !== 'rev' ? R : R.map(([a, b, ...r]) => [path.n * path.step - b, path.n * path.step - a, ...r]);
   /* 구간별 길 폭(course.widths: [[정방향 끝 m, 반폭 m]…], 2026-12-21 강릉 — 자전거길 3 m, 해변·북쪽은 찻길 8 m — 로드뷰): 기본 반폭(roadHalf)보다 넓은 만큼을 path.extra 에.
      path.nearest 는 거리에서 extra 를 빼서 돌려주므로 「길에서 몇 m」 판단(나무·갈대·갓길·지형)이 그 구간 폭을 저절로 따름. 길 면·치마는 extra 만큼 넓게 그림 */
   if (course.widths) { const base = course.roadHalf || 4, L = path.n * path.step, rev = course.dir === 'rev'; path.extra = new Float32Array(path.n + 1);
@@ -582,7 +584,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 물 쪽에 걸린 나무는 아래 「물 위·물가 나무 거두기」가 뺌. ranges = [[시작 m, 끝 m]…] (없으면 코스 전체)
   if (course.cherryRow) {
     const C = course.cherryRow, gap = C.gap || 10, off = STREET.roadHalf + (C.off ?? 2.2);
-    for (const [a, b] of C.ranges || [[0, path.n * path.step]]) for (const sg of [-1, 1]) for (let d = a + (sg > 0 ? 0 : gap / 2); d < b; d += gap) {
+    for (const [a, b] of fwdR(C.ranges || [[0, path.n * path.step]])) for (const sg of [-1, 1]) for (let d = a + (sg > 0 ? 0 : gap / 2); d < b; d += gap) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
       const o = off + (path.extra ? path.extra[i] : 0) + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
       if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (taken && taken(x, z, 0))) continue;
@@ -593,7 +595,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 길 가장자리에서 off m 밖에 낮은 생울타리(높이 0.7 m·폭 0.8 m, 늘푸른 회양목 빛). 옆길이 가로지르는 자리(입구)는 비움. ranges = [[시작 m, 끝 m]…]
   if (course.hedge && sideRoads) {
     const H = course.hedge, off = STREET.roadHalf + (H.off ?? 1.0), seg = 2.0, pos = [];
-    for (const [a, b] of H.ranges || [[0, path.n * path.step]]) for (let d = a; d < b; d += seg) {
+    for (const [a, b] of fwdR(H.ranges || [[0, path.n * path.step]])) for (let d = a; d < b; d += seg) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
       for (const sg of [-1, 1]) {
         let road = false; for (const q of [5, 8, 11, 14, 17, 20]) { const yq = sideRoads.yAt && sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q); if (yq && yq[1] > 0.2) { road = true; break; } } /* 찻길(yAt 은 찻길만)만 — 보행로 옆에는 두지 않음 */
@@ -612,7 +614,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 호숫가 난간(course.rail — 2026-12-21 로드뷰: 동쪽 다리 옆·북서쪽 경포로 호수 쪽에 붉은 갈색 나무 난간): 물 쪽에만, 길 가장자리에서 off m 밖. 기둥 2 m 마다 + 가로대 2줄
   if (course.rail) {
     const R2 = course.rail, off = STREET.roadHalf + (R2.off ?? 0.6), posts = [], bars = [];
-    for (const [a, b] of R2.ranges || []) { let prev = null;
+    for (const [a, b] of fwdR(R2.ranges || [])) { let prev = null;
       for (let d = a; d <= b; d += 2) { const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         let sg = 0; for (const s2 of [1, -1]) for (const q of [6, 10, 14]) if (!sg && lakes.length && lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q)) sg = s2;
         if (!sg || (sideRoads?.gaps || []).some(([g0, g1]) => i >= g0 - 1 && i <= g1 + 1)) { prev = null; continue; }
@@ -630,7 +632,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 찻길 구간 보도(course.walk — 2026-12-21 로드뷰: 해안로·창해로 양옆 회색 보도블록): 길 가장자리 + 연석 0.12 m, 폭 w. 옆길 입구는 끊음
   if (course.walk) {
     const W2 = course.walk, P2 = [], I2 = [], C2 = [], cc = new THREE.Color();
-    for (const [a, b] of W2.ranges) for (const sg of [1, -1]) { let prev = -1;
+    for (const [a, b] of fwdR(W2.ranges)) for (const sg of [1, -1]) { let prev = -1;
       for (let d = a; d <= b; d += path.step) { const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         if ((sideRoads?.gaps || []).some(([g0, g1]) => i >= g0 && i <= g1)) { prev = -1; continue; }
         const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0), y = path.y[i] + 0.12 + 0.12, base = P2.length / 3;
@@ -642,7 +644,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 호숫가 산책 띠(course.prom — 2026-12-21 로드뷰 북쪽 해안로: 호수 쪽 잔디 띠에 쌍등 장식 가로등 25 m 마다 + 다듬은 소나무): 물 쪽에만
   if (course.prom && useImp) {
     const PR = course.prom, lampP = [];
-    for (const [a, b] of PR.ranges) for (let d = a; d <= b; d += 6) {
+    for (const [a, b] of fwdR(PR.ranges)) for (let d = a; d <= b; d += 6) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
       let sg = 0; for (const s2 of [1, -1]) for (const q of [10, 16, 24, 32, 40, 50]) if (!sg && lakes.length) { const LL = lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q); if (LL && !LL.sea) sg = s2; } /* 바다(동해)는 빼고 호수 쪽만 */ if (!sg) continue;
       const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0);
@@ -794,7 +796,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   /* 물 위·물가 나무·덤불 거두기 (2026-12-14 강릉, 무무 님 12-08: 「물 위나 물가에 나무가 서는 일을 막을 방법」): 나무를 심는 길이 여러 갈래(숲 띠·가로수·옆길 나무·덤불·흩뿌림)라
      갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 현장 사진로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
-  const SHORE = course.shore ?? 2, shoreAt = (x, z) => { if (!course.shoreBy) return SHORE; const d = path.nearest(x, z).i * path.step; let from = 0; for (const [end, v] of course.shoreBy) { if (d >= from && d < end) return v; from = end; } return SHORE; }; /* 구간별 물가 거리(코스 거리 기준, 가장 가까운 코스 지점으로 정함) */
+  const SHORE = course.shore ?? 2, shoreAt = (x, z) => { if (!course.shoreBy) return SHORE; const d0 = path.nearest(x, z).i * path.step, d = course.dir === 'rev' ? path.n * path.step - d0 : d0; let from = 0; /* shoreBy 는 정방향 거리 */ for (const [end, v] of course.shoreBy) { if (d >= from && d < end) return v; from = end; } return SHORE; }; /* 구간별 물가 거리(코스 거리 기준, 가장 가까운 코스 지점으로 정함) */
   const wetAt = (x, z) => !!lakeAt(x, z) || waterDist(x, z)[0] < shoreAt(x, z);
   let wetCut = 0;
   if (useImp && lakes.length) for (const k in impMesh) { const M = impMesh[k], kA = M.geometry.attributes.aKind, mm = new THREE.Matrix4(), cc = new THREE.Color(); let w = 0;
