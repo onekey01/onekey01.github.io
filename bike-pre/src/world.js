@@ -633,6 +633,20 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       hm.castShadow = hm.receiveShadow = true; hm.name = 'hedge'; group.add(hm);
     }
   }
+  // 물가 바윗돌(course.riprap — 2021-09 경포호 한바퀴 영상 남쪽 가운데: 자전거길 물가 쪽 가장자리에 둥근 바윗돌이 줄지어 있음): 물 쪽에서 물가 선을 찾아
+  // 1.2 m 마다 바윗돌 1~2개(지름 0.5~1 m, 회색). ranges = 정방향 [[시작 m, 끝 m]…]
+  if (course.riprap && lakes.length) {
+    const RR = course.riprap, st = [];
+    for (const [a, b] of fwdR(RR.ranges || [])) for (let d = a; d < b; d += 1.2) {
+      const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      for (const sg of [1, -1]) { let edge = 0; for (let q = STREET.roadHalf + 0.6; q < 14; q += 0.3) if (lakeAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q)) { edge = q; break; }
+        if (!edge) continue; const k2 = 1 + (rand() < 0.5 ? 1 : 0);
+        for (let k = 0; k < k2; k++) { const q = Math.max(STREET.roadHalf + 0.5, edge - 0.6 + rand() * 0.9), x = path.x[i] + sx * sg * q + (rand() - 0.5) * 0.4, z = path.z[i] + sz * sg * q + (rand() - 0.5) * 0.4; st.push([x, z, 0.5 + rand() * 0.5]); } }
+    }
+    if (st.length) { const g = new THREE.IcosahedronGeometry(0.5, 1).scale(1, 0.62, 0.85), m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xa29d92, roughness: 0.95, flatShading: true }), st.length), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), c4 = new THREE.Color();
+      st.forEach(([x, z, sc], k) => { const wet = lakeAt(x, z), y = Math.max(groundObj(x, z), wet ? wet.level : -1e9); q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28); m4.compose(new THREE.Vector3(x, y + sc * 0.12, z), q4, new THREE.Vector3(sc, sc, sc)); m.setMatrixAt(k, m4); m.setColorAt(k, c4.setHex(0xa29d92).offsetHSL(0, 0, (rand() - 0.5) * 0.14)); });
+      m.castShadow = m.receiveShadow = true; m.name = 'riprap'; group.add(m); }
+  }
   // 언덕 돌담(course.hillWall — 2026-12-24 로드뷰 출발점 경포대 앞: 찻길 건너편이 풀 언덕이고 밑동에 돌 옹벽): 찻길이 나란한 쪽에서 찻길 바깥 끝을 찾아
   // 1 m 밖에 높이 h m 돌담 + 그 뒤로 올라가는 풀 비탈(폭 slope m, 높이 rise m)과 소나무. ranges = 정방향 [[시작 m, 끝 m]…]
   if (course.hillWall && sideRoads && sideRoads.yAt) {
@@ -668,12 +682,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     }
   }
   // 호숫가 난간(course.rail — 2026-12-21 로드뷰: 동쪽 다리 옆·북서쪽 경포로 호수 쪽에 붉은 갈색 나무 난간): 물 쪽에만, 길 가장자리에서 off m 밖. 기둥 2 m 마다 + 가로대 2줄
-  if (course.rail) {
-    const R2 = course.rail, off = STREET.roadHalf + (R2.off ?? 0.6), posts = [], bars = [];
-    for (const [a, b] of fwdR(R2.ranges || [])) { let prev = null;
+  for (const R2 of [].concat(course.rail || [])) { /* 배열이면 구간마다 따로(both: 양쪽) */
+    const off = STREET.roadHalf + (R2.off ?? 0.6), posts = [], bars = [];
+    for (const [a, b] of fwdR(R2.ranges || [])) { let prev = null, prev2 = null;
       for (let d = a; d <= b; d += 2) { const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         let sg = 0; for (const s2 of [1, -1]) for (const q of [6, 10, 14]) if (!sg && lakes.length && lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q)) sg = s2;
-        if (!sg || (sideRoads?.gaps || []).some(([g0, g1]) => i >= g0 - 1 && i <= g1 + 1)) { prev = null; continue; }
+        if (!sg || (sideRoads?.gaps || []).some(([g0, g1]) => i >= g0 - 1 && i <= g1 + 1)) { prev = null; prev2 = null; continue; }
+        if (R2.both) { /* 양쪽 난간(둑길 — 2021 한바퀴 영상 남서쪽 습지 사이 둑길, 2026-12-24) */ const oo2 = off + (path.extra ? path.extra[i] : 0), x2 = path.x[i] - sx * sg * oo2, z2 = path.z[i] - sz * sg * oo2, y2 = Math.max(groundObj(x2, z2), path.y[i] - 0.3); posts.push([x2, y2, z2]); if (prev2) bars.push([prev2, [x2, y2, z2]]); prev2 = [x2, y2, z2]; }
         const oo = off + (path.extra ? path.extra[i] : 0), x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo, y = Math.max(groundObj(x, z), path.y[i] - 0.3);
         posts.push([x, y, z]); if (prev) bars.push([prev, [x, y, z]]); prev = [x, y, z]; } }
     if (posts.length) {
