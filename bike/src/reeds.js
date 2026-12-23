@@ -88,18 +88,18 @@ export function placeReeds(opt) {
     if (wet) { // 물속 가장자리(물가에서 약 3 m 안): 갈대가 물에 발을 담근 모습 — 물높이에 세움
       const e = 3; if (!(wet.sea) && (!opt.lakeAt(jx + e, jz) || !opt.lakeAt(jx - e, jz) || !opt.lakeAt(jx, jz + e) || !opt.lakeAt(jx, jz - e))) {
         const [lo, la] = opt.inv(jx, jz); if (!opt.bandIf || opt.bandIf(lo, la)) { ok = true; dens = 0.85; y = Math.max(wet.level - 0.3, opt.ground(jx, jz) - 0.05); /* 물 모양 안이어도 갓길이 덮은 땅이면 땅 위에(묻혀 안 보였음, 2026-12-21) */ } }
-      if (!ok && opt.wide && opt.wetFar) { const [lo, la] = opt.inv(jx, jz); if (opt.wide(lo, la)) { const e2 = opt.wetFar * (0.55 + r() * 0.45); /* 넓은 갈대밭 물가: 물 쪽으로도 wetFar m 까지 갈대가 섬(지도 물 모양이 갈대밭까지 물로 그려져 있음 — 강릉 서쪽, 로드뷰 대조 2026-12-21) */
+      if (!ok && opt.wide && opt.wetFar) { const [lo, la] = opt.inv(jx, jz); if (opt.wide(lo, la)) { const e2 = opt.wetFar * (0.55 + r() * 0.45); /* 넓은 갈대밭 물가: 물 쪽으로도 wetFar m 까지 갈대가 섬(지도 물 모양이 갈대밭까지 물로 그려져 있음 — 강릉 서쪽, 현장 자료 대조 2026-12-21) */
           if (!opt.lakeAt(jx + e2, jz) || !opt.lakeAt(jx - e2, jz) || !opt.lakeAt(jx, jz + e2) || !opt.lakeAt(jx, jz - e2)) { ok = true; dens = 0.9; y = Math.max(wet.level - 0.3, opt.ground(jx, jz) - 0.05); /* 물 모양 안이어도 갓길이 덮은 땅이면 땅 위에(묻혀 안 보였음, 2026-12-21) */ } } }
       if (!ok) continue;
     }
     const wd = ok ? 0 : opt.waterDist(jx, jz)[0];
-    if (!ok && wd >= opt.band[0] && wd < Math.max(opt.band[1], opt.bandFar || 0)) { const [lo, la] = opt.inv(jx, jz); /* bandFar·wide(lon, lat): 넓은 갈대밭 물가(2026-12-21 강릉 서쪽 — 로드뷰: 자전거길에서 물까지 15~30 m 가 갈대밭) */
+    if (!ok && wd >= opt.band[0] && wd < Math.max(opt.band[1], opt.bandFar || 0)) { const [lo, la] = opt.inv(jx, jz); /* bandFar·wide(lon, lat): 넓은 갈대밭 물가(2026-12-21 강릉 서쪽 — 현장 자료: 자전거길에서 물까지 15~30 m 가 갈대밭) */
       const far = opt.wide && opt.wide(lo, la) ? opt.bandFar : opt.band[1];
       if (wd < far) { ok = !opt.bandIf || opt.bandIf(lo, la) || (opt.wide && opt.wide(lo, la)); dens = far > opt.band[1] ? 0.95 : 1 - (wd - opt.band[0]) / (opt.band[1] - opt.band[0]) * 0.6; } }
     if (!ok) for (const P of polys) if (inPoly(jx, jz, P)) { ok = true; dens = 0.75; break; }
     if (!ok || r() > dens || opt.avoid(jx, jz)) continue;
     out.push(jx, y ?? opt.ground(jx, jz), jz, 1.6 + r() * 1.0, r() * 6.28, r());
-    if (opt.wide && opt.wideDense) { const [lo, la] = opt.inv(jx, jz); if (opt.wide(lo, la)) for (let k = 1; k < opt.wideDense; k++) { const kx = jx + (r() - 0.5) * st, kz = jz + (r() - 0.5) * st; if (opt.avoid(kx, kz)) continue; /* 넓은 갈대밭은 빽빽이(로드뷰: 갈색 덩어리로 보임) */
+    if (opt.wide && opt.wideDense) { const [lo, la] = opt.inv(jx, jz); if (opt.wide(lo, la)) for (let k = 1; k < opt.wideDense; k++) { const kx = jx + (r() - 0.5) * st, kz = jz + (r() - 0.5) * st; if (opt.avoid(kx, kz)) continue; /* 넓은 갈대밭은 빽빽이(현장 자료: 갈색 덩어리로 보임) */
         out.push(kx, opt.lakeAt(kx, kz) ? Math.max(opt.lakeAt(kx, kz).level - 0.3, opt.ground(kx, kz) - 0.05) : opt.ground(kx, kz), kz, 1.8 + r() * 0.9, r() * 6.28, r()); } }
   }
   return out;

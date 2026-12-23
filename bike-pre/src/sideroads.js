@@ -17,6 +17,7 @@ function pavingTexture() { if (pavTex) return pavTex; const S = 256, cv = docume
 export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (x, z) => groundAt(x, z).y, walkW = () => 0, areas = []) {
   // 찻길(아스팔트 무늬) · 걷는 길(색) · 가운데 노란 선 — 세 묶음
   const CAR = { P: [], U: [], I: [] }, FOOT = { P: [], C: [], I: [] }, LP = [], li = [], cells = new Set(), G = 2, gaps = [], col = new THREE.Color(); let inside = 0;
+  const asph = new Map(); /* 실제로 그린 찻길 아스팔트 조각(8 m 칸 → [x0,z0,x1,z1,반폭]) — onCar 가 씀 */
   const mark = (x, z, r) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) cells.add(gx * 100003 + gz); };
   const sideOf = (i, x, z) => { const i0 = Math.max(0, i - 1), i1 = Math.min(path.n, i + 1); return (x - path.x[i]) * (path.z[i1] - path.z[i0]) - (z - path.z[i]) * (path.x[i1] - path.x[i0]) > 0 ? 'L' : 'R'; };
   const flat = new Map(), acc = new Map(); /* 1 m 칸 → [찻길 높이, 세기 0~1]. acc 는 모으는 중(겹치는 길은 평균 — 먼저 온 길 높이만 쓰면 겹친 자리에서 다른 길이 2 m 까지 떴음) */
@@ -60,6 +61,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
       for (const [ex, ez, d, o] of sec) { const ry = path.y[d.i] + 0.1, fa = car ? null : acc.get(Math.floor(ex) * 100003 + Math.floor(ez)), fq = fa ? [fa[0] / fa[2], fa[1]] : null, s0 = car ? 0 : surfAt(ex, ez), sy = car ? top : (fq ? s0 + (fq[0] - s0) * fq[1] : s0) + LIFT, t = car && level && Math.abs(sy - ry) < 0.9 ? smooth(roadHalf, roadHalf + 3, d.dist) : 1, y0 = ry + (sy - ry) * t, eo = car && atEnd(d), y = !eo ? y0 : d.dist < roadHalf + 0.2 && (d.i > 0 && d.i < path.n) ? path.y[d.i] - 0.06 : d.dist < roadHalf + 0.2 ? Math.min(ry + (sy - ry) * smooth(roadHalf + 1, roadHalf + 8, d.dist), path.y[d.i] + 0.09) : ry + (sy - ry) * smooth(roadHalf + 1, roadHalf + 8, d.dist); /* 코스 끝 바로 너머로 이어지는 길(남산 정상 2026-12-08): 코스 길 면보다 높지 않게 */ /* 코스 끝: 코스 면 안은 그 아래로(겹쳐 떨리지 않게), 끝 너머는 코스 높이에서 8 m 에 걸쳐 땅 높이로 */ /* 찻길만, 땅 높이가 코스와 0.9 m 안으로 비슷할 때만 코스 높이로 이어 줌(높이가 다른 길을 억지로 이으면 울타리 옆에 판이 떴음). 걷는 길은 늘 땅 높이 */ // 코스에 붙은 3 m 는 코스 높이에서 땅 높이로
         if (d.dist < roadHalf - 0.2 && !eo) inside++;
         B.P.push(ex, y, ez); if (car) B.U.push((o + hw) / 8, len / 8); else B.C.push(col.r, col.g, col.b); }
+      if (prev !== null && car && k > 0) { const S = [pts[k - 1][0], pts[k - 1][1], x, z, hw], c0 = Math.floor((Math.min(S[0], x) - hw) / 8), c1 = Math.floor((Math.max(S[0], x) + hw) / 8), e0 = Math.floor((Math.min(S[1], z) - hw) / 8), e1 = Math.floor((Math.max(S[1], z) + hw) / 8); for (let a1 = c0; a1 <= c1; a1++) for (let b1 = e0; b1 <= e1; b1++) { const K1 = a1 * 100003 + b1; let L1 = asph.get(K1); if (!L1) asph.set(K1, L1 = []); L1.push(S); } }
       if (prev !== null) { for (let m = 0; m < M - 1; m++) B.I.push(prev + m, base + m, prev + m + 1, prev + m + 1, base + m, base + m + 1);
  }
       const jd = big ? endD(x, z) : 1e9; if (big && jd < JR) for (const e of ends) { const dd = Math.hypot(x - e.x, z - e.z); if (dd < JR) { e.big = true; if (!e.box || dd < e.box[0]) e.box = [dd, x, z, tx, tz, B.P[(base + (M - 1) / 2) * 3 + 1], hw]; } }
@@ -164,5 +166,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   }
   const hit = (x, z, r = 0) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) if (cells.has(gx * 100003 + gz)) return true; return false; };
   const yAt = (x, z) => flat.get(Math.floor(x) * 100003 + Math.floor(z)) || null; /* 그 자리 땅을 고를 찻길 높이 */
-  return { hit, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
+  /* 진짜 아스팔트 위인지(r m 여유). hit 은 칸 단위라 길가 띠까지 막고, yAt 은 땅을 고르는 둘레까지 포함 — 「아스팔트 위에 무엇을 놓지 않기」에는 이것을 씀(2026-12-24) */
+  const onCar = (x, z, r = 0) => { for (let gx = Math.floor((x - r) / 8); gx <= Math.floor((x + r) / 8); gx++) for (let gz = Math.floor((z - r) / 8); gz <= Math.floor((z + r) / 8); gz++) for (const [ax, az, bx, bz, h] of asph.get(gx * 100003 + gz) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < h + r) return true; } return false; };
+  return { hit, onCar, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
 }

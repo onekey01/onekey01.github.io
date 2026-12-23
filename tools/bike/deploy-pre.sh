@@ -2,6 +2,9 @@
 # 미리보기(bike-pre)만 바꿈. 실제 사이트(bike/)의 빌드 결과는 무무 님이 「올려」라고 할 때만 바뀜.
 # (2026-12-20 재발 방지: 빌드가 bike/app.js·index.html·app-update.json 을 고친 채로 올라간 일이 있었음)
 set -e
+# 공개하면 안 되는 자료 이름이 소스 설명글에 있으면 멈춤(2026-12-24 — 규칙을 어긴 채 올라간 적 있음). 낱말은 코드값으로 적음
+BAD=$(printf '\xeb\xa1\x9c\xeb\x93\x9c\xeb\xb7\xb0|\xec\xbf\xa0\xed\x82\xa4\xeb\x89\xb4\xec\x8a\xa4|\x79\x6f\x75\x74\x75\x62\x65')
+if LC_ALL=C grep -rnE "$BAD" "$(git rev-parse --show-toplevel)/bike/src" "$(git rev-parse --show-toplevel)/tools/bike" --include=*.js --include=*.md --include=*.py --include=*.txt; then echo '멈춤: 공개 금지 낱말이 있음'; exit 1; fi
 cd "$(dirname "$0")/../.."
 bash bike/build.sh
 rm -rf bike-pre && cp -a bike bike-pre && rm -f bike-pre/sw.js bike-pre/src/petkey.js
