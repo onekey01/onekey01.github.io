@@ -657,7 +657,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const y = groundObj(x, z); q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry);
         m4.compose(new THREE.Vector3(x, y - 0.1, z), q4, new THREE.Vector3(1, 0.95 + rand() * 0.1, 1)); wm.setMatrixAt(k, m4);
         const base = vtx.length / 3;
-        for (let j = 0; j <= K; j++) { const t = j / K, w = 0.3 + t * sw, px = x + ox * w, pz = z + oz * w, py = Math.max(y + h - 0.1 + rise * Math.sin(t * Math.PI / 2) , groundObj(px, pz) + 0.05); vtx.push(px, py, pz); c4.setHex(0x8a9258).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06); col.push(c4.r, c4.g, c4.b); }
+        for (let j = 0; j <= K; j++) { const t = j / K, w = 0.3 + t * sw, px = x + ox * w, pz = z + oz * w, py = Math.max(y + h - 0.1 + rise * Math.sin(t * Math.PI / 2) , groundObj(px, pz) + 0.05); vtx.push(px, py, pz); c4.setHex(0x7a9a44).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06); col.push(c4.r, c4.g, c4.b); }
         if (prev && prev.sg === sg && Math.abs(prev.d - d) <= 2.6) for (let j = 0; j < K; j++) { const a0 = prev.base + j, a1 = a0 + 1, b0 = base + j, b1 = b0 + 1; idx.push(a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0); }
         prev = { base, sg, d };
         if (useImp && k % 3 === 0) { const t = 0.3 + rand() * 0.6, tx = x + ox * (0.3 + t * sw), tz = z + oz * (0.3 + t * sw); putTree(tx, tz, 0.8 + rand() * 0.4, y + h + rise * Math.sin(t * Math.PI / 2) - 0.3, rand() < 0.4, rand() < 0.4 ? KIND.cherry : undefined); }
