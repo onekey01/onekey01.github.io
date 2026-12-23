@@ -673,13 +673,14 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   // 언덕 돌담(course.hillWall — 2026-12-24 로드뷰 출발점 경포대 앞: 찻길 건너편이 풀 언덕이고 밑동에 돌 옹벽): 찻길이 나란한 쪽에서 찻길 바깥 끝을 찾아
   // 1 m 밖에 높이 h m 돌담 + 그 뒤로 올라가는 풀 비탈(폭 slope m, 높이 rise m)과 소나무. ranges = 정방향 [[시작 m, 끝 m]…]
-  if (course.hillWall && sideRoads && sideRoads.yAt) {
-    const HW = course.hillWall, h = HW.h ?? 1.6, sw = HW.slope ?? 14, rise = HW.rise ?? 7, seg = 2.0, segs = [];
+  for (const HW of [].concat(course.hillWall || [])) { if (!HW.pathSide && !(sideRoads && sideRoads.yAt)) continue; /* 배열이면 구간마다 따로. pathSide: 찻길 없이 자전거길 바로 옆(땅 쪽) 돌 옹벽 — 2021 한바퀴 영상 2.9 km */
+    const h = HW.h ?? 1.6, sw = HW.slope ?? 14, rise = HW.rise ?? 7, seg = 2.0, segs = [];
     for (const [a, b] of fwdR(HW.ranges || [])) for (let d = a; d < b; d += seg) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
       for (const sg of [-1, 1]) {
         if (lakes.length && lakeAt(path.x[i] + sx * sg * 8, path.z[i] + sz * sg * 8)) continue;
-        let inRoad = false, edge = 0; for (let q = 4; q < 40; q += 0.5) { const yq = sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q), on = !!(yq && yq[1] > 0.2); if (on) inRoad = true; else if (inRoad) { edge = q; break; } }
+        if (HW.pathSide && lakes.length && [12, 20, 30].some((q) => lakeAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q))) continue;
+        let inRoad = false, edge = HW.pathSide ? STREET.roadHalf + (path.extra ? path.extra[i] : 0) + (HW.off ?? 1.2) - 1.0 : 0; if (!HW.pathSide) for (let q = 4; q < 40; q += 0.5) { const yq = sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q), on = !!(yq && yq[1] > 0.2); if (on) inRoad = true; else if (inRoad) { edge = q; break; } }
         if (!edge) continue;
         const oo = edge + 1.0, x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo;
         if ((sideRoads.gaps || []).some(([g0, g1]) => i >= g0 - 1 && i <= g1 + 1) || (taken0 && taken0(x, z, 0.5))) continue;
@@ -695,7 +696,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const y = groundObj(x, z); q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry);
         m4.compose(new THREE.Vector3(x, y - 0.1, z), q4, new THREE.Vector3(1, 0.95 + rand() * 0.1, 1)); wm.setMatrixAt(k, m4);
         const base = vtx.length / 3;
-        for (let j = 0; j <= K; j++) { const t = j / K, w = 0.3 + t * sw, px = x + ox * w, pz = z + oz * w, py = Math.max(y + h - 0.1 + rise * Math.sin(t * Math.PI / 2) , groundObj(px, pz) + 0.05); vtx.push(px, py, pz); c4.setHex(0x7a9a44).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06); col.push(c4.r, c4.g, c4.b); }
+        for (let j = 0; j <= K; j++) { const t = j / K, w = 0.3 + t * sw, px = x + ox * w, pz = z + oz * w, py = Math.max(y + h - 0.1 + rise * Math.sin(t * Math.PI / 2) , groundObj(px, pz) + 0.05); vtx.push(px, py, pz); c4.setHex(0x7e8a55).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06); col.push(c4.r, c4.g, c4.b); }
         if (prev && prev.sg === sg && Math.abs(prev.d - d) <= 2.6) for (let j = 0; j < K; j++) { const a0 = prev.base + j, a1 = a0 + 1, b0 = base + j, b1 = b0 + 1; idx.push(a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0); }
         prev = { base, sg, d };
         if (useImp && k % 3 === 0) { const t = 0.3 + rand() * 0.6, tx = x + ox * (0.3 + t * sw), tz = z + oz * (0.3 + t * sw); putTree(tx, tz, 0.8 + rand() * 0.4, y + h + rise * Math.sin(t * Math.PI / 2) - 0.3, rand() < 0.4, rand() < 0.4 ? KIND.cherry : undefined); }
