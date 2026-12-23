@@ -598,7 +598,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const gap = C.gap || 10, off = STREET.roadHalf + (C.off ?? 2.2);
     for (const [a, b] of fwdR(C.ranges || [[0, path.n * path.step]])) for (const sg of [-1, 1]) for (let d = a + (sg > 0 ? 0 : gap / 2); d < b; d += gap) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
-      const o = off + (path.extra ? path.extra[i] : 0) + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
+      const lw = lakeWalkW(i), onLake = lw && lakes.length && [6, 10, 14, 20].some((q) => lakeAt(path.x[i] + (sx / l) * sg * q, path.z[i] + (sz / l) * sg * q)); /* 호수 쪽 보도 위에 나무가 서지 않게 보도 바깥으로 */
+      const o = off + (onLake ? Math.max(0, lw + 0.6 - (off - STREET.roadHalf)) : 0) + (path.extra ? path.extra[i] : 0) + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
       if (C.roadOnly && sideRoads?.yAt && ![6, 9, 12, 15].some((q) => { const yq = sideRoads.yAt(path.x[i] + (sx / l) * sg * q, path.z[i] + (sz / l) * sg * q); return yq && yq[1] > 0.2; })) continue;
       if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (C.strip ? ((taken0 && taken0(x, z, 0)) || sideRoads?.onCar(x, z, 0.4)) : (taken && taken(x, z, 0)))) continue; /* strip: 자전거길과 나란한 찻길 사이 띠(옆길 칸이 띠까지 덮어 다 빠졌음 — 2026-12-24) */
       if (C.pine && rand() < C.pine) putTree(x, z, 0.9 + rand() * 0.3, groundObj(x, z), false); /* 소나무 섞기(현장 자료 동·남쪽 둘레 — 큰 소나무가 벚나무 사이사이) */
