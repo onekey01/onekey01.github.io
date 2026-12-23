@@ -1,0 +1,5 @@
+(()=>{ /* 수면 구멍 검사: 물 판정(칸)은 물인데 수면 그림(삼각형)이 없는 자리를 코스 30 m 안에서 2 m 간격으로 찾음. PRE= 또는 콘솔 */
+const T=__bike.THREE,p=__bike.world.path,rev=__bike.course.dir==='rev',T0=p.n*p.step,W=[];__bike.scene.traverse(o=>{if(o.name==='water_lake'||o.name==='water_sea'){o.updateMatrixWorld();W.push(o)}});const rc=new T.Raycaster(),seen=new Set(),bad=[];let n=0;
+for(let i=0;i<=p.n;i++)for(const s of[1,-1])for(let q=2;q<=30;q+=2){const a=Math.max(0,i-1),b=Math.min(p.n,i+1);let sx=p.z[b]-p.z[a],sz=-(p.x[b]-p.x[a]);const l=Math.hypot(sx,sz)||1,x=Math.round((p.x[i]+sx/l*s*q)/2)*2,z=Math.round((p.z[i]+sz/l*s*q)/2)*2,k=x+','+z;if(seen.has(k))continue;seen.add(k);
+let wet=true;for(const[u,v]of[[0,0],[1.5,0],[-1.5,0],[0,1.5],[0,-1.5]])if(!__wet.at(x+u,z+v)){wet=false;break}if(!wet)continue;n++;rc.set(new T.Vector3(x,500,z),new T.Vector3(0,-1,0));if(!rc.intersectObjects(W,false).length)bad.push(Math.round(rev?T0-i*p.step:i*p.step))}
+const g={};bad.forEach(d=>{const k=Math.round(d/20)*20;g[k]=(g[k]||0)+1});return '물 칸 '+n+' 중 구멍 '+bad.length+' '+JSON.stringify(g)})()

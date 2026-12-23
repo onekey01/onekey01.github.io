@@ -304,8 +304,10 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       for (let k = 0; k < R.length; k++) { const A = R[k], Bq = R[(k + 1) % R.length], m = Math.max(1, Math.ceil(Math.hypot(Bq[0] - A[0], Bq[1] - A[1]) / 3));
         for (let j = 0; j < m; j++) { let x = A[0] + (Bq[0] - A[0]) * j / m, z = A[1] + (Bq[1] - A[1]) * j / m; const nr = path.nearest(x, z); let w = 0;
           if (nr.dist < 30 && nr.dist > SP.to) { const d0 = nr.i * path.step, d = course.dir === 'rev' ? T - d0 : d0, tp = SP.taper || 15; for (const [a, b] of SP.ranges) w = Math.max(w, Math.min(1, Math.max(0, Math.min((d - a) / tp + 1, (b - d) / tp + 1)))); }
-          if (w > 0) { w = w * w * (3 - 2 * w); const f = 1 - w * (nr.dist - SP.to) / nr.dist, px = path.x[nr.i], pz = path.z[nr.i]; x = px + (x - px) * f; z = pz + (z - pz) * f; } else if (j) continue; /* 안 옮기는 변은 점을 늘리지 않음 */
-          out.push([x, z]); } }
+          if (w > 0) { w = w * w * (3 - 2 * w); /* 가장 가까운 「선분 위의 점」에서 당김(표본점에서 당기니 점이 뭉쳐 수면에 구멍이 났음 — 2026-12-24) */
+            let bd = 1e9, px = 0, pz = 0; for (let q = Math.max(0, nr.i - 4); q < Math.min(path.n, nr.i + 4); q++) { const dx = path.x[q + 1] - path.x[q], dz = path.z[q + 1] - path.z[q], t = Math.max(0, Math.min(1, ((x - path.x[q]) * dx + (z - path.z[q]) * dz) / (dx * dx + dz * dz || 1))), cx = path.x[q] + dx * t, cz = path.z[q] + dz * t, dd = Math.hypot(x - cx, z - cz); if (dd < bd) { bd = dd; px = cx; pz = cz; } }
+            const f = 1 - w * Math.max(0, bd - SP.to) / (bd || 1); x = px + (x - px) * f; z = pz + (z - pz) * f; } else if (j) continue; /* 안 옮기는 변은 점을 늘리지 않음 */
+          const l = out[out.length - 1]; if (!l || Math.hypot(l[0] - x, l[1] - z) > 0.4) out.push([x, z]); } }
       return out; };
     const rings = lk.rings.map(toXZ).map(pull), holes = (lk.holes || []).map(toXZ); // holes: 호수 안 섬
     const all = rings.flat(), bx = { x0: Math.min(...all.map((p) => p[0])), x1: Math.max(...all.map((p) => p[0])), z0: Math.min(...all.map((p) => p[1])), z1: Math.max(...all.map((p) => p[1])) };
@@ -424,19 +426,33 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let srY = null;
   const pEnds = [[0, 1], [path.n, path.n - 1]].map(([e, j]) => { const ox = path.x[e] - path.x[j], oz = path.z[e] - path.z[j], l = Math.hypot(ox, oz) || 1; return [path.x[e], path.z[e], ox / l, oz / l]; });
   const endBeh = (x, z) => pEnds.some(([ex, ez, ox, oz]) => (x - ex) * ox + (z - ez) * oz > 0.5 && Math.hypot(x - ex, z - ez) < 40); /* 코스 끝 너머(삼거리) — sideroads.js 의 beh 와 같은 뜻 */
+  /* 주차장 바닥 고르기(course.flatLots — 2026-12-24 강릉): 지형 자료에 건물·나무 높이가 섞여 주차장이 3~6 m 씩 울퉁불퉁하고 차가 비탈에 섰음.
+     OSM 주차장 모양 안은 기울기 2 % 이하의 한 평면으로, 바깥 10 m 에 걸쳐 원래 땅으로. 코스 25 m 안 주차장은 코스 길 높이에 맞춤. 멀리(120 m 밖) 있는 것은 그대로 */
+  let lotG = null; const lotPlane = (x, z) => { if (!course.flatLots || !osmB?.p) return null;
+    if (!lotG) { lotG = new Map(); for (const r of osmB.p) { let lo = r[0], la = r[1]; const R = [path.ll(lo / 1e6, la / 1e6)]; for (let k = 2; k + 1 < r.length; k += 2) { lo += r[k]; la += r[k + 1]; R.push(path.ll(lo / 1e6, la / 1e6)); } if (R.length < 3) continue;
+        const x0 = Math.min(...R.map((q) => q[0])), x1 = Math.max(...R.map((q) => q[0])), z0 = Math.min(...R.map((q) => q[1])), z1 = Math.max(...R.map((q) => q[1])), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, L = { R, cx, cz, a: 0, b: 0, c: 0 };
+        const sd = (px, pz) => { let ins = false, d = 1e9; for (let i = 0, k = R.length - 1; i < R.length; k = i++) { const [ax, az] = R[k], [bx, bz] = R[i], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(px - ax - dx * t, pz - az - dz * t)); if ((az > pz) !== (bz > pz) && px < (ax - bx) * (pz - bz) / (az - bz) + bx) ins = !ins; } return ins ? -d : d; }; L.sd = sd;
+        let nN = 0, sx = 0, sz = 0, sy = 0, near = null; const P = []; for (let px = x0; px <= x1; px += 5) for (let pz = z0; pz <= z1; pz += 5) if (sd(px, pz) <= 0) { const q = path.nearest(px, pz); if (!near || q.dist < near.dist) near = { dist: q.dist, y: q.y ?? path.y[q.i], px, pz }; const y = groundAt0(px, pz).y; P.push([px - cx, pz - cz, y]); }
+        if (!P.length || near.dist > 120) continue; P.sort((A, B) => A[2] - B[2]); const Q = P.slice(0, Math.max(3, Math.ceil(P.length * 0.6))); /* 솟은 쪽(건물·나무)은 빼고 낮은 60 % 로 평면을 맞춤 */
+        for (const [u, w, y] of Q) { nN++; sx += u; sz += w; sy += y; } const mx = sx / nN, mz = sz / nN, my = sy / nN; let xx = 0, zz = 0, xz = 0, xy = 0, zy = 0; for (const [u, w, y] of Q) { const a = u - mx, b = w - mz, c = y - my; xx += a * a; zz += b * b; xz += a * b; xy += a * c; zy += b * c; }
+        const D = xx * zz - xz * xz; if (D > 1e-3) { L.a = (xy * zz - zy * xz) / D; L.b = (zy * xx - xy * xz) / D; const g = Math.hypot(L.a, L.b); if (g > 0.02) { L.a *= 0.02 / g; L.b *= 0.02 / g; } } L.c = my - L.a * mx - L.b * mz;
+        if (near.dist < 25) L.c += near.y - 0.12 - (L.a * (near.px - cx) + L.b * (near.pz - cz) + L.c);
+        for (let gx = Math.floor((x0 - 10) / 20); gx <= Math.floor((x1 + 10) / 20); gx++) for (let gz = Math.floor((z0 - 10) / 20); gz <= Math.floor((z1 + 10) / 20); gz++) { const k = gx * 100003 + gz; if (!lotG.has(k)) lotG.set(k, []); lotG.get(k).push(L); } } }
+    let W = 0, Y = 0; for (const L of lotG.get(Math.floor(x / 20) * 100003 + Math.floor(z / 20)) || []) { const d = L.sd(x, z); if (d >= 10) continue; const w = d <= 0.5 ? 1 : 1 - smoothstep(0.5, 10, d); if (w > W) { W = w; Y = L.a * (x - L.cx) + L.b * (z - L.cz) + L.c; } } return W ? [Y, W] : null; };
   const groundAt = bankOn ? (x, z) => { const g = groundAt0(x, z), near = path.nearest(x, z); if (near.dist < blend1W && near.dist > blend0N - 1) { const w = heightAt(x, z, blend0W, blend1W, near), nw = narrowAt(x, z, w, near); g.y += nw - Math.min(w, nw); }
     /* 갓길 올리기(무무 님 2026-12-04: 낙엽이 뜨고 옹벽과 길 사이에 틈): 길 옆 땅은 길 면보다 0.45 m 낮게 깔리는데 낙엽·옹벽·울타리는 길 높이에 맞춰 놓아 그 사이가 도랑처럼 비었음 → 갓길(길 가장자리 + shelf) 안은 길 면 바로 아래(−0.07 m)까지 올리고 그 밖 4 m 에 걸쳐 원래 땅으로 */
     /* 갓길 높이. 길 면 아래는 0.45 m 낮게 그대로 두고(땅이 길 위로 솟지 않게), 길 가장자리 바깥 1.3 m 에 걸쳐 「길 높이 − 0.07」까지 올림 → 갓길 끝(sh)까지 유지 → 그 밖 4 m 에 걸쳐 원래 땅.
        (2026-12-04 저녁: 길 면 아래까지 올렸다가 출발부 오르막에서 흙이 길 위로 솟았음 — 무무 님 사진. 길 가장자리 틈은 길 옆 비탈면(roadSkirt)이 가림) */
     const RH = course.roadHalf || 4, sh = lotFlat(near, x, z) || blend0N;
     if (near.dist < sh + 4) { const ER = course.edgeRise ?? 1.3, tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + ER, near.dist); /* edgeRise: 길 가장자리에서 갓길 높이까지 오르는 폭. 평지 자전거길(강릉 0.3, 2026-12-21)은 짧게 — 길었으면 치마가 「턱」으로 보였음 */ g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
+    { const q = lotPlane(x, z); if (q && !(lakes.length && lakeAt(x, z))) g.y += (q[0] - g.y) * q[1] * smoothstep(RH + 1.5, RH + 4, near.dist); }
     if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
     if (near.dist < RH + 0.3) g.y = Math.min(g.y, near.y - 0.3); /* 마지막 안전판: 길 면 아래 땅은 늘 길보다 0.3 m 넘게 낮음 */
     if (course.shorePull && near.dist > RH + 1.6) { const L = lakeAt(x, z); if (L && !L.sea) g.y = Math.min(g.y, L.level - 0.3 - Math.min(0.9, (near.dist - RH - 1.6) * 0.12)); } /* 갓길 올리기 뒤에도 물속은 수면 아래 */
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return q ? d * (1 - q[1]) : d; }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
-    if (!terr) return 0; if (course.shorePull && lakeAt(x, z)) return 0;
+    if (!terr) return 0; if (course.shorePull && lakeAt(x, z)) return 0; { const q = lotPlane(x, z); if (q && q[1] > 0.5) return 0; }
     if (lots.length) { const nr = path.nearest(x, z), lf = lotFlat(nr, x, z); if (lf && nr.dist < lf - 1) return 0; } /* 주차장·정류장 바닥 밑은 잔굴곡 없음 */
     const dOff = bankOn ? Math.max(0, blend0N + 1.2 - 5.2) : 0; /* 갓길이 넓은 코스는 잔굴곡·도랑도 그만큼 바깥에서 시작(인도·낙엽 띠 밑이 도랑으로 꺼져 떠 보였음 — 전수 점검) */
     const steep = 1 - smoothstep(0.62, 0.9, g.ny), mask = smoothstep(5.2 + dOff, 16 + dOff, dist);
@@ -540,7 +556,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   const taken0 = osmAll ? footprintGrid(osmAll, path, 6) : null;
   const taken = sideRoads ? (x, z, r) => (taken0 ? taken0(x, z, r) : false) || sideRoads.hit(x, z, Math.min(r || 0, 3)) : taken0; /* 나무·가짜 건물은 건물 자리와 갈림길을 함께 피함 */
-  const parked = kr && osmB?.p ? buildParkedCars(group, course.parkSkip ? osmB.p.filter((r) => !course.parkSkip.some(([lo, la]) => Math.abs(r[0] / 1e6 - lo) < 0.0012 && Math.abs(r[1] / 1e6 - la) < 0.0012)) : osmB.p, path, groundAt, taken0, rng(5151), { minRoad: course.parkMinRoad }) : null; // 지상 주차장의 차 (cars.js)
+  const parked = kr && osmB?.p ? buildParkedCars(group, course.parkSkip ? osmB.p.filter((r) => !course.parkSkip.some(([lo, la]) => Math.abs(r[0] / 1e6 - lo) < 0.0012 && Math.abs(r[1] / 1e6 - la) < 0.0012)) : osmB.p, path, (x, z) => ({ y: seenY(x, z) }), taken0, rng(5151), { minRoad: course.parkMinRoad }) : null; // 지상 주차장의 차 (cars.js)
   /* 길가 주차 칸(course.curbPark — 2026-12-24 현장 자료 북쪽 해안로 3.1 km: 호수 반대쪽 차로 가장자리에 비스듬한 주차 칸이 줄지어 있고 차가 서 있음): 코스 가장자리 바깥 depth m 띠를 40 m 토막 주차장으로 만들어 차를 채움 */
   const curbIn = (i, sg) => { const C3 = course.curbPark; if (!C3) return false; const d = i * path.step; return C3.sideOf?.[i] === sg && fwdR(C3.ranges).some(([a, b]) => d >= a && d <= b); };
   if (kr && course.curbPark) { const C3 = course.curbPark, lots2 = []; C3.sideOf = new Int8Array(n + 1);
