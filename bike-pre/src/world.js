@@ -598,7 +598,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const o = off + (path.extra ? path.extra[i] : 0) + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
       if (C.roadOnly && sideRoads?.yAt && ![6, 9, 12, 15].some((q) => { const yq = sideRoads.yAt(path.x[i] + (sx / l) * sg * q, path.z[i] + (sz / l) * sg * q); return yq && yq[1] > 0.2; })) continue;
       if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (C.strip ? (taken0 && taken0(x, z, 0)) : (taken && taken(x, z, 0)))) continue; /* strip: 자전거길과 나란한 찻길 사이 띠(옆길 칸이 띠까지 덮어 다 빠졌음 — 2026-12-24) */
-      putTree(x, z, 0.8 + rand() * 0.25, groundObj(x, z), true, KIND.cherry);
+      if (C.pine && rand() < C.pine) putTree(x, z, 0.9 + rand() * 0.3, groundObj(x, z), false); /* 소나무 섞기(2021 한바퀴 영상 동·남쪽 둘레 — 큰 소나무가 벚나무 사이사이) */
+      else putTree(x, z, 0.8 + rand() * 0.25, groundObj(x, z), true, KIND.cherry);
     }
   }
   // 띠 가로등(course.stripLamp — 2026-12-24 로드뷰 서쪽 경포로: 자전거길과 찻길 사이 띠에 회색 가로등이 찻길 쪽으로 팔을 뻗음): 찻길이 나란한 쪽에만
