@@ -514,7 +514,16 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   const taken0 = osmAll ? footprintGrid(osmAll, path, 6) : null;
   const taken = sideRoads ? (x, z, r) => (taken0 ? taken0(x, z, r) : false) || sideRoads.hit(x, z, Math.min(r || 0, 3)) : taken0; /* 나무·가짜 건물은 건물 자리와 갈림길을 함께 피함 */
-  const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken0, rng(5151)) : null; // 지상 주차장의 차 (cars.js)
+  const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken0, rng(5151), { minRoad: course.parkMinRoad }) : null; // 지상 주차장의 차 (cars.js)
+  /* 길가 주차 칸(course.curbPark — 2026-12-24 로드뷰 북쪽 해안로 3.1 km: 호수 반대쪽 차로 가장자리에 비스듬한 주차 칸이 줄지어 있고 차가 서 있음): 코스 가장자리 바깥 depth m 띠를 40 m 토막 주차장으로 만들어 차를 채움 */
+  const curbIn = (i, sg) => { const C3 = course.curbPark; if (!C3) return false; const d = i * path.step; return C3.sideOf?.[i] === sg && fwdR(C3.ranges).some(([a, b]) => d >= a && d <= b); };
+  if (kr && course.curbPark) { const C3 = course.curbPark, lots2 = []; C3.sideOf = new Int8Array(n + 1);
+    for (const [a, b] of fwdR(C3.ranges)) for (let d = a; d < b; d += 40) { const i = Math.min(n, Math.round(d / path.step)), j = Math.min(n, Math.round(Math.min(b, d + 38) / path.step)); let sx = path.z[Math.min(n, i + 1)] - path.z[Math.max(0, i - 1)], sz = -(path.x[Math.min(n, i + 1)] - path.x[Math.max(0, i - 1)]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      let lake = 0; for (const s2 of [1, -1]) for (const q of [10, 20, 30, 40]) { const LL = lakes.length && lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q); if (!lake && LL && !LL.sea) lake = s2; } const sg = -(lake || 1);
+      for (let k = i; k <= j; k++) C3.sideOf[k] = sg;
+      const ring = []; for (const [kk, oo] of [[i, 0.3], [j, 0.3], [j, C3.depth || 5.2], [i, C3.depth || 5.2]]) { const h0 = STREET.roadHalf + (path.extra ? path.extra[kk] : 0) + oo; let tx = path.z[Math.min(n, kk + 1)] - path.z[Math.max(0, kk - 1)], tz = -(path.x[Math.min(n, kk + 1)] - path.x[Math.max(0, kk - 1)]); const tl = Math.hypot(tx, tz) || 1; ring.push(path.lonlat(path.x[kk] + tx / tl * sg * h0, path.z[kk] + tz / tl * sg * h0)); }
+      const r = [Math.round(ring[0][0] * 1e6), Math.round(ring[0][1] * 1e6)]; for (let k = 1; k < 4; k++) r.push(Math.round(ring[k][0] * 1e6) - Math.round(ring[k - 1][0] * 1e6), Math.round(ring[k][1] * 1e6) - Math.round(ring[k - 1][1] * 1e6)); lots2.push(r); }
+    buildParkedCars(group, lots2, path, groundAt, null, rng(5252), { minRoad: 0.3, oneRow: true }); }
   const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   // 나무
@@ -587,9 +596,21 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     for (const [a, b] of fwdR(C.ranges || [[0, path.n * path.step]])) for (const sg of [-1, 1]) for (let d = a + (sg > 0 ? 0 : gap / 2); d < b; d += gap) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
       const o = off + (path.extra ? path.extra[i] : 0) + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
-      if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (taken && taken(x, z, 0))) continue;
+      if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (C.strip ? (taken0 && taken0(x, z, 0)) : (taken && taken(x, z, 0)))) continue; /* strip: 자전거길과 나란한 찻길 사이 띠(옆길 칸이 띠까지 덮어 다 빠졌음 — 2026-12-24) */
       putTree(x, z, 0.8 + rand() * 0.25, groundObj(x, z), true, KIND.cherry);
     }
+  }
+  // 띠 가로등(course.stripLamp — 2026-12-24 로드뷰 서쪽 경포로: 자전거길과 찻길 사이 띠에 회색 가로등이 찻길 쪽으로 팔을 뻗음): 찻길이 나란한 쪽에만
+  if (course.stripLamp && sideRoads) {
+    const SL = course.stripLamp, LP2 = [];
+    for (const [a, b] of fwdR(SL.ranges)) for (let d = a; d < b; d += SL.gap || 30) {
+      const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      for (const sg of [-1, 1]) { let road = false; for (const q of [6, 9, 12, 15]) { const yq = sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q); if (yq && yq[1] > 0.2) { road = true; break; } } if (!road) continue;
+        const o = STREET.roadHalf + (path.extra ? path.extra[i] : 0) + (SL.off ?? 1.9), x = path.x[i] + sx * sg * o, z = path.z[i] + sz * sg * o; LP2.push([x, groundObj(x, z), z, Math.atan2(sx * sg, sz * sg)]); } }
+    if (LP2.length) { const gm = new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.5, metalness: 0.4 }), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+      const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.1, 7, 8).translate(0, 3.5, 0), gm, LP2.length), arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.08, 1.8).translate(0, 6.9, 0.9), gm, LP2.length), head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.12, 0.6).translate(0, 6.85, 1.8), new THREE.MeshStandardMaterial({ color: 0xd8dcdf, emissive: 0xfff0c8, emissiveIntensity: 0.15 }), LP2.length);
+      LP2.forEach(([x, y, z, ry], k) => { q4.setFromAxisAngle(up, ry); m4.compose(new THREE.Vector3(x, y, z), q4, one); pole.setMatrixAt(k, m4); arm.setMatrixAt(k, m4); head.setMatrixAt(k, m4); });
+      for (const o of [pole, arm, head]) { o.name = 'stripLamp'; o.castShadow = o === pole; group.add(o); } }
   }
   // 경계수(course.hedge — 2026-12-21 무무 님 로드뷰 비교 「도로와 자전거길 사이에 경계수가 분명 있다」): 코스와 나란한 찻길(옆길) 쪽에만,
   // 길 가장자리에서 off m 밖에 낮은 생울타리(높이 0.7 m·폭 0.8 m, 늘푸른 회양목 빛). 옆길이 가로지르는 자리(입구)는 비움. ranges = [[시작 m, 끝 m]…]
@@ -635,7 +656,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     for (const [a, b] of fwdR(W2.ranges)) for (const sg of [1, -1]) { let prev = -1;
       for (let d = a; d <= b; d += path.step) { const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         if ((sideRoads?.gaps || []).some(([g0, g1]) => i >= g0 && i <= g1)) { prev = -1; continue; }
-        const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0), y = path.y[i] + 0.12 + 0.12, base = P2.length / 3;
+        const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0) + (curbIn(i, sg) ? (course.curbPark.depth || 5.2) : 0), y = path.y[i] + 0.12 + 0.12, base = P2.length / 3; /* 길가 주차 칸이 있는 쪽은 보도가 그 바깥 */
         for (const o of [h0, h0 + (W2.w || 2.5)]) { P2.push(path.x[i] + sx * sg * o, y, path.z[i] + sz * sg * o); cc.setHex(0xb8b5ae).offsetHSL(0, 0, ((d * 7) % 3) * 0.01); C2.push(cc.r, cc.g, cc.b); }
         if (prev >= 0) I2.push(prev, base, prev + 1, prev + 1, base, base + 1); prev = base; } }
     if (I2.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3)); g2.setIndex(I2); g2.computeVertexNormals();
@@ -852,7 +873,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const half = (STREET.roadHalf || 4) + 1.2;
     const spots = placeReeds({ polys: R.polys, band: R.band || [0.3, 6], bandIf: R.bandIf, bandFar: R.bandFar, wide: R.wide, wetFar: R.wetFar, wideDense: R.wideDense, waterDist: (x, z) => { const w = waterDist(x, z); return w[1] && w[1].sea ? [Infinity] : w; }, lakeAt: (x, z) => lakeAt(x, z), fwd, inv: (x, z) => path.lonlat(x, z),
       ground: (x, z) => groundFine(x, z).y, bbox: (() => { const g = 10 + (R.bandFar || 0); return { x0: x0 - g, x1: x1 + g, z0: z0 - g, z1: z1 + g }; })(), /* 넓은 갈대밭(bandFar)은 호수 상자 밖까지 — 서쪽 물가가 호수 상자 끝이라 안 깔렸음 */ step: (R.step || 1.5) * (LOW_DETAIL ? 1.45 : 1), max: R.max || 24000,
-      avoid: (x, z) => path.nearest(x, z).dist < half || !!sideRoads?.hit(x, z, 1.2) });
+      avoid: (x, z) => path.nearest(x, z).dist < half || !!sideRoads?.hit(x, z, 1.2) || !!(parked && parked.inLot(x, z)) }); /* 주차장 안에는 갈대 없음(2.1 km 흙 주차장 — 로드뷰 2026-12-24) */
     if (spots.length) group.add(makeReeds(spots, TIME));
     if (typeof window !== 'undefined') window.__reeds = spots.length / 6;
   }

@@ -28,7 +28,7 @@ function inPoly(pts, x, z) {
 }
 
 /** 주차장 자료 p: [[경도×1e6, 위도×1e6, Δ경도, Δ위도, …], …] → 차를 세움. 반환: { count, inLot(x,z) } */
-export function buildParkedCars(group, lots, path, groundAt, taken, rand) {
+export function buildParkedCars(group, lots, path, groundAt, taken, rand, opt = {}) { /* opt.minRoad: 길가 주차 칸(코스 바로 옆)은 작게 — 2026-12-24 강릉 해안로 */
   const polys = [], spots = [];
   for (const r of lots) {
     let lo = r[0], la = r[1]; const ring = [path.ll(lo / 1e6, la / 1e6)];
@@ -45,14 +45,14 @@ export function buildParkedCars(group, lots, path, groundAt, taken, rand) {
     // 가장 긴 변 방향(u)과 그 직각(v) 격자: 차는 v 방향으로 길게(앞뒤), u 방향으로 나란히
     const ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.hypot(x1 - x0, z1 - z0) / 2 + 3;
     const half = (L, W, x, z, a, b) => [x + ux * a * W + vx * b * L, z + uz * a * W + vz * b * L];
-    for (let j = 0, b = -R; b <= R; j++, b = -R + j * CARS.slotL + Math.floor(j / 2) * 6) { // 두 줄마다 6 m 통로
+    for (let j = 0, b = opt.oneRow ? 0 : -R; b <= R; j++, b = opt.oneRow ? Infinity : -R + j * CARS.slotL + Math.floor(j / 2) * 6) { // 두 줄마다 6 m 통로 (oneRow: 길가 한 줄 — 가운데에 맞춤)
       for (let a = -R; a <= R; a += CARS.slotW) {
         const x = cx + ux * a + vx * b, z = cz + uz * a + vz * b;
         // 차 네 귀퉁이가 모두 주차장 안
         let ok = true;
         for (const [p, q] of [[-0.45, -0.5], [0.45, -0.5], [-0.45, 0.5], [0.45, 0.5]]) { const [px, pz] = half(4.6, 2.0, x, z, p, q); if (!inPoly(ring, px, pz)) { ok = false; break; } }
         if (!ok || rand() > CARS.fill) continue;
-        if (path.nearest(x, z).dist < CARS.minRoad || (taken && taken(x, z, 0))) continue;
+        if (path.nearest(x, z).dist < (opt.minRoad ?? CARS.minRoad) || (taken && taken(x, z, 0))) continue;
         spots.push([x, z, Math.atan2(vz, vx) + (rand() < 0.5 ? Math.PI : 0) + (rand() - 0.5) * 0.06]);
       }
     }
