@@ -514,7 +514,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   const taken0 = osmAll ? footprintGrid(osmAll, path, 6) : null;
   const taken = sideRoads ? (x, z, r) => (taken0 ? taken0(x, z, r) : false) || sideRoads.hit(x, z, Math.min(r || 0, 3)) : taken0; /* 나무·가짜 건물은 건물 자리와 갈림길을 함께 피함 */
-  const parked = kr && osmB?.p ? buildParkedCars(group, osmB.p, path, groundAt, taken0, rng(5151), { minRoad: course.parkMinRoad }) : null; // 지상 주차장의 차 (cars.js)
+  const parked = kr && osmB?.p ? buildParkedCars(group, course.parkSkip ? osmB.p.filter((r) => !course.parkSkip.some(([lo, la]) => Math.abs(r[0] / 1e6 - lo) < 0.0012 && Math.abs(r[1] / 1e6 - la) < 0.0012)) : osmB.p, path, groundAt, taken0, rng(5151), { minRoad: course.parkMinRoad }) : null; // 지상 주차장의 차 (cars.js)
   /* 길가 주차 칸(course.curbPark — 2026-12-24 로드뷰 북쪽 해안로 3.1 km: 호수 반대쪽 차로 가장자리에 비스듬한 주차 칸이 줄지어 있고 차가 서 있음): 코스 가장자리 바깥 depth m 띠를 40 m 토막 주차장으로 만들어 차를 채움 */
   const curbIn = (i, sg) => { const C3 = course.curbPark; if (!C3) return false; const d = i * path.step; return C3.sideOf?.[i] === sg && fwdR(C3.ranges).some(([a, b]) => d >= a && d <= b); };
   if (kr && course.curbPark) { const C3 = course.curbPark, lots2 = []; C3.sideOf = new Int8Array(n + 1);
