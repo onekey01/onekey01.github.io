@@ -591,11 +591,12 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   // 벚나무 줄(course.cherryRow — 2026-12-20 강릉 경포호 「자전거·보행길 + 벚나무 줄」): 코스 양쪽 길가에 gap m 마다 엇갈려 심음.
   // 물 쪽에 걸린 나무는 아래 「물 위·물가 나무 거두기」가 뺌. ranges = [[시작 m, 끝 m]…] (없으면 코스 전체)
-  if (course.cherryRow) {
-    const C = course.cherryRow, gap = C.gap || 10, off = STREET.roadHalf + (C.off ?? 2.2);
+  for (const C of [].concat(course.cherryRow || [])) { /* 배열이면 구간마다 따로(roadOnly: 찻길이 나란한 쪽 띠에만 — 4.1 km 로드뷰, 2026-12-24) */
+    const gap = C.gap || 10, off = STREET.roadHalf + (C.off ?? 2.2);
     for (const [a, b] of fwdR(C.ranges || [[0, path.n * path.step]])) for (const sg of [-1, 1]) for (let d = a + (sg > 0 ? 0 : gap / 2); d < b; d += gap) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1;
       const o = off + (path.extra ? path.extra[i] : 0) + rand() * 0.8, x = path.x[i] + (sx / l) * o * sg, z = path.z[i] + (sz / l) * o * sg;
+      if (C.roadOnly && sideRoads?.yAt && ![6, 9, 12, 15].some((q) => { const yq = sideRoads.yAt(path.x[i] + (sx / l) * sg * q, path.z[i] + (sz / l) * sg * q); return yq && yq[1] > 0.2; })) continue;
       if (path.nearest(x, z).dist < STREET.roadHalf + 1.2 || (C.strip ? (taken0 && taken0(x, z, 0)) : (taken && taken(x, z, 0)))) continue; /* strip: 자전거길과 나란한 찻길 사이 띠(옆길 칸이 띠까지 덮어 다 빠졌음 — 2026-12-24) */
       putTree(x, z, 0.8 + rand() * 0.25, groundObj(x, z), true, KIND.cherry);
     }
@@ -607,8 +608,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
       for (const sg of [-1, 1]) { let road = false; for (const q of [6, 9, 12, 15]) { const yq = sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q); if (yq && yq[1] > 0.2) { road = true; break; } } if (!road) continue;
         const o = STREET.roadHalf + (path.extra ? path.extra[i] : 0) + (SL.off ?? 1.9), x = path.x[i] + sx * sg * o, z = path.z[i] + sz * sg * o; LP2.push([x, groundObj(x, z), z, Math.atan2(sx * sg, sz * sg)]); } }
-    if (LP2.length) { const gm = new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.5, metalness: 0.4 }), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
-      const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.1, 7, 8).translate(0, 3.5, 0), gm, LP2.length), arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.08, 1.8).translate(0, 6.9, 0.9), gm, LP2.length), head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.12, 0.6).translate(0, 6.85, 1.8), new THREE.MeshStandardMaterial({ color: 0xd8dcdf, emissive: 0xfff0c8, emissiveIntensity: 0.15 }), LP2.length);
+    if (LP2.length) { const gm = new THREE.MeshStandardMaterial({ color: 0xb4b9bd, roughness: 0.45, metalness: 0.3 }), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+      const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.14, 8, 8).translate(0, 4, 0), gm, LP2.length), arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.1, 2.2).translate(0, 7.9, 1.1), gm, LP2.length), head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.14, 0.8).translate(0, 7.85, 2.2), new THREE.MeshStandardMaterial({ color: 0xd8dcdf, emissive: 0xfff0c8, emissiveIntensity: 0.15 }), LP2.length);
       LP2.forEach(([x, y, z, ry], k) => { q4.setFromAxisAngle(up, ry); m4.compose(new THREE.Vector3(x, y, z), q4, one); pole.setMatrixAt(k, m4); arm.setMatrixAt(k, m4); head.setMatrixAt(k, m4); });
       for (const o of [pole, arm, head]) { o.name = 'stripLamp'; o.castShadow = o === pole; group.add(o); } }
   }
