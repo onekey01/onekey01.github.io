@@ -641,11 +641,34 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
       for (const sg of [1, -1]) { let edge = 0; for (let q = STREET.roadHalf + 0.6; q < 14; q += 0.3) if (lakeAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q)) { edge = q; break; }
         if (!edge) continue; const k2 = 1 + (rand() < 0.5 ? 1 : 0);
-        for (let k = 0; k < k2; k++) { const q = Math.max(STREET.roadHalf + 0.5, edge - 0.6 + rand() * 0.9), x = path.x[i] + sx * sg * q + (rand() - 0.5) * 0.4, z = path.z[i] + sz * sg * q + (rand() - 0.5) * 0.4; st.push([x, z, 0.5 + rand() * 0.5]); } }
+        for (let k = 0; k < k2; k++) { const q = STREET.roadHalf + (path.extra ? path.extra[i] : 0) + 0.55 + k * 0.7 + rand() * 0.5, /* 길 바로 옆(영상: 길 가장자리에 붙어 줄지음 — 물가 끝에 두니 갈대에 가려 안 보였음) */ x = path.x[i] + sx * sg * q + (rand() - 0.5) * 0.4, z = path.z[i] + sz * sg * q + (rand() - 0.5) * 0.4; st.push([x, z, 0.8 + rand() * 0.5]); } }
     }
     if (st.length) { const g = new THREE.IcosahedronGeometry(0.5, 1).scale(1, 0.62, 0.85), m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xa29d92, roughness: 0.95, flatShading: true }), st.length), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), c4 = new THREE.Color();
       st.forEach(([x, z, sc], k) => { const wet = lakeAt(x, z), y = Math.max(groundObj(x, z), wet ? wet.level : -1e9); q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28); m4.compose(new THREE.Vector3(x, y + sc * 0.12, z), q4, new THREE.Vector3(sc, sc, sc)); m.setMatrixAt(k, m4); m.setColorAt(k, c4.setHex(0xa29d92).offsetHSL(0, 0, (rand() - 0.5) * 0.14)); });
       m.castShadow = m.receiveShadow = true; m.name = 'riprap'; group.add(m); }
+  }
+  // 전망데크(course.viewDecks — 2026-03 「달빛품은 호수정원」 사진: 물가에서 물 위로 나온 네모·팔각 나무데크, 갈색 난간): 정방향 d m 의 물 쪽 물가에 놓음
+  if (course.viewDecks && lakes.length) {
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6e4c38, roughness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: 0x4a3426, roughness: 0.9 });
+    for (const V of course.viewDecks) {
+      const [[a]] = fwdR([[V.d, V.d + 1]]); const i = Math.min(n, Math.round(a / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1);
+      let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      let sg = 0, edge = 0; for (const s2 of [1, -1]) for (let q = 3; q < 40 && !sg; q += 0.5) if (lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q)) { sg = s2; edge = q; }
+      if (!sg) continue;
+      const R = V.kind === 'oct' ? 3.6 : 2.6, cq = edge + R * 0.55, cx = path.x[i] + sx * sg * cq, cz = path.z[i] + sz * sg * cq, wet = lakeAt(cx, cz), y = Math.max(groundObj(path.x[i] + sx * sg * (edge - 1), path.z[i] + sz * sg * (edge - 1)), wet ? wet.level : 0) + 0.55, ry = Math.atan2(sx * sg, sz * sg);
+      const g = new THREE.Group(); g.position.set(cx, y, cz); g.rotation.y = ry; g.name = 'viewDeck';
+      const floor = V.kind === 'oct' ? new THREE.CylinderGeometry(R, R, 0.18, 8) : new THREE.BoxGeometry(R * 2, 0.18, R * 1.6); const fm = new THREE.Mesh(floor, wood); fm.receiveShadow = fm.castShadow = true; g.add(fm);
+      /* 기둥(물속까지)·난간: 둘레를 따라 1.2 m 마다, 물가 쪽 1칸은 드나드는 입구로 비움 */
+      const ring = []; if (V.kind === 'oct') { for (let k = 0; k < 8; k++) { const t = (k + 0.5) / 8 * Math.PI * 2; ring.push([Math.sin(t) * R * 0.97, Math.cos(t) * R * 0.97]); } } else { const w = R * 0.97, h2 = R * 0.78; ring.push([-w, -h2], [-w, h2], [w, h2], [w, -h2]); }
+      for (let k = 0; k < ring.length; k++) { const [x0, z0] = ring[k], [x1, z1] = ring[(k + 1) % ring.length], len = Math.hypot(x1 - x0, z1 - z0), mid = [(x0 + x1) / 2, (z0 + z1) / 2];
+        if (Math.abs(Math.atan2(mid[0], mid[1])) > Math.PI * 0.8) continue; /* 물가 쪽(-z) 한 칸 비움 */
+        const steps = Math.max(1, Math.round(len / 1.2)); for (let s2 = 0; s2 <= steps; s2++) { const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 0.12), dark); p2.position.set(x0 + (x1 - x0) * s2 / steps, 0.5, z0 + (z1 - z0) * s2 / steps); g.add(p2); }
+        for (const hh of [0.5, 0.95]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, len), wood); bar.position.set(mid[0], hh, mid[1]); bar.rotation.y = Math.atan2(x1 - x0, z1 - z0); g.add(bar); } }
+      for (const [px, pz] of [[-R * 0.6, -R * 0.5], [R * 0.6, -R * 0.5], [-R * 0.6, R * 0.5], [R * 0.6, R * 0.5]]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 6), dark); leg.position.set(px, -1.1, pz); g.add(leg); }
+      /* 물가와 잇는 짧은 판 다리 */ const br = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.15, R * 0.9), wood); br.position.set(0, -0.02, -R - R * 0.35); br.receiveShadow = true; g.add(br);
+      if (V.kind === 'oct' && useImp) putTree(cx, cz, 0.7, y, true, KIND.cherry); /* 팔각 데크 가운데 나무(사진) */
+      group.add(g);
+    }
   }
   // 언덕 돌담(course.hillWall — 2026-12-24 로드뷰 출발점 경포대 앞: 찻길 건너편이 풀 언덕이고 밑동에 돌 옹벽): 찻길이 나란한 쪽에서 찻길 바깥 끝을 찾아
   // 1 m 밖에 높이 h m 돌담 + 그 뒤로 올라가는 풀 비탈(폭 slope m, 높이 rise m)과 소나무. ranges = 정방향 [[시작 m, 끝 m]…]
@@ -692,7 +715,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const oo = off + (path.extra ? path.extra[i] : 0), x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo, y = Math.max(groundObj(x, z), path.y[i] - 0.3);
         posts.push([x, y, z]); if (prev) bars.push([prev, [x, y, z]]); prev = [x, y, z]; } }
     if (posts.length) {
-      const wood = new THREE.MeshStandardMaterial({ color: 0x8a4b3c, roughness: 0.85 }), pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.05, 0.12).translate(0, 0.525, 0), wood, posts.length), m4 = new THREE.Matrix4();
+      const wood = new THREE.MeshStandardMaterial({ color: 0x8a4b3c, roughness: 0.85 }), pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.75, 0.12).translate(0, 0.175, 0) /* 아래로 0.7 m 더 박음 — 땅이 낮은 둑길 바깥에서 떠 보였음(float.audit 0.47 m) */, wood, posts.length), m4 = new THREE.Matrix4();
       posts.forEach(([x, y, z], k) => { m4.makeTranslation(x, y, z); pm.setMatrixAt(k, m4); }); pm.castShadow = true; pm.name = 'rail'; group.add(pm);
       const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.08, 1), wood, bars.length * 2), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); let k = 0;
       for (const [[ax, ay, az], [bx, by, bz]] of bars) { const L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(bx - ax, bz - az); q4.setFromAxisAngle(up, ry);
@@ -701,13 +724,14 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     }
   }
   // 찻길 구간 보도(course.walk — 2026-12-21 로드뷰: 해안로·창해로 양옆 회색 보도블록): 길 가장자리 + 연석 0.12 m, 폭 w. 옆길 입구는 끊음
-  if (course.walk) {
-    const W2 = course.walk, P2 = [], I2 = [], C2 = [], cc = new THREE.Color();
+  for (const W2 of [].concat(course.walk || [])) { /* 배열이면 구간마다 따로: side 'lake'|'land' 한쪽만, flat 연석 없이, color (벽돌 보도 — 2021 한바퀴 영상) */
+    const P2 = [], I2 = [], C2 = [], cc = new THREE.Color();
     for (const [a, b] of fwdR(W2.ranges)) for (const sg of [1, -1]) { let prev = -1;
       for (let d = a; d <= b; d += path.step) { const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         if ((sideRoads?.gaps || []).some(([g0, g1]) => i >= g0 && i <= g1)) { prev = -1; continue; }
-        const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0) + (curbIn(i, sg) ? (course.curbPark.depth || 5.2) : 0), y = path.y[i] + 0.12 + 0.12, base = P2.length / 3; /* 길가 주차 칸이 있는 쪽은 보도가 그 바깥 */
-        for (const o of [h0, h0 + (W2.w || 2.5)]) { P2.push(path.x[i] + sx * sg * o, y, path.z[i] + sz * sg * o); cc.setHex(0xb8b5ae).offsetHSL(0, 0, ((d * 7) % 3) * 0.01); C2.push(cc.r, cc.g, cc.b); }
+        if (W2.side && lakes.length) { let lk = false; for (const q of [5, 9, 14, 20]) if (lakeAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q)) { lk = true; break; } if (lk !== (W2.side === 'lake')) { prev = -1; continue; } }
+        const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0) + (curbIn(i, sg) ? (course.curbPark.depth || 5.2) : 0), y = path.y[i] + (W2.flat ? 0.04 : 0.24), base = P2.length / 3; /* 길가 주차 칸이 있는 쪽은 보도가 그 바깥 */
+        for (const o of [h0, h0 + (W2.w || 2.5)]) { P2.push(path.x[i] + sx * sg * o, y, path.z[i] + sz * sg * o); cc.setHex(W2.color ?? 0xb8b5ae).offsetHSL(0, 0, ((d * 7) % 3) * 0.01); C2.push(cc.r, cc.g, cc.b); }
         if (prev >= 0) I2.push(prev, base, prev + 1, prev + 1, base, base + 1); prev = base; } }
     if (I2.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3)); g2.setIndex(I2); g2.computeVertexNormals();
       const wm = new THREE.Mesh(g2, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })); wm.receiveShadow = true; wm.name = 'courseWalk'; wm.userData.walk = true; group.add(wm); }
