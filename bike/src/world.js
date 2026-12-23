@@ -632,6 +632,40 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       hm.castShadow = hm.receiveShadow = true; hm.name = 'hedge'; group.add(hm);
     }
   }
+  // 언덕 돌담(course.hillWall — 2026-12-24 로드뷰 출발점 경포대 앞: 찻길 건너편이 풀 언덕이고 밑동에 돌 옹벽): 찻길이 나란한 쪽에서 찻길 바깥 끝을 찾아
+  // 1 m 밖에 높이 h m 돌담 + 그 뒤로 올라가는 풀 비탈(폭 slope m, 높이 rise m)과 소나무. ranges = 정방향 [[시작 m, 끝 m]…]
+  if (course.hillWall && sideRoads && sideRoads.yAt) {
+    const HW = course.hillWall, h = HW.h ?? 1.6, sw = HW.slope ?? 14, rise = HW.rise ?? 7, seg = 2.0, segs = [];
+    for (const [a, b] of fwdR(HW.ranges || [])) for (let d = a; d < b; d += seg) {
+      const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+      for (const sg of [-1, 1]) {
+        if (lakes.length && lakeAt(path.x[i] + sx * sg * 8, path.z[i] + sz * sg * 8)) continue;
+        let inRoad = false, edge = 0; for (let q = 4; q < 40; q += 0.5) { const yq = sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q), on = !!(yq && yq[1] > 0.2); if (on) inRoad = true; else if (inRoad) { edge = q; break; } }
+        if (!edge) continue;
+        const oo = edge + 1.0, x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo;
+        if ((sideRoads.gaps || []).some(([g0, g1]) => i >= g0 - 1 && i <= g1 + 1) || (taken0 && taken0(x, z, 0.5))) continue;
+        segs.push([x, z, sx * sg, sz * sg, Math.atan2(path.x[i1] - path.x[i0], path.z[i1] - path.z[i0]), d, sg]);
+      }
+    }
+    if (segs.length) {
+      const wg = new THREE.BoxGeometry(0.6, h, seg + 0.1).translate(0, h / 2, 0), wm = new THREE.InstancedMesh(wg, new THREE.MeshStandardMaterial({ color: 0x8e8778, roughness: 0.98, map: TEX.rock || null }), segs.length);
+      /* 비탈: 이어지는 돌담 위 가장자리 → 바깥 sw m·높이 +rise m 를 잇는 한 장의 띠(조각 쐐기는 계단처럼 보였음 — 2026-12-24 확인) */
+      const vtx = [], col = [], idx = [], m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), c4 = new THREE.Color(), K = 4;
+      let prev = null;
+      segs.forEach(([x, z, ox, oz, ry, d, sg], k) => {
+        const y = groundObj(x, z); q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry);
+        m4.compose(new THREE.Vector3(x, y - 0.1, z), q4, new THREE.Vector3(1, 0.95 + rand() * 0.1, 1)); wm.setMatrixAt(k, m4);
+        const base = vtx.length / 3;
+        for (let j = 0; j <= K; j++) { const t = j / K, w = 0.3 + t * sw, px = x + ox * w, pz = z + oz * w, py = Math.max(y + h - 0.1 + rise * Math.sin(t * Math.PI / 2) , groundObj(px, pz) + 0.05); vtx.push(px, py, pz); c4.setHex(0x8a9258).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06); col.push(c4.r, c4.g, c4.b); }
+        if (prev && prev.sg === sg && Math.abs(prev.d - d) <= 2.6) for (let j = 0; j < K; j++) { const a0 = prev.base + j, a1 = a0 + 1, b0 = base + j, b1 = b0 + 1; idx.push(a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0); }
+        prev = { base, sg, d };
+        if (useImp && k % 3 === 0) { const t = 0.3 + rand() * 0.6, tx = x + ox * (0.3 + t * sw), tz = z + oz * (0.3 + t * sw); putTree(tx, tz, 0.8 + rand() * 0.4, y + h + rise * Math.sin(t * Math.PI / 2) - 0.3, rand() < 0.4, rand() < 0.4 ? KIND.cherry : undefined); }
+      });
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(vtx, 3)); rg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); rg.setIndex(idx); rg.computeVertexNormals();
+      const smm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+      wm.castShadow = wm.receiveShadow = smm.receiveShadow = true; wm.name = 'hillWall'; smm.name = 'hillSlope'; group.add(wm, smm);
+    }
+  }
   // 호숫가 난간(course.rail — 2026-12-21 로드뷰: 동쪽 다리 옆·북서쪽 경포로 호수 쪽에 붉은 갈색 나무 난간): 물 쪽에만, 길 가장자리에서 off m 밖. 기둥 2 m 마다 + 가로대 2줄
   if (course.rail) {
     const R2 = course.rail, off = STREET.roadHalf + (R2.off ?? 0.6), posts = [], bars = [];
