@@ -502,6 +502,11 @@ function hud() {
   $('hXp').textContent = `+${rideXp()} 경험치`;
 }
 
+/** 코스 잠금은 여기 한 곳에서만 정함: 잠겼으면 필요한 레벨, 아니면 0. 시험 모드에서는 레벨과 관계없이 모두 열림(2026-12-24 무무 님) — 시험 주행은 기록·경험치가 없어 레벨 규칙은 그대로. __unlockAll: 자동 시험용 */
+const underLv = (c) => { const n = unlockLv(c); return levelOf(prof.xp).level < n ? n : 0; };
+const lockOf = (c) => (window.__unlockAll || cfg.test ? 0 : underLv(c));
+/** 시험 모드 덕분에만 열린 코스면 원래 필요한 레벨 */
+const testOpen = (c) => (!window.__unlockAll && cfg.test ? underLv(c) : 0);
 function levelPop(L) {
   $('lvNum').textContent = L;
   const opened = COURSES.filter((c) => unlockLv(c) === L && c.tab !== '해외').map((c) => c.name); /* 이 레벨에 열리는 코스 */
@@ -524,17 +529,17 @@ function renderMenu() {
     const rev = c.kind === 'loop' && (cfg.dirs || {})[c.id] === 'rev', rk = c.id + (rev ? '@rev' : ''), cd = withDir(c, rev ? 'rev' : 'fwd');
     const st = courseStats(cd), best = prof.best[rk];
     const one = c.kind === 'outback' && c.real, dl = c.oneway ? '실내 · 한 방향' : c.kind === 'loop' ? dirLabels(c)[rev ? 1 : 0][0] : '';
-    const need = unlockLv(c), lock = !window.__unlockAll && levelOf(prof.xp).level < need; /* 잠긴 코스 (__unlockAll: 자동 시험용) */
+    const need = unlockLv(c), lock = lockOf(c), tst = testOpen(c);
     const el = document.createElement('div'); el.className = 'course' + (i === cfg.course ? ' sel' : '') + (lock ? ' locked' : '');
     /* 2026-12-08 무무 님: 「지역명 눌렀을 때 나오는 하단의 정보들은 중복이 되기에 나올 필요가 없고 목록화」 — 고도 그림·설명은 왼쪽 정보창에만, 여기는 한 줄 목록. 12:38 「목록에 편도거리, 화살표 거리 표시하지 마. 왼쪽의 코스 정보에 표기된 사항들이야」 → 이름 + 잠금/기록만 */
-    el.innerHTML = `<span class="cname">${c.flag || ''} ${c.name}</span><span class="cbest">${lock ? `🔒 Lv ${need}` : best ? fmtTime(best) : prof.done[rk] ? '✓ 완주' : '첫 완주 +30'}</span>`;
-    el.title = lock ? `레벨 ${need}에 열려요` : best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '완주함' : '첫 완주 보너스 +30';
+    el.innerHTML = `<span class="cname">${c.flag || ''} ${c.name}</span><span class="cbest">${lock ? `🔒 Lv ${need}` : tst ? `🧪 시험 (Lv ${need})` : best ? fmtTime(best) : prof.done[rk] ? '✓ 완주' : '첫 완주 +30'}</span>`;
+    el.title = lock ? `레벨 ${need}에 열려요` : tst ? `시험 모드라 열렸어요 (원래는 레벨 ${need})` : best ? (one ? '내 최고 오르막 ' : '내 최고 ') + fmtTime(best) : prof.done[rk] ? '완주함' : '첫 완주 보너스 +30';
     /* 2026-12-08 무무 님: 「순서를 달리기 누른 후 방향을 묻는 창이 나와야 자연스러울 것」 — 고를 때는 마지막에 고른 방향으로 바로 불러옴 */
     el.onclick = () => { if (cfg.course !== i) { el.classList.add('loading'); const pr = new Promise((res) => setTimeout(async () => { try { await loadCourse(i); ride.d = 0; renderMenu(); toast(wxText(), 3000); } finally { res(); } }, 30)); courseIntro(i, pr); } };
     box.appendChild(el);
   });
   $('btnTest').classList.toggle('on', cfg.test);
-  { const need = unlockLv(course), lock = !window.__unlockAll && levelOf(prof.xp).level < need; $('btnRide').classList.toggle('locked', lock); $('rideLock').textContent = lock ? `🔒 레벨 ${need}에 열려요` : ''; } /* 2026-12-08 무무 님: 달리기 단추 아래에 */
+  { const lock = lockOf(course); $('btnRide').classList.toggle('locked', !!lock); $('rideLock').textContent = lock ? `🔒 레벨 ${lock}에 열려요` : testOpen(course) ? '🧪 시험 주행 — 기록·경험치는 남지 않아요' : ''; } /* 2026-12-08 무무 님: 달리기 단추 아래에 */
   renderCourseInfo();
 }
 /** 코스 고르기 화면의 왼쪽 설명 창: 지금 고른 코스의 이름·한 줄 소개·고도 그림·수치·방향·날씨·내 기록 (있는 자료만 보여 줌 — 새 소개 글·난이도 등급은 정해진 기준이 없어 넣지 않음) */
@@ -547,7 +552,7 @@ function renderCourseInfo() {
   rows.push(['지도', c.real ? '실제 지도' : '가상 코스']); if (!c.indoor) rows.push(['날씨', wxText()]);
   if (best) rows.push([one ? '내 최고 오르막' : '내 최고 기록', fmtTime(best)]);
   $('ciBody').innerHTML = `<h2>${c.flag || ''} ${c.name}</h2><div class="cs">${c.sub}${c.note ? '<br>' + c.note : ''}</div><canvas width="560" height="168"></canvas>
-    <dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="cb">${!window.__unlockAll && levelOf(prof.xp).level < unlockLv(c) ? `🔒 레벨 ${unlockLv(c)}에 열려요` : best || prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
+    <dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="cb">${lockOf(c) ? `🔒 레벨 ${lockOf(c)}에 열려요` : testOpen(c) ? `🧪 시험 모드라 열렸어요 (원래는 레벨 ${testOpen(c)})` : best || prof.done[rk] ? '' : '첫 완주 보너스 +30'}</div>`;
   drawProfile($('ciBody').querySelector('canvas'), cd);
 }
 
@@ -615,8 +620,8 @@ const exitApp = async () => {
 let introRun = null;
 function courseIntro(i, loading) {
   if (cfg.intro === false) return;
-  const c0 = COURSES[i], c = withDir(c0, (cfg.dirs || {})[c0.id]), need = unlockLv(c0), lock = !window.__unlockAll && levelOf(prof.xp).level < need, st = courseStats(c);
-  const base = { root: $('intro'), title: `${c0.flag || ''} ${c0.name}`, sub: `${c0.kind === 'outback' && c0.real ? '편도 ' + (c0.len / 1000).toFixed(1) : (c0.length / 1000).toFixed(1)} km · 오르막 ${st.climb} m · 최대 경사 ${st.maxGrade.toFixed(0)}%${c0.kind === 'loop' ? ' · 순환' : c0.kind === 'outback' ? ' · 왕복' : ''}`, desc: c0.desc || c0.sub, lock: lock ? `🔒 레벨 ${need}에 열려요` : '' };
+  const c0 = COURSES[i], c = withDir(c0, (cfg.dirs || {})[c0.id]), lock = lockOf(c0), st = courseStats(c);
+  const base = { root: $('intro'), title: `${c0.flag || ''} ${c0.name}`, sub: `${c0.kind === 'outback' && c0.real ? '편도 ' + (c0.len / 1000).toFixed(1) : (c0.length / 1000).toFixed(1)} km · 오르막 ${st.climb} m · 최대 경사 ${st.maxGrade.toFixed(0)}%${c0.kind === 'loop' ? ' · 순환' : c0.kind === 'outback' ? ' · 왕복' : ''}`, desc: c0.desc || c0.sub, lock: lock ? `🔒 레벨 ${lock}에 열려요` : '' };
   introRun?.stop();
   if (c.real && c.pts) { introRun = playIntro({ ...base, lonlat: c.pts, tile: c.country === 'KR' ? liveUrl : null, ready: loading }); return; }
   loading.then(() => { if (cfg.course !== i || mode !== 'menu' || !world?.path) return; const P = world.path, xy = []; for (let j = 0; j <= P.n; j += Math.max(1, Math.floor(P.n / 600))) xy.push([P.x[j], P.z[j]]); introRun = playIntro({ ...base, xy, ready: true }); }); /* 가상 코스: 위성사진이 없어 다 지은 뒤 길 모양으로 */
@@ -978,10 +983,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function startRide() {
   introRun?.stop();
-  { const need = unlockLv(course); if (!window.__unlockAll && levelOf(prof.xp).level < need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요`, 2600); return; } } /* 잠긴 코스는 출발 못 함(시험 주행 포함) */
+  { const need = lockOf(course); if (need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요 · 시험 모드에서는 바로 달릴 수 있어요`, 3200); return; } } /* 잠긴 코스는 출발 못 함(시험 모드는 예외) */
   { const base = COURSES[cfg.course]; if (base.kind === 'loop' && !base.oneway && !startRide.dirOk) { openDir(base, cfg.course, () => { startRide.dirOk = true; try { startRide(); } finally { startRide.dirOk = false; } }); return; } } /* 순환 코스: 달리기를 누른 뒤 방향을 물음 */
   goLandscape();
-  resetRide(); simT = 0; P.cam.set(0, 0, 0); P.look.set(0, 0, 0);
+  resetRide(); if (cfg.test && !window.__recTest) ride.test = true; /* 출발 직후 시험 모드를 꺼도 시험 주행으로 남게 */ simT = 0; P.cam.set(0, 0, 0); P.look.set(0, 0, 0);
   mode = 'ride'; document.body.dataset.screen = 'ride';
   keepAwake(true);
   if (!cfg.test && BT.sensor.state !== 'on') bt.resume(); /* 지난번 센서가 꺼져 있다가 켜졌을 수 있음 */
@@ -1125,7 +1130,7 @@ function applyTest() {
   document.querySelectorAll('#testModes button').forEach((b) => b.classList.toggle('sel', b.dataset.m === cfg.testMode));
   $('simWrap').style.display = cfg.testMode === 'manual' ? 'flex' : 'none';
 }
-const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내요' : '시험 모드 꺼짐 — 센서 값을 써요'); };
+const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); if (mode === 'menu') renderMenu(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내고, 모든 코스가 열려요' : '시험 모드 꺼짐 — 센서 값을 써요'); };
 $('btnTest').onclick = toggleTest; $('btnTest2').onclick = toggleTest;
 document.querySelectorAll('#testModes button').forEach((b) => (b.onclick = () => { cfg.testMode = b.dataset.m; simT = 0; saveCfg(); applyTest(); }));
 /* 「⚡ 번개」 시험 단추는 없앰 (2026-12-07 무무 님: 「번개버튼이 왜 있는지 모르겠어」) — 천둥번개는 실제 날씨가 뇌우일 때만 저절로 */
