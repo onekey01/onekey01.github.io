@@ -884,7 +884,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       tk.forEach(([i, sx, sz], k) => { q4.setFromAxisAngle(up, Math.atan2(sx, sz) + Math.PI / 2); m4.compose(new THREE.Vector3(path.x[i] + (path.x[i + 1] - path.x[i]) * 0.6, path.y[i] + 0.135, path.z[i] + (path.z[i + 1] - path.z[i]) * 0.6), q4, new THREE.Vector3(1, 1, 1)); tm.setMatrixAt(k, m4); }); tm.name = 'tactile'; group.add(tm); }
   }
   /* 코스 길 가장자리(찻길 구간은 넓은 폭 + 보도)에서 떨어진 거리 — 자전거길 폭으로만 재면 넓은 찻길·보도 위에 나무가 섰음(2026-12-24) */
-  const clearOf = (x, z) => { const nr = path.nearest(x, z); return nr.dist - STREET.roadHalf - (path.extra ? path.extra[nr.i] : 0) - Math.max(lakeWalkW(nr.i), landWalkW(nr.i), path.extra && path.extra[nr.i] > 0.5 ? 2.7 : 0); };
+  const clearOf = (x, z) => { const nr = path.nearest(x, z); return nr.dist /* 넓은 구간의 더한 폭은 이미 빠진 거리 */ - STREET.roadHalf - Math.max(lakeWalkW(nr.i), landWalkW(nr.i), path.extra && path.extra[nr.i] > 0.5 ? 2.7 : 0); };
   // 길 따라 이어지는 숲(course.woods: [{ ranges 정방향, from·to 길 중심에서 m, sp 간격, pine 소나무 비율, side 'land'|'lake' }]) — 항공사진에서 숲인데 듬성듬성했던 자리(2026-12-24 무무 님 「공터도 너무 많고」). 간격·비율은 Claude 판단
   if (course.woods && useImp) for (const V of course.woods) for (const [a, b] of fwdR(V.ranges)) for (let d = a; d < b; d += V.sp) for (let o = V.from; o < V.to; o += V.sp) {
     const i = Math.min(n, Math.max(0, Math.round((d + (rand() - 0.5) * V.sp * 0.9) / path.step))), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l; const ls = lakeSideOf(i); if (!ls) continue;
