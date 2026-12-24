@@ -578,8 +578,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
   if (course.ribbon) { path.sideW = 12; path.wetAt = (x, z) => { const L = lakeAt(x, z); return !!L && !L.sea; }; path.noLines = (course.noLines || []).map(([lo, la, q]) => [...path.ll(lo, la), q]); }
-  else if (course.roadPoly) { path.sideW = 6; path.noLines = []; } /* 산길 코스: 찻길을 한 도형으로만(물가 띠·평지 고르기는 없음). 남산 2026-12-24 밤 */
-  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
+  else if (course.roadPoly) { path.sideW = 6; path.noLines = []; path.flatPlaza = !!course.flatPlaza; if (course.noShop) path.noShop = (x, z) => { const d = path.nearest(x, z).i * path.step; return course.noShop.some(([a, b]) => d >= a && d <= b); }; } /* 산길 코스: 찻길을 한 도형으로만(물가 띠·평지 고르기는 없음). 남산 2026-12-24 밤 */
+  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, course.extraAreas ? [...(osmB.a || []), ...course.extraAreas] : osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   if (sideRoads && bankOn) { srY = sideRoads.yAt; if (sideRoads.low) srLow = sideRoads.low; } /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps, union: course.roadPoly ? sideRoads?.union || [] : null }) : null;
 
@@ -1269,6 +1269,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     group.add(gate(path, d, '⛰ ' + course.summit, 0xd62d50));
   }
   for (const T of path.turns || []) group.add(gate(path, T - 8, '↩ ' + (course.turnName || '반환점'), 0xd62d50)); // 순환 코스 속 반환점 표지
+  if (course.cityFar && terr) group.add(cityFar(path, groundAt, { x0: b.minX - margin, x1: b.maxX + margin, z0: b.minZ - margin, z1: b.maxZ + margin }));
   if (course.landmark && path.proj) {
     const [lx, lz] = path.ll(...course.landmark.ll), ly = heightAt(lx, lz);
     group.add(landmark(course.landmark.type, lx, ly, lz));
@@ -1476,6 +1477,16 @@ function facility(kind) {
   for (const sx of [-2, 2]) add(new THREE.BoxGeometry(1.1, 2.2, 0.06), M(0x3a3f45), sx, 1.1, D / 2 + 0.01);
   if (facTex) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ map: facTex })); sign.position.set(0, 2.15, D / 2 + 0.03); g.add(sign); }
   return g;
+}
+/** 산 아래 멀리 펼쳐진 시내(전망 쪽이 빈 언덕이었음 — 남산 1.44 km, 2026-12-25). 실제 건물 자료가 닿지 않는 먼 곳만 채우는 배경: 네모 건물 + 창 무늬(밤에는 불빛). 실제 배치가 아니라 분위기를 내는 것 */
+function cityFar(path, groundAt, B) {
+  const S = 128, mk = (night) => { const c = document.createElement('canvas'); c.width = S; c.height = S * 2; const g = c.getContext('2d'); g.fillStyle = night ? '#000' : '#fff'; g.fillRect(0, 0, S, S * 2); let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let y = 0; y < 20; y++) for (let x = 0; x < 9; x++) { const v = r(); if (night) { if (v < 0.42) continue; g.fillStyle = v > 0.8 ? '#ffe3b0' : v > 0.6 ? '#ffd08a' : '#cfe0ff'; } else g.fillStyle = v > 0.5 ? '#8b98a3' : '#a3aeb6'; g.fillRect(3 + x * 14, 5 + y * 12.6, 9, 7.4); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  let s = 90210; const R = () => (s = (s * 16807) % 2147483647) / 2147483647, L = [], cx = (B.x0 + B.x1) / 2, cz = (B.z0 + B.z1) / 2; const inT = (x, z) => x > B.x0 + 15 && x < B.x1 - 15 && z > B.z0 + 15 && z < B.z1 - 15;
+  for (let k = 0; k < 30000 && L.length < 2600; k++) { const a = R() * 6.28318, rr = 500 + 2300 * Math.pow(R(), 0.8), x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr, nd = path.nearest(x, z).dist; if (nd < 520) continue; let y = 34; if (inT(x, z)) { const g = groundAt(x, z); if (g.y > 88 || g.forest > 0.35) continue; if (Math.abs(groundAt(x + 25, z).y - g.y) > 5 || Math.abs(groundAt(x, z + 25).y - g.y) > 5) continue; y = g.y; } else if (x > B.x0 - 40 && x < B.x1 + 40 && z > B.z0 - 40 && z < B.z1 + 40) continue;
+    const hi = Math.sin(x * 0.0021 + 1.3) * Math.sin(z * 0.0024 + 0.4) > 0.25, h = hi ? 40 + R() * 90 : R() < 0.75 ? 9 + R() * 14 : 25 + R() * 35, w = h > 38 ? 18 + R() * 16 : 11 + R() * 16; L.push([x, y, z, w, h, h > 38 ? 14 + R() * 12 : 10 + R() * 12, Math.floor(x / 420 + z / 610) * 0.37]); }
+  const day = mk(false), nit = mk(true), geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = new THREE.MeshLambertMaterial({ map: day }); mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = NIGHT; sh.uniforms.tNit = { value: nit }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTp = normal.y;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight; uniform sampler2D tNit; varying float vTp;').replace('#include <map_fragment>', 'if (vTp < 0.5) { diffuseColor *= texture2D(map, vMapUv); }').replace('#include <emissivemap_fragment>', 'if (vTp < 0.5) totalEmissiveRadiance += texture2D(tNit, vMapUv).rgb * uNight * 0.75;'); };
+  const im = new THREE.InstancedMesh(geo, mat, L.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pal = [0xdad9d5, 0xc6cacd, 0xe2dccf, 0xb4bbc1, 0xcdb9a6].map((c) => new THREE.Color(c)); L.forEach(([x, y, z, w, h, d, ry], k) => { q.setFromAxisAngle(up, ry); im.setMatrixAt(k, m.compose(new THREE.Vector3(x, y - 3, z), q, new THREE.Vector3(w, h + 3, d))); im.setColorAt(k, pal[Math.floor(R() * 5)]); }); im.name = 'cityFar'; im.frustumCulled = false;
+  const g = new THREE.Group(); g.name = 'cityFar'; g.add(im); const gd = new THREE.Mesh(new THREE.RingGeometry(300, 7000, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x8f918c })); gd.position.set(cx, 26, cz); gd.name = 'cityGround'; g.add(gd); return g;
 }
 function landmark(type, x, y, z) {
   const g = new THREE.Group(); g.position.set(x, y, z);

@@ -241,7 +241,7 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0
     roof.copy(col).multiplyScalar(0.62); if (fl <= 5 && rand() < 0.45) roof.setHex(0x6e9a78); // 낮은 건물 옥상 초록 방수칠
     { /* 밀어낸 점이 촘촘히 남은 곧은 벽을 한 장으로: 간판·발코니가 2 m 씩 끊기지 않게 */
       for (let pass = 0; pass < 3; pass++) for (let k = 0; k < ring.length && ring.length > 4; k++) { const a = ring[(k + ring.length - 1) % ring.length], q = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.1) continue; const d = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L; if (d < (f._cut ? 0.3 : 0.05)) { ring.splice(k, 1); k--; } } }
-    const U0 = f.use || '', look0 = !!f.look, sty = look0 ? 5 : U0 === '15000' ? 2 : /^(03|04|07|16|28)000$/.test(U0) || !U0 && fl <= 3 && a2 < 1500 && a2 > 25 && path.nearest(cx, cz).dist < 40 ? 1 : 0; /* 숙박 = 2, 근린생활·판매·위락·관광휴게 = 1, 용도 모르는 길가 낮은 건물 = 1(Claude 판단), 그 밖 0. 직접 모양을 정한 건물(look)은 5 = 무늬 없음 */
+    const U0 = f.use || '', look0 = !!f.look, sty = look0 ? 5 : path.noShop?.(cx, cz) ? 0 : U0 === '15000' ? 2 : /^(03|04|07|16|28)000$/.test(U0) || !U0 && fl <= 3 && a2 < 1500 && a2 > 25 && path.nearest(cx, cz).dist < 40 ? 1 : 0; /* 숙박 = 2, 근린생활·판매·위락·관광휴게 = 1, 용도 모르는 길가 낮은 건물 = 1(Claude 판단), 그 밖 0. 직접 모양을 정한 건물(look)은 5 = 무늬 없음 */
     const seed = Math.floor(rand() * 98) / 100 + 0.005, sc = new THREE.Color(SIGN[Math.floor(rand() * SIGN.length)]), ky = fl * BLDG.storey / Math.max(2, y1 - gmin); /* 층 높이를 벽 높이에 딱 맞춤 */
     const plain = [], letter = []; /* 무늬 없는 조각·간판 글자 조각의 꼭짓점 번호 범위 */
     // 벽
