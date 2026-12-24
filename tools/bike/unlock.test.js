@@ -17,7 +17,8 @@ const k=await cards(pg,'강원');ok(k.every(x=>x[1]),'경험치 0: 강원(춘천
 ok(await pg.evaluate(()=>document.getElementById('btnRide').classList.contains('locked')&&/레벨 2에 열려요/.test(document.getElementById('rideLock').textContent)&&getComputedStyle(document.getElementById('rideLock')).display!=='none'),'남산을 고른 채: 달리기 단추 잠김 + 단추 아래 「레벨 10에 열려요」',await pg.evaluate(()=>document.getElementById('rideLock').textContent));
 await pg.evaluate(()=>document.getElementById('btnRide').click());await sleep(1500);
 ok(await pg.evaluate(()=>document.body.dataset.screen!=='ride'),'잠긴 남산은 출발해도 달리기가 시작되지 않음');
-// 2026-12-24 무무 님: 「테스트 모드에선 레벨 관계 없이 모든 코스를 달릴 수 있도록」 — 시험 모드를 켜면 전부 열리고, 끄면 다시 잠기고, 기록·경험치는 그대로
+// 2026-12-24 무무 님: 「테스트 모드에선 레벨 관계 없이 모든 코스를 달릴 수 있도록」 — 시험판(bike-pre)에서만 시험 모드를 켜면 전부 열리고, 끄면 다시 잠기고, 기록·경험치는 그대로
+if((process.env.APP||'bike')!=='bike-pre'){/* 실제 사이트: 시험 모드에서도 레벨 규칙 그대로(2026-12-24 무무 님 「시험판에서만」) */await pg.click('#btnTest');await sleep(500);const k2=await cards(pg,'수도권');ok(k2.every(x=>x[1]),'실제 사이트: 시험 모드를 켜도 잠긴 코스는 그대로 잠김');await pg.click('#btnTest');await sleep(300);}else{
 await pg.click('#btnTest');await sleep(500);
 {const all=[];for(const t of await pg.evaluate(()=>[...document.querySelectorAll('[data-tab]')].map(e=>e.dataset.tab)))all.push(...await cards(pg,t));ok(all.length>=15&&all.every(x=>!x[1]),'시험 모드: 모든 권역의 코스가 열림',all.length+'곳, 잠김 '+all.filter(x=>x[1]).length);
 await cards(pg,'수도권');const t=await pg.evaluate(()=>[document.getElementById('rideLock').textContent,document.getElementById('btnRide').classList.contains('locked'),document.querySelector('#courses .course.sel .cbest')?.textContent]);ok(/기록·경험치는 남지 않아요/.test(t[0])&&!t[1]&&/시험/.test(t[2]),'시험 모드: 안내와 「🧪 시험」 표시',t);if(process.env.SHOT)await pg.screenshot({path:process.env.SHOT});}
@@ -27,6 +28,7 @@ await pg.evaluate(()=>{document.getElementById('btnTest2').click();const r=__bik
 ok(await pg.evaluate(()=>!__bike.cfg.test&&__bike.ride.test===true),'달리다 시험 모드를 꺼도 그 주행은 시험 주행');
 await pg.evaluate(()=>__bike.endRide());await sleep(1500);
 {const r=await pg.evaluate(()=>[__bike.prof.xp,Object.keys(__bike.prof.done||{}).length,JSON.parse(localStorage.getItem('bike2.history')||'[]').length]);ok(r.every(x=>x===0),'경험치·완주·기록이 늘지 않음',r);}
+}
 await pg.reload();await pg.waitForFunction(()=>!document.getElementById('loading'),{timeout:120000});await pg.evaluate(()=>__bike.setPage('course'));await sleep(1500);
 c=await cards(pg,'수도권');ok(c.every(x=>x[1]),'시험 모드를 끄면 다시 잠김',c.map(x=>x[0]+(x[1]?'🔒':'')));
 await pg.evaluate(()=>{document.querySelector('[data-tab="가상"]').click()});await sleep(300);

@@ -504,9 +504,10 @@ function hud() {
 
 /** 코스 잠금은 여기 한 곳에서만 정함: 잠겼으면 필요한 레벨, 아니면 0. 시험 모드에서는 레벨과 관계없이 모두 열림(2026-12-24 무무 님) — 시험 주행은 기록·경험치가 없어 레벨 규칙은 그대로. __unlockAll: 자동 시험용 */
 const underLv = (c) => { const n = unlockLv(c); return levelOf(prof.xp).level < n ? n : 0; };
-const lockOf = (c) => (window.__unlockAll || cfg.test ? 0 : underLv(c));
+const PRE_SITE = /\/bike-pre\//.test(location.pathname); /* 시험판에서만 시험 모드로 모든 코스가 열림(2026-12-24 무무 님 「3」 = 시험판에서만). 실제 사이트는 레벨 규칙 그대로 */
+const lockOf = (c) => (window.__unlockAll || (cfg.test && PRE_SITE) ? 0 : underLv(c));
 /** 시험 모드 덕분에만 열린 코스면 원래 필요한 레벨 */
-const testOpen = (c) => (!window.__unlockAll && cfg.test ? underLv(c) : 0);
+const testOpen = (c) => (!window.__unlockAll && cfg.test && PRE_SITE ? underLv(c) : 0);
 function levelPop(L) {
   $('lvNum').textContent = L;
   const opened = COURSES.filter((c) => unlockLv(c) === L && c.tab !== '해외').map((c) => c.name); /* 이 레벨에 열리는 코스 */
@@ -983,7 +984,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function startRide() {
   introRun?.stop();
-  { const need = lockOf(course); if (need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요 · 시험 모드에서는 바로 달릴 수 있어요`, 3200); return; } } /* 잠긴 코스는 출발 못 함(시험 모드는 예외) */
+  { const need = lockOf(course); if (need) { toast(`🔒 「${course.name}」은(는) 레벨 ${need}에 열려요${PRE_SITE ? ' · 시험 모드에서는 바로 달릴 수 있어요' : ''}`, 3200); return; } } /* 잠긴 코스는 출발 못 함(시험 모드는 예외) */
   { const base = COURSES[cfg.course]; if (base.kind === 'loop' && !base.oneway && !startRide.dirOk) { openDir(base, cfg.course, () => { startRide.dirOk = true; try { startRide(); } finally { startRide.dirOk = false; } }); return; } } /* 순환 코스: 달리기를 누른 뒤 방향을 물음 */
   goLandscape();
   resetRide(); if (cfg.test && !window.__recTest) ride.test = true; /* 출발 직후 시험 모드를 꺼도 시험 주행으로 남게 */ simT = 0; P.cam.set(0, 0, 0); P.look.set(0, 0, 0);
@@ -1130,7 +1131,7 @@ function applyTest() {
   document.querySelectorAll('#testModes button').forEach((b) => b.classList.toggle('sel', b.dataset.m === cfg.testMode));
   $('simWrap').style.display = cfg.testMode === 'manual' ? 'flex' : 'none';
 }
-const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); if (mode === 'menu') renderMenu(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내고, 모든 코스가 열려요' : '시험 모드 꺼짐 — 센서 값을 써요'); };
+const toggleTest = () => { cfg.test = !cfg.test; saveCfg(); applyTest(); if (mode === 'menu') renderMenu(); toast(cfg.test ? '시험 모드 켜짐 — 센서 없이 페달을 흉내 내요' + (PRE_SITE ? '. 모든 코스가 열려요' : '') : '시험 모드 꺼짐 — 센서 값을 써요'); };
 $('btnTest').onclick = toggleTest; $('btnTest2').onclick = toggleTest;
 document.querySelectorAll('#testModes button').forEach((b) => (b.onclick = () => { cfg.testMode = b.dataset.m; simT = 0; saveCfg(); applyTest(); }));
 /* 「⚡ 번개」 시험 단추는 없앰 (2026-12-07 무무 님: 「번개버튼이 왜 있는지 모르겠어」) — 천둥번개는 실제 날씨가 뇌우일 때만 저절로 */

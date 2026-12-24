@@ -188,9 +188,14 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
     { const cd = path.nearest(cx, cz).dist; if (cd < BLDG.minRoad + 2 || cd > BLDG.reach) continue; } /* 가운데가 길 위·너무 먼 건물만 뺌 */
     /* 길·인도로 삐져나온 꼭짓점은 인도 바깥선(minRoad)까지 밀어냄(2026-12-21) — 예전엔 한 점만 닿아도 건물을 통째로 빼서, 길이 좁은 상가 거리(강릉 창해로)가 빈 땅이 됐음.
        실제 길(지도 선)과 건물 자료 사이에 몇 m 어긋남이 흔해, 길가 건물을 살리는 쪽을 고름(Claude 판단) */
-    for (const q of ring) { const nr = path.nearest(q[0], q[1]); if (nr.dist < BLDG.minRoad) { const i = nr.i, dx = q[0] - path.x[i], dz = q[1] - path.z[i], l = Math.hypot(dx, dz);
-      let ux, uz; if (l > 0.05) { ux = dx / l; uz = dz / l; } else { const i0 = Math.max(0, i - 1), i1 = Math.min(path.x.length - 1, i + 1), tx = path.x[i1] - path.x[i0], tz = path.z[i1] - path.z[i0], tl = Math.hypot(tx, tz) || 1, sg = Math.sign(tx * (cz - path.z[i]) - tz * (cx - path.x[i])) || 1; ux = (-tz / tl) * sg; uz = (tx / tl) * sg; }
-      q[0] = path.x[i] + ux * BLDG.minRoad; q[1] = path.z[i] + uz * BLDG.minRoad; } near = Math.min(near, Math.max(nr.dist, BLDG.minRoad)); }
+    /* 2026-12-24 무무 님 「건물을 뚫고 가지를 않나」: 꼭짓점만 밀면 긴 벽은 그대로 길을 가로질렀고, 길 건너편에 떨어진 꼭짓점은 건너편으로 밀렸음
+       → 길 가까운 벽은 2 m 마다 점을 더하고, 모든 점을 「건물 가운데가 있는 쪽」으로 밂 */
+    { const dense = []; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); dense.push(a); const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2; if (L > 2.5 && path.nearest(mx, mz).dist < L / 2 + BLDG.minRoad + 1) { const m = Math.ceil(L / 2); for (let q = 1; q < m; q++) dense.push([a[0] + (b[0] - a[0]) * q / m, a[1] + (b[1] - a[1]) * q / m, 1]); } }
+      const side = (i, x, z) => { const i0 = Math.max(0, i - 1), i1 = Math.min(path.x.length - 1, i + 1); return Math.sign((path.x[i1] - path.x[i0]) * (z - path.z[i]) - (path.z[i1] - path.z[i0]) * (x - path.x[i])) || 1; }; let moved = false;
+      for (const q of dense) { const nr = path.nearest(q[0], q[1]), i = nr.i, half = BLDG.minRoad; near = Math.min(near, Math.max(nr.dist, half)); if (nr.dist > 40) continue;
+        const cs = side(i, cx, cz), over = side(i, q[0], q[1]) !== cs; if (nr.dist >= half && !over) continue; if (over && nr.dist > 25) continue; /* 멀리 돌아가는 길의 반대쪽은 건드리지 않음 */
+        const i0 = Math.max(0, i - 1), i1 = Math.min(path.x.length - 1, i + 1), tx = path.x[i1] - path.x[i0], tz = path.z[i1] - path.z[i0], tl = Math.hypot(tx, tz) || 1; q[0] = path.x[i] - tz / tl * cs * half; q[1] = path.z[i] + tx / tl * cs * half; q[2] = 0; moved = true; }
+      const out = dense.filter((q, k) => { if (q[2] === 1) return false; const p0 = dense[(k + dense.length - 1) % dense.length]; return Math.hypot(q[0] - p0[0], q[1] - p0[1]) > 0.05; }).map((q) => [q[0], q[1]]); if (out.length < 3) continue; ring.length = 0; ring.push(...out); if (moved) f._cut = 1; }
     for (const [x, z] of ring) { const y = groundAt(x, z).y; gmin = Math.min(gmin, y); gmax = Math.max(gmax, y); }
     // 시계 방향 맞추기 (벽 법선이 바깥으로)
     let area = 0; for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; area += a[0] * b[1] - b[0] * a[1]; }
