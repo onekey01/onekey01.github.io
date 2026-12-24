@@ -500,7 +500,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const groundAt = RIB ? (x, z) => { const g = groundRaw(x, z), r = ribAt(x, z); if (!r) { g.y -= srLow(x, z); return g; } let y = g.y + (r.y - g.y) * r.k; const lk = lakes.length && lakeAt(x, z);
     if (r.e > 0 && !lk) { const q = lotPlane(x, z); if (q) y += (q[0] - y) * q[1] * smoothstep(0.2, 2.5, r.e); }
     if (srY && r.e > -0.5) { const q = srY(x, z); if (q) y += (q[0] - 0.03 - y) * q[1] * smoothstep(-0.3, 2.2, r.e + walkOut(r.i, r.sg)) - srLow(x, z); /* 보도가 옆길 입구로 잘린 자리는 코스 가장자리에서부터 셈 */ } /* 옆 찻길이 지나는 자리는 그 길 높이로 */
-    if (r.e <= 0 && srY && srLow(x, z)) { const q = srY(x, z), nq = path.nearest(x, z); if (q && nq.dist > (course.roadHalf || 4)) y = Math.min(y, q[0] - 0.25 * q[1]); } /* 보도가 잘린 옆길 입구: 옆길이 내려가면 땅도 같이 */
+    if (r.e <= 0 && srY) { const q = srY(x, z), nq = path.nearest(x, z); if (q && nq.dist > (course.roadHalf || 4)) y = Math.min(y, q[0] - 0.25 * q[1]); } /* 보도가 잘린 옆길 입구: 옆길이 내려가면 땅도 같이 */
     g.y = y; g.rib = r.k; return g; } : groundRaw;
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
@@ -665,6 +665,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const kindHash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
   let treeSeq = 0;
   const putTree = (x, z, sc, yAt, forceBroad, kind) => {
+    if (srLow(x, z) === 0.15) return; /* 합친 찻길 아스팔트 위에는 나무 없음(1.32 km 교차로 한가운데 서 있었음) */
     if (course.flatLots && parked && parked.inLot(x, z)) return; /* 주차장 안에는 나무 없음 */
     if (LOW_DETAIL && yAt === undefined && (treeSeq++ & 1)) return; /* 낮음: 숲 나무는 하나 걸러 하나 */
     const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율
@@ -1304,7 +1305,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     if (RIB) { /* 길가 땅 띠 그리기: 색은 둘레 땅과 같은 항공사진·재질을 그대로 이어 씀(이음매가 안 보이게) */
       const P = [], I2 = [], NE = RIB.E.length, loop = course.kind === 'loop';
       for (const sg of [1, -1]) { const b0 = P.length / 3; for (let i = 0; i <= path.n; i++) { const [sx, sz] = ribN(i), h = ribEdge(i, sg), rh = (course.roadHalf || 4) + (path.extra ? path.extra[i] : 0);
-          for (const o of [rh - 0.1, Math.max(rh + 0.02, h - 0.02), ...RIB.E.slice(1).map((e) => h + e)]) { const x = path.x[i] + sx * sg * o, z = path.z[i] + sz * sg * o, nr = path.nearest(x, z), far = Math.min(Math.abs(nr.i - i), loop ? path.n - Math.abs(nr.i - i) : 1e9) > 14, g = groundAt(x, z), e = o - h; P.push(x, far ? g.y - 0.6 : e > RIB.out - 1 ? Math.min(g.y, groundRaw(x, z).y + detailAt(x, z)) - 0.25 : e < 0.1 ? (k2 => k2 && o > rh ? Math.min(path.y[i] - 0.05, k2[0] - 0.25 * k2[1]) : path.y[i] - 0.05)(srY && srLow(x, z) ? srY(x, z) : null) : g.y, z); } }
+          for (const o of [rh - 0.1, Math.max(rh + 0.02, h - 0.02), ...RIB.E.slice(1).map((e) => h + e)]) { const x = path.x[i] + sx * sg * o, z = path.z[i] + sz * sg * o, nr = path.nearest(x, z), far = Math.min(Math.abs(nr.i - i), loop ? path.n - Math.abs(nr.i - i) : 1e9) > 14, g = groundAt(x, z), e = o - h; P.push(x, far ? g.y - 0.6 : e > RIB.out - 1 ? Math.min(g.y, groundRaw(x, z).y + detailAt(x, z)) - 0.25 : e < 0.1 ? (k2 => k2 && o > rh ? Math.min(path.y[i] - 0.05, k2[0] - 0.25 * k2[1]) : path.y[i] - 0.05)(srY ? srY(x, z) : null) : g.y, z); } }
         for (let i = 0; i < path.n; i++) for (let k = 0; k < NE; k++) { const a = b0 + i * (NE + 1) + k, b = a + NE + 1; sg > 0 ? I2.push(a, a + 1, b, b, a + 1, b + 1) : I2.push(a, b, a + 1, a + 1, b, b + 1); } }
       { const V = (q) => [P[q * 3], P[q * 3 + 2]]; for (let q = 0; q < I2.length; q += 3) { const [A, B2, C] = [V(I2[q]), V(I2[q + 1]), V(I2[q + 2])]; if ((B2[0] - A[0]) * (C[1] - A[1]) - (B2[1] - A[1]) * (C[0] - A[0]) > 0) { const t = I2[q + 1]; I2[q + 1] = I2[q + 2]; I2[q + 2] = t; } } }
       const rgx = new THREE.BufferGeometry(); rgx.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const NP = P.length / 3, uvx = new Float32Array(NP * 2), spx = new Float32Array(NP * 4); for (let q = 0; q < NP; q++) { spx[q * 4] = 1; if (!painter) { const [lo, la] = path.lonlat(P[q * 3], P[q * 3 + 2]); uvx[q * 2] = (lo - terr.box.w) / (terr.box.e - terr.box.w); uvx[q * 2 + 1] = (la - terr.box.s) / (terr.box.n - terr.box.s); } }
