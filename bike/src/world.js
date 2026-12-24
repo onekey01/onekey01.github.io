@@ -135,6 +135,7 @@ export class Path {
     }
     this.length = this.outback ? this.fwd * 2 : this.fwd;
     const n = this.n;
+    if (course.smoothLine) for (let r = 0; r < 3; r++) { const q = pts.map((p) => [p.x, p.z]), W = course.smoothLine; for (let i = 1; i < n; i++) { const w = Math.min(W, i, n - i); let a = 0, b = 0, c = 0; for (let j = -w; j <= w; j++) { const g = w + 1 - Math.abs(j); a += q[i + j][0] * g; b += q[i + j][1] * g; c += g; } pts[i].x = a / c; pts[i].z = b / c; } } /* 지도 선의 꺾인 점(한 걸음에 10~20°)을 앞뒤 몇 m 로 고르게 — 중앙선이 꺾여 보였음(남산 1.15 km, 2026-12-24) */
     this.x = new Float32Array(n + 1); this.y = new Float32Array(n + 1); this.z = new Float32Array(n + 1);
     for (let i = 0; i <= n; i++) { this.x[i] = pts[i].x; this.z[i] = pts[i].z; this.y[i] = this.elevF(i / n); }
     this.cell = 100; this.grid = new Map();
@@ -462,7 +463,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const RH = course.roadHalf || 4, sh = lotFlat(near, x, z) || blend0N;
     if (near.dist < sh + 4) { const ER = course.edgeRise ?? 1.3, tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + ER, near.dist); /* edgeRise: 길 가장자리에서 갓길 높이까지 오르는 폭. 평지 자전거길(강릉 0.3, 2026-12-21)은 짧게 — 길었으면 치마가 「턱」으로 보였음 */ g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
     { const q = lotPlane(x, z); if (q && !(lakes.length && lakeAt(x, z))) g.y += (q[0] - g.y) * q[1] * smoothstep(RH + 1.5, RH + 4, near.dist); }
-    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - 0.1 * (1 - smoothstep(RH + 4, RH + 11, near.dist)) - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
+    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - (course.roadPoly ? 0.03 : 0.07 + 0.1 * (1 - smoothstep(RH + 4, RH + 11, near.dist))) - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); if (course.roadPoly) g.y -= srLow(x, z); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
     if (near.dist < RH + 0.3) g.y = Math.min(g.y, near.y - 0.3); /* 마지막 안전판: 길 면 아래 땅은 늘 길보다 0.3 m 넘게 낮음 */
     if (course.shorePull && near.dist > RH + 1.6) { const L = lakeAt(x, z); if (L && !L.sea) g.y = Math.min(g.y, L.level - 0.3 - Math.min(0.9, (near.dist - RH - 1.6) * 0.12)); } /* 갓길 올리기 뒤에도 물속은 수면 아래 */
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
@@ -577,9 +578,10 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
   if (course.ribbon) { path.sideW = 12; path.wetAt = (x, z) => { const L = lakeAt(x, z); return !!L && !L.sea; }; path.noLines = (course.noLines || []).map(([lo, la, q]) => [...path.ll(lo, la), q]); }
+  else if (course.roadPoly) { path.sideW = 6; path.noLines = []; } /* 산길 코스: 찻길을 한 도형으로만(물가 띠·평지 고르기는 없음). 남산 2026-12-24 밤 */
   const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   if (sideRoads && bankOn) { srY = sideRoads.yAt; if (sideRoads.low) srLow = sideRoads.low; } /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
-  const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
+  const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps, union: course.roadPoly ? sideRoads?.union || [] : null }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
   const bldgLo = (course.roadHalf || 4) <= 2 ? course.roadHalf + 2.8 : 0;
@@ -666,6 +668,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let treeSeq = 0;
   const putTree = (x, z, sc, yAt, forceBroad, kind) => {
     { const lw = srLow(x, z); if (lw === 0.15 || lw === 0.05) return; } /* 합친 찻길 아스팔트 위에는 나무 없음(1.32 km 교차로 한가운데 서 있었음) */
+    if (course.roadPoly && course.streetExtras?.lot) { const q = path.nearest(x, z), dq = q.i * path.step; if (course.streetExtras.lot.some(([a, b, key, wd]) => dq > a - 2 && dq < b + 2 && q.dist < (course.roadHalf || 4) + wd + 1 && ((path.x[Math.min(n, q.i + 1)] - path.x[Math.max(0, q.i - 1)]) * (z - path.z[q.i]) - (path.z[Math.min(n, q.i + 1)] - path.z[Math.max(0, q.i - 1)]) * (x - path.x[q.i]) > 0) === (key === 'R'))) return; } /* 버스 주차장 안에는 나무 없음 */
     if (course.flatLots && parked && parked.inLot(x, z)) return; /* 주차장 안에는 나무 없음 */
     if (LOW_DETAIL && yAt === undefined && (treeSeq++ & 1)) return; /* 낮음: 숲 나무는 하나 걸러 하나 */
     const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율
