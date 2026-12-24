@@ -39,7 +39,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
     const rowId = ++rid, kind = r[0], w = kind >= 2 ? Math.min(r[1] / 10, 1.8) : r[1] / 10, hw = w / 2, car = kind < 2, raw = []; let lo = r[2], la = r[3]; raw.push(path.ll(lo / 1e6, la / 1e6)); /* 걷는 길은 1.8 m 까지만(산길) */
     for (let k = 4; k + 1 < r.length; k += 2) { lo += r[k]; la += r[k + 1]; raw.push(path.ll(lo / 1e6, la / 1e6)); }
     /* 찻길 끝이 코스 길 바로 앞(10 m 안)에서 멈추면 코스 가운데까지 곧게 이음: 지도 선이 몇 m 짧아 갈림길이 끊겨 보였음(2026-12-24) */
-    if (car && raw.length > 1) for (const e of [0, 1]) { const E = e ? raw[raw.length - 1] : raw[0], B4 = e ? raw[raw.length - 2] : raw[1], q = path.nearest(E[0], E[1]); if (q.dist <= RH(q.i) - 0.5 || q.dist > RH(q.i) + 10) continue;
+    if ((car || path.sideW) && raw.length > 1) for (const e of [0, 1]) { /* 평지 코스(sideW)는 걷는 길 끝도 이음 — 코스 8 m 앞에서 뚝 끊겨 보였음(3.44 km) */ const E = e ? raw[raw.length - 1] : raw[0], B4 = e ? raw[raw.length - 2] : raw[1], q = path.nearest(E[0], E[1]); if (q.dist <= RH(q.i) - 0.5 || q.dist > RH(q.i) + (car ? 10 : 14)) continue;
       const ux = E[0] - B4[0], uz = E[1] - B4[1], ul = Math.hypot(ux, uz) || 1, vx = path.x[q.i] - E[0], vz = path.z[q.i] - E[1], vl = Math.hypot(vx, vz) || 1; if ((ux * vx + uz * vz) / ul / vl < 0.45) continue; const P0 = [path.x[q.i], path.z[q.i]]; if (e) raw.push(P0); else raw.unshift(P0); }
     const pts = [raw[0]];
     for (let k = 1; k < raw.length; k++) { const [ax, az] = raw[k - 1], [bx, bz] = raw[k], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / STEP)); for (let j = 1; j <= n; j++) pts.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]); }
