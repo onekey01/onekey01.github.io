@@ -9,7 +9,7 @@ await pg.evaluate(()=>{__bike.setPage('course');document.querySelector('[data-ta
 const pick=(n)=>pg.evaluate((n)=>[...document.querySelectorAll('#courses .course')].find(e=>e.textContent.includes(n)).click(),n);
 await pick('남산');await sleep(400);
 ok(await pg.evaluate(()=>document.getElementById('intro').classList.contains('show')),'잠긴 남산을 골라도 소개가 뜸');
-ok(await pg.evaluate(()=>/남산/.test(document.querySelector('#intro .it').textContent)&&/레벨 10/.test(document.querySelector('#intro .il').textContent)),'소개에 코스 이름과 「레벨 2에 열려요」',await pg.evaluate(()=>document.querySelector('#intro .ib').innerText));
+ok(await pg.evaluate(()=>/남산/.test(document.querySelector('#intro .it').textContent)&&/레벨 2/.test(document.querySelector('#intro .il').textContent)),'소개에 코스 이름과 「레벨 2에 열려요」',await pg.evaluate(()=>document.querySelector('#intro .ib').innerText));
 await pg.waitForFunction(()=>__bike.course.id==='namsan',{timeout:300000});await sleep(1500);
 const before=await pg.evaluate(()=>document.getElementById('intro').classList.contains('show'));
 await pg.mouse.click(640,300);await sleep(2500);
