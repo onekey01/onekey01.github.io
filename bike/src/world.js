@@ -467,8 +467,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
   /* 큰 호수가 있는 쪽(1·-1, 없으면 0): 양쪽에 다 물(호수 + 작은 못)이 있는 둑길에서 물 쪽 판정이 좌우로 튀어 난간이 길을 가로지르고 바윗돌이 산책로에 앉았음(2026-12-24 무무 님 「길이 막혀있지를 않나」) */
   const bigLake = lakes.length ? lakes.filter((l) => !l.sea).map((l) => [l, l.bx ? (l.bx.x1 - l.bx.x0) * (l.bx.z1 - l.bx.z0) : 0]).sort((a, b) => b[1] - a[1])[0]?.[0] : null, sideMemo = new Map();
-  const lakeSideOf = (i) => { let v = sideMemo.get(i); if (v !== undefined) return v; v = 0; const i0 = Math.max(0, i - 1), i1 = Math.min(path.n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
+  const lakeSide1 = (i) => { let v = sideMemo.get(i); if (v !== undefined) return v; v = 0; const i0 = Math.max(0, i - 1), i1 = Math.min(path.n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
     for (let q = 2; q < 40 && !v; q += 1) for (const s2 of [1, -1]) if (!v && lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q) === bigLake && bigLake) v = s2; sideMemo.set(i, v); return v; };
+  const sideMaj = new Map(), lakeSideOf = !course.ribbon ? lakeSide1 : (i) => { let v = sideMaj.get(i); if (v !== undefined) return v; let a = 0; for (let k = -12; k <= 12; k += 3) a += lakeSide1(((i + k) % path.n + path.n) % path.n); v = Math.sign(a); sideMaj.set(i, v); return v; }; /* 앞뒤 24 m 다수결 — 한두 자리에서 좌우가 바뀌어 보도가 반대쪽에 튀어나왔음(3.15 km) */
   /* ===== 길가 땅 띠(course.ribbon — 2026-12-24 무무 님 「경계가 붕 떠있어 · 경계면 마감」) =====
      까닭: 땅 그물이 2.4 m 간격이라 길·보도 바로 옆에서 땅이 꺼지는 곳마다 톱니처럼 파여 보도·물가가 떠 보였음.
      길 가장자리(보도가 있으면 보도 바깥)에서 14 m 까지를 길을 따라가는 촘촘한 띠로 따로 만듦: 어깨 → 비탈 → 물이면 물속까지 이어짐.
@@ -476,11 +477,12 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const RIB = course.ribbon && bankOn ? { out: 14, E: [0, 0.35, 0.8, 1.4, 2.1, 3, 4, 5.2, 6.6, 8.2, 10, 12, 14], memo: [new Map(), new Map()] } : null;
   const walkOut = (i, sg) => { let w = 0; const d = i * path.step; for (const W2 of [].concat(course.walk || [])) { if (!W2.rr) W2.rr = {}; const key = course.dir || 'fwd', R = W2.rr[key] || (W2.rr[key] = fwdR(W2.ranges)); if (!R.some(([a, b]) => d >= a - 1 && d <= b + 1)) continue; const ls = lakeSideOf(i); if (W2.side && ls && (W2.side === 'lake') !== (sg === ls)) continue; if (W2.side && !ls) continue; w = Math.max(w, W2.w || 2.5); }
     if (course.curbPark && lakeSideOf(i) && sg !== lakeSideOf(i) && fwdR(course.curbPark.ranges).some(([a, b]) => d >= a && d <= b)) w += course.curbPark.depth || 5.2; return w; };
+  const raisedW = (i, sg) => { const d = i * path.step; return [].concat(course.walk || []).some((W2) => !W2.flat && !W2.side && (W2.rr?.[course.dir || 'fwd'] || fwdR(W2.ranges)).some(([a, b]) => d >= a && d <= b)); }; /* 턱 있는 보도 옆은 땅을 보도 바로 밑까지 올림 */
   const ribN = (i) => { const i0 = Math.max(0, i - 1), i1 = Math.min(path.n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; return [sx / l, sz / l]; };
   const ribEdge = (i, sg) => (course.roadHalf || 4) + (path.extra ? path.extra[i] : 0) + walkOut(i, sg); /* 띠가 시작하는 자리(길 가운데에서 m) */
   const ribWater = (i, sg) => { const K = RIB.wm || (RIB.wm = [new Map(), new Map()]), M = K[sg > 0 ? 0 : 1]; let v = M.get(i); if (v !== undefined) return v; v = null; const [sx, sz] = ribN(i), h = ribEdge(i, sg); for (let q = (course.roadHalf || 4) + (path.extra ? path.extra[i] : 0) + 0.2; q < h + 15; q += 0.25) { const L = lakeAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q); if (L && !L.sea) { v = [q - h, L.level + 0.25]; break; } } M.set(i, v); return v; }; /* 띠 시작에서 물까지 m, 수면 높이 */
   const wrapI = (i) => course.kind === 'loop' ? ((i % path.n) + path.n) % path.n : Math.max(0, Math.min(path.n, i));
-  const ribProf = (i, sg) => { const M = RIB.memo[sg > 0 ? 0 : 1]; let v = M.get(i); if (v) return v; const y0 = path.y[i] - 0.06, h = ribEdge(i, sg), Y = RIB.E.map(() => 0);
+  const ribProf = (i, sg) => { const M = RIB.memo[sg > 0 ? 0 : 1]; let v = M.get(i); if (v) return v; const y0 = path.y[i] - 0.06 + (raisedW(i, sg) ? 0.16 : 0), h = ribEdge(i, sg), Y = RIB.E.map(() => 0);
     /* 물가 자리: 앞뒤 10 m 를 고르게(물 판정이 2 m 칸이라 들쭉날쭉) */
     let a = 0, c = 0, ws = 0, near = 0; for (let k = -5; k <= 5; k++) { const w = ribWater(wrapI(i + k), sg); if (w) { a += w[0]; ws += w[1]; c++; if (Math.abs(k) < 2) near++; } }
     const wet = c / 11, wl = c ? Math.max(1.1, a / c) : 0, WS = c ? ws / c : 0;
@@ -572,6 +574,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
+  if (course.ribbon) path.sideW = 12;
   const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   if (sideRoads && bankOn) srY = sideRoads.yAt; /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
