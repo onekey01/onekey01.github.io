@@ -4,6 +4,7 @@
 // 돌려주는 것: hit(x,z,r) = 옆길 위인지(나무·가짜 건물이 피함), gaps = [[i0,i1,'L'|'R',찻길?]] 코스와 만나는 자리(울타리·옹벽·인도 턱을 끊음)
 import * as THREE from 'three';
 import { asphaltTexture } from './textures.js';
+import * as RP from './roadpoly.js';
 
 const COL = [0x35363a, 0x3a3b3f, 0x6b5a45, 0x7d7468, 0x735638]; /* 걷는 길 = 다져진 흙길 색(회색 콘크리트처럼 보여 산길로 안 읽혔음 — 무무 님 2026-12-03) */ // 큰 찻길 · 작은 찻길 · 걷는 길 · 계단 · 나무 데크
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -34,7 +35,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   const atEnd = (d) => d.i * path.step <= 4 || (path.n - d.i) * path.step <= 4;
   const bigMark = (x, z, r) => { for (let gx = Math.floor((x - r) / G); gx <= Math.floor((x + r) / G); gx++) for (let gz = Math.floor((z - r) / G); gz <= Math.floor((z + r) / G); gz++) bigCells.add(gx * 100003 + gz); };
   const STEP = 1.25, LIFT = 0.07; /* 1.25 m 마다 + 폭 방향 3~5점: 세밀 지형(칸 2.4 m)의 잔굴곡까지 따라가게. 전엔 2.5 m·양 끝 2점에 잔굴곡을 빼고 재서 비탈에서 판처럼 떴음(무무 님 2026-12-03 사진) */
-  const laid = new Map(); let rid = 0; const own = { W: [], S: [], L: [] }; /* 세모마다 어느 길 것인지 — 교차로에서 다른 길 위에 걸친 인도·차선을 지울 때 씀 */
+  const laid = new Map(), runs = []; let rid = 0; const own = { W: [], S: [], L: [] }; /* 세모마다 어느 길 것인지 — 교차로에서 다른 길 위에 걸친 인도·차선을 지울 때 씀 */
   for (const r of [...(rows || [])].sort((a, b) => (a[0] < 2 ? 0 : 1) - (b[0] < 2 ? 0 : 1))) { /* 찻길 먼저: 걷는 길이 찻길을 건널 때 고른 땅 높이를 알 수 있게 */
     const rowId = ++rid, kind = r[0], w = kind >= 2 ? Math.min(r[1] / 10, 1.8) : r[1] / 10, hw = w / 2, car = kind < 2, raw = []; let lo = r[2], la = r[3]; raw.push(path.ll(lo / 1e6, la / 1e6)); /* 걷는 길은 1.8 m 까지만(산길) */
     for (let k = 4; k + 1 < r.length; k += 2) { lo += r[k]; la += r[k + 1]; raw.push(path.ll(lo / 1e6, la / 1e6)); }
@@ -54,7 +55,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
     let gIn = -99; const gapAt = (k, x, z, nr, tx, tz) => { if (k - gIn < 6) { gIn = k; return; } const far = pts[Math.max(0, k - 7)], fn = near[Math.max(0, k - 7)], fb = pts[Math.min(pts.length - 1, k + 7)], fbn = near[Math.min(pts.length - 1, k + 7)], out = fn.dist > fbn.dist ? [far, fn] : [fb, fbn]; gIn = k; if (out[1].dist < nr.dist + 1) return;
       const i0 = Math.max(0, nr.i - 1), i1 = Math.min(path.n, nr.i + 1), px = path.x[i1] - path.x[i0], pz = path.z[i1] - path.z[i0], cross = Math.abs(px * tz - pz * tx) / (Math.hypot(px, pz) || 1); if (cross < 0.2) return;
       const m = Math.ceil((hw + 1.4) / Math.max(cross, 0.4) / path.step), key = sideOf(nr.i, out[0][0], out[0][1]); if (!seen.has('g' + Math.round(nr.i / 4) + key)) { seen.add('g' + Math.round(nr.i / 4) + key); gaps.push([nr.i - m, nr.i + m, key, car]); } };
-    let prev = null, len = 0, was = false, wprev = null, sprev = [null, null], treeAt = 4, ylast = -9; const big = kind === 0, nl = big ? Math.max(2, Math.round(w / 3.2)) : 0;
+    let run = null; let prev = null, len = 0, was = false, wprev = null, sprev = [null, null], treeAt = 4, ylast = -9; const big = kind === 0, nl = big ? Math.max(2, Math.round(w / 3.2)) : 0;
     for (let k = 0; k < pts.length; k++) {
       const [x, z] = pts[k], nr = near[k]; len += STEP;
       const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)]; let tx = b[0] - a[0], tz = b[1] - a[1]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
@@ -63,6 +64,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
       let LF = 0; const sec = []; /* 찻길은 단면 일부가 코스 길 안에 들어가도 그림(그 점은 코스 면 아래로 내림) — 전엔 한 점만 닿아도 단면을 통째로 빼서 비스듬히 만나는 갈림길이 길 폭만큼 떨어져 끊겨 보였음(2026-12-24) */ const join = car && liftOf(nr) < 0.01 /* 둑 위로 높인 찻길 구간은 잇지 않음 */ && Math.abs(groundAt(x, z).y - path.y[nr.i]) < 1.3 && nr.dist < RH(nr.i) + hw + 3 && crossAt(nr.i, tx, tz) > (hw < 2.6 ? 0.06 : Math.abs(groundAt(x, z).y - path.y[nr.i]) < 0.35 ? 0.24 : 0.3) /* 좁은 샛길은 비스듬히 합쳐져도 이음(2.69 km 물가 길), 큰길은 높이가 비슷할 때만 완만한 각도까지. */ /* 코스와 나란히 겹쳐 가는 길은 잇지 않음(길 가장자리가 2.8 m 까지 꺾였음) */; let ok = nr.dist >= eMin || (car && atEnd(nr)) || join; if (kind !== 0 && path.wetAt && path.wetAt(x, z)) ok = false; if (offL && offL[k] === null && liftOf(nr) > 0.05 && nr.dist < RH(nr.i) + 6 && crossAt(nr.i, tx, tz) > 0.4) ok = false; /* 둑 위 큰길을 지나 자전거길 쪽으로 튀어나온 샛길 끝은 안 그림(돌담·생울타리가 끊겼음) */ if (!car && path.sideW && ok && nr.dist < 120 && Math.max(Math.abs(surfAt(x + tz * 1.5, z - tx * 1.5) - surfAt(x - tz * 1.5, z + tx * 1.5)), Math.abs(surfAt(x + tx * 1.5, z + tz * 1.5) - surfAt(x - tx * 1.5, z - tz * 1.5))) > 1.3) ok = false; /* 가파른 비탈의 산길은 땅에 반쯤 묻혀 갈색 조각만 보였음(4.70 km) */ /* 물 위로 지나가는 작은 길은 안 그림(지도 선과 물가가 몇 m 어긋나 물에 잠긴 판이 보였음) */ if (!car && bigCells.has(Math.floor(x / G) * 100003 + Math.floor(z / G))) ok = false; /* 큰 찻길·그 인도 위의 걷는 길(OSM 의 인도·횡단보도 선)은 그리지 않음 — 아스팔트 위에 흙길 띠가 갈지자로 얹혔음 */
       for (let m = 0; m < M && ok; m++) { const o = -hw + (w * m) / (M - 1), ex = x + tz * o, ez = z - tx * o, d = m === (M - 1) / 2 ? nr : path.nearest(ex, ez); if (d.dist < eMin && !(car && atEnd(d)) && !join) { ok = false; break; } sec.push([ex, ez, d, o]); } if (ok && join && !atEnd(nr) && sec.length === M && sec.every(([, , d]) => d.dist < RH(d.i) - 1.45)) ok = false; /* 온통 코스 안이면 뺌 — 가장자리 안쪽 한 단면(1.25 m)은 남겨 코스 밑으로 겹치게(안 겹치면 1~2 m 틈으로 흙이 보였음) */ if (car && join && nr.dist < RH(nr.i) + 2.6 + hw * 0.6) gapAt(k, x, z, nr, tx, tz);
       const kc0 = smooth(RH(nr.i) + 1, RH(nr.i) + 4.5, nr.dist); let top = car && ok ? groundAt(x, z).y + (hs[k] - groundAt(x, z).y) * kc0 + 0.07 + (LF = liftOf(nr)) : 0; /* 코스 갓길 가까이는 땅을 못 고르므로 그 자리 땅 높이 그대로 */ /* 찻길은 가로로 수평(가운데 땅 높이 — 산 쪽은 땅에 묻히고 골짜기 쪽은 옆 비탈면이 받침. 가장 높은 땅에 맞추면 길이 단처럼 솟았음): 점마다 땅을 따라가면 비탈에서 가장자리가 땅에 묻혀 들쭉날쭉했음 */
+      if (path.sideW && car) { if (ok) { if (!run) runs.push(run = { id: rowId, hw, big, P: [] }); run.P.push([x, z, top, LF]); } else run = null; }
       if (!ok) { if (prev !== null || was) { /* 방금까지 그리다가 코스에 닿음 = 만나는 자리 */ } prev = null; wprev = null; sprev = [null, null];
         if (k > 0 && near[k - 1].dist >= edgeAt(near[k - 1].i) && nr.dist < RH(nr.i) + hw + 1.5 || k + 1 < pts.length && near[k + 1].dist >= edgeAt(near[k + 1].i) && nr.dist < RH(nr.i) + hw + 1.5) {
           const i0 = Math.max(0, nr.i - 1), i1 = Math.min(path.n, nr.i + 1), px = path.x[i1] - path.x[i0], pz = path.z[i1] - path.z[i0];
@@ -128,11 +130,43 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   for (let i = 0; i < CAR.P.length; i += 3) { if (carLift[i / 3] || carLow[i / 3]) continue; const q = rd(CAR.P[i], CAR.P[i + 2]); if (q && q[1] > 0.5) CAR.P[i + 1] += (q[0] + 0.07 - CAR.P[i + 1]) * q[1]; } /* 찻길 꼭짓점도 고른 땅 높이(평균)에 다시 맞춤 — 땅과 길이 같은 값을 봄 */
   for (let i = 0; i < CAR.P.length; i += 3) { const nr = path.nearest(CAR.P[i], CAR.P[i + 2]); if ((nr.i === 0 || nr.i === path.n) && nr.dist < roadHalf + 0.2) CAR.P[i + 1] = Math.min(CAR.P[i + 1], path.y[nr.i] + 0.09); else if (nr.dist < RH(nr.i) - 0.2 && nr.i * path.step > 4 && (path.n - nr.i) * path.step > 4) CAR.P[i + 1] = Math.min(CAR.P[i + 1], path.y[nr.i] - 0.12); /* 이음판 등 나중에 더한 점도 코스 면 아래로 */ } /* 코스 끝 바로 너머로 이어지는 찻길은 코스 길 면보다 높지 않게(남산 정상, 2026-12-08 roadface) */
   for (let q = trees.length - 1; q >= 0; q--) if (trees[q][3]) { const f = flat.get(Math.floor(trees[q][0]) * 100003 + Math.floor(trees[q][1])); if (f && f[1] > 0.3) trees.splice(q, 1); } /* 다른 찻길·인도 위에 선 나무 띠는 뺌(1 m 칸으로 정확히) */
+  /** 찻길 조각들을 한 도형으로(roadpoly.js 설명 참고) */
+  function onePiece() {
+    const near = (x, z) => path.nearest(x, z), Rh = (i) => roadHalf; /* nearest 는 넓은 구간의 더한 폭을 이미 뺌 */
+    const lifted = (q) => q[3] > 0.01;
+    for (const R of runs) for (const q of R.P) if (!lifted(q)) { const f = rd(q[0], q[1]); if (f && f[1] > 0.5) q[2] += (f[0] + 0.07 - q[2]) * f[1]; }
+    /* 높이: 둘레 찻길 단면들의 무게 평균(가까울수록 무겁게) — 겹치는 길끼리 저절로 이어짐 */
+    const idx = new Map(), MR = 6; for (const R of runs) for (let k = 1; k < R.P.length; k++) { const a = R.P[k - 1], b = R.P[k], m = R.hw + MR, sg = [a[0], a[1], a[2], b[0], b[1], b[2], R.hw]; for (let gx = Math.floor((Math.min(a[0], b[0]) - m) / 8); gx <= Math.floor((Math.max(a[0], b[0]) + m) / 8); gx++) for (let gz = Math.floor((Math.min(a[1], b[1]) - m) / 8); gz <= Math.floor((Math.max(a[1], b[1]) + m) / 8); gz++) { const K = gx * 100003 + gz; let L = idx.get(K); if (!L) idx.set(K, L = []); L.push(sg); } }
+    const H0 = (x, z) => { let t = 0, w = 0; for (const [ax, az, ay, bx, bz, by, hw] of idx.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []) { const dx = bx - ax, dz = bz - az, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - ax - dx * u, z - az - dz * u), q = 1 - d / (hw + MR); if (q <= 0) continue; const g = q * q * q * q; t += (ay + (by - ay) * u) * g; w += g; } return w > 1e-9 ? t / w : null; };
+    const H = (x, z) => { const h = H0(x, z), n = near(x, z), e = n.dist - Rh(n.i); if (h === null) return groundAt(x, z).y + 0.05; if (e > 4.5 || liftOf(n) > 0.05) return h; const yc = RP.courseY(path, x, z, n) + (e < 0 ? 0.06 : 0.09); return Math.abs(h - yc) > 1.6 && e > 0.3 ? h : yc + (h - yc) * smooth(0, 4.5, e); };
+    for (const [k, c] of flat) { const gx = Math.round(k / 100003), gz = k - gx * 100003, x = gx + 0.5, z = gz + 0.5, n = near(x, z); if (liftOf(n) > 0.01) continue; const h = H0(x, z); if (h !== null) flat.set(k, [H(x, z) - 0.07, c[1]]); } /* 땅도 같은 높이를 봄 */
+    /* 찻길과 코스 사이 좁은 땅: 인도 바깥 옆면이 60 cm 씩 드러났음 → 찻길 가장자리에서 6 m 까지 땅을 찻길 높이 쪽으로 이음(코스 가까이는 H 가 이미 코스 높이) */
+    for (const [K, L] of idx) { const cx = Math.round(K / 100003), cz = K - cx * 100003; if (near(cx * 8 + 4, cz * 8 + 4).dist > 18) continue; for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { const x = cx * 8 + a + 0.5, z = cz * 8 + b + 0.5, k = (cx * 8 + a) * 100003 + cz * 8 + b, c = flat.get(k); if (c && c[1] > 0.98) continue; const n = near(x, z); if (n.dist > 12 || n.dist < -0.5 || liftOf(n) > 0.01) continue; if (path.wetAt && path.wetAt(x, z)) continue; let d = 99; for (const [ax, az, , bx, bz, , hw] of L) { const dx = bx - ax, dz = bz - az, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - ax - dx * u, z - az - dz * u) - hw); } const w = 1 - smooth(3.2, 6, d); if (w > (c ? c[1] : 0)) flat.set(k, [H(x, z) - 0.07, w]); } }
+    /* 도형 */
+    const strips = [], bigs = [], wide = [], J = [], mouths = [], ep = [];
+    for (const R of runs) { if (R.P.length < 2) continue; const L = RP.line(R.P, R.hw); strips.push(...L); if (R.big) { bigs.push(...L); wide.push(...RP.line(R.P, R.hw + 2.6)); }
+      for (const e of [0, 1]) { const A = e ? R.P[R.P.length - 1] : R.P[0], B = e ? R.P[R.P.length - 2] : R.P[1], n = near(A[0], A[1]); let tx = A[0] - B[0], tz = A[1] - B[1]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+        if (n.dist < Rh(n.i) + 2.2 && !lifted(A) && Math.abs(A[2] - path.y[n.i]) < 1.6) { /* 코스와 만나는 끝: 두 모서리에서 코스 가운데까지 이어 붙여 비스듬한 틈이 없게 */
+          const c = (o) => { const x = A[0] + tz * o, z = A[1] - tx * o, m = near(x, z); return [[x, z], [path.x[m.i], path.z[m.i]]]; }, [a0, a1] = c(-R.hw), [b0, b1] = c(R.hw); if (Math.hypot(a0[0] - a1[0], a0[1] - a1[1]) < R.hw * 2 + 8 && Math.hypot(b0[0] - b1[0], b0[1] - b1[1]) < R.hw * 2 + 8) { strips.push(RP.poly([a0, a1, [A[0], A[1]]]), RP.poly([A, a1, b1]), RP.poly([A, b1, b0])); } mouths.push([A[0], A[1], R.hw + 4.5]); }
+        else ep.push([A[0], A[1], R.hw, R.big, R.id]); } }
+    for (let a = 0; a < ep.length; a++) for (let b = a + 1; b < ep.length; b++) if (Math.hypot(ep[a][0] - ep[b][0], ep[a][1] - ep[b][1]) < 1.6) { const r2 = Math.min(ep[a][2], ep[b][2]), D = RP.disc(ep[a][0], ep[a][1], r2, 28); strips.push(D); if (ep[a][3] && ep[b][3]) { bigs.push(D); wide.push(RP.disc(ep[a][0], ep[a][1], r2 + 2.6, 28)); } J.push([ep[a][0], ep[a][1], 10]); }
+    for (const R of runs) { let last = null; for (let k = 1; k < R.P.length; k++) { const [x, z] = R.P[k], dx = x - R.P[k - 1][0], dz = z - R.P[k - 1][1], l = Math.hypot(dx, dz) || 1; const on = (asph.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []).some(([ax, az, bx, bz, h, , , rr]) => { if (rr === R.id) return false; const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1, t = ((x - ax) * ex + (z - az) * ez) / l2; return t >= 0 && t <= 1 && Math.abs((x - ax) * ez - (z - az) * ex) / Math.sqrt(l2) < h && Math.abs(dx * ez - dz * ex) / l / Math.sqrt(l2) > 0.2; }); if (on && (!last || Math.hypot(x - last[0], z - last[1]) > 6)) J.push(last = [x, z, 9 + R.hw]); } }
+    let U = RP.union(strips); const strip = RP.courseStrip(path, roadHalf, () => 0);
+    if (J.length) U = RP.union(U, RP.inter(RP.grow(RP.grow(U, 3), -3), J.map(([x, z, r]) => RP.disc(x, z, r)))); /* 모퉁이를 둥글게 */
+    if (mouths.length) U = RP.union(U, RP.inter(RP.grow(RP.grow(RP.union(U, strip), 2.6), -2.6), mouths.map(([x, z, r]) => RP.disc(x, z, r))));
+    U = RP.fillHoles(RP.union(U), 14);
+    const roads = U; U = RP.open(RP.diff(U, RP.courseStrip(path, roadHalf, () => -0.15)), 0.3, 3); /* 코스 길 가장자리 밑으로 15 cm 들어감 → 틈 없음 */
+    const keep = RP.courseStrip(path, roadHalf, (i, sg) => (liftAt && liftAt(i) > 0.05 ? 7 : 2.2 + walkW(i, sg > 0 ? 'L' : 'R')));
+    const walkAll = RP.open(RP.diff(RP.diff(RP.union(wide), roads), keep), 0.65, 5), curb = RP.inter(walkAll, RP.grow(roads, 0.2)), walk = RP.diff(walkAll, curb);
+    return { U: RP.grow(U, 0.06), H, walk: RP.grow(walk, 0.01), curb };
+  }
   const dive = () => { if (!path.sideW) return; for (let q = 0; q * 12 < SWK.P.length; q++) if (own.S[q]) for (let e = 0; e < 4; e++) { const j = q * 12 + e * 3, x = SWK.P[j], z = SWK.P[j + 2]; if ((asph.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []).some(([ax, az, bx, bz, h, , , rr]) => { if (rr === own.S[q]) return false; const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, t = ((x - ax) * dx + (z - az) * dz) / l2; return t >= 0 && t <= 1 && Math.abs((x - ax) * dz - (z - az) * dx) / Math.sqrt(l2) < h; })) SWK.P[j + 1] -= 0.45; } }; /* 다른 길 위에 걸친 인도 점은 아스팔트 밑으로 내림 — 아스팔트 가장자리가 깨끗한 경계가 됨(세모를 지우면 톱니가 남았음) */
   const resnap = (P, lift) => { for (let i = 0; i < P.length; i += 3) { const q = rd(P[i], P[i + 2]); if (q && q[1] > 0.5) P[i + 1] += (q[0] + 0.07 + lift - P[i + 1]) * q[1]; } };
   resnap(LP, 0.03); resnap(WHT.P, 0.03);
   for (let i = 0; i < SWK.P.length; i += 12) { const q = rd(SWK.P[i], SWK.P[i + 2]); if (q && q[1] > 0.5) { const dy = (q[0] + 0.07 - 0.02 - SWK.P[i + 1]) * q[1]; SWK.P[i + 1] += dy; SWK.P[i + 4] += dy; SWK.P[i + 7] += dy; SWK.P[i + 10] += dy; } }
   dive();
+  const PX = path.sideW ? onePiece() : null; /* 한 장으로 합친 찻길·인도(평지 코스). 높이 PX.H 를 선·가로수도 같이 씀 */
+  if (PX) { for (const B of [LP, WHT.P]) for (let i = 0; i < B.length; i += 3) B[i + 1] = PX.H(B[i], B[i + 2]) + 0.03; for (const t of trees) if (!t[3]) t[2] = PX.H(t[0], t[1]) + 0.13; }
   /* 삼거리 노란 빗금 상자(정차 금지 지대 — 현장 사진 2026-07: 출발점 앞 큰길 한가운데): 큰길 방향 10 m × 차로 폭, 테두리 + 빗금 */
   for (const e of ends) if (e.box) { const [, bx0, bz0, tx, tz, by, bh] = e.box, L = 4.5, Wd = (bh - 1.0) / 2, th = 0.09, sd = (e.x - bx0) * tz - (e.z - bz0) * tx > 0 ? 1 : -1, bx = bx0 + tz * sd * (Wd + 0.3), bz = bz0 - tx * sd * (Wd + 0.3); /* 현장 사진: 상자는 큰길에서 코스 입구 바로 앞쪽 절반(현장 사진 139°: 횡단보도 바로 너머에서 시작) */
     const seg = (a0, o0, a1, o1) => { const dx = a1 - a0, dz = o1 - o0, l = Math.hypot(dx, dz) || 1, nx = -dz / l * th, nz = dx / l * th, b = LP.length / 3;
@@ -179,6 +213,11 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
       PLZ.I.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); mark(cx, cz, AC * 0.6); } }
   for (let i = 0; i < PLZ.P.length; i += 3) { const q = rd(PLZ.P[i], PLZ.P[i + 2]); if (q && q[1] > 0) PLZ.P[i + 1] += (q[0] + 0.06 - PLZ.P[i + 1]) * q[1]; } /* 찻길에 맞춰 고른 땅 위에서는 그 높이로(광장이 떠 있었음) */
   const OFF = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -2 };
+  if (PX) { const M1 = RP.mesh(PX.U, PX.H, { wall: 0.45 }), am = new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.88, ...OFF }), put = (g, m, nm) => { const o = new THREE.Mesh(g, m); o.receiveShadow = true; o.name = nm; group.add(o); };
+    put(RP.geo(M1.P, M1.I, M1.U), am, 'sideRoads'); put(RP.geo(M1.W, M1.WI), new THREE.MeshStandardMaterial({ color: 0x4a4b4c, roughness: 0.95, side: THREE.DoubleSide }), 'sideRoadEdge'); CAR.I = [];
+    const top = (x, z) => PX.H(x, z) + 0.13, brick = RP.mesh(PX.walk, top, { wall: 0.75 }), curb = RP.mesh(PX.curb, (x, z) => top(x, z) + 0.004, { wall: 0.75 });
+    put(RP.geo(brick.P, brick.I), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.53, 0.285, 0.228), roughness: 0.95 }), 'sideWalks'); put(RP.geo(brick.W, brick.WI), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.36, 0.34, 0.31), roughness: 0.95, side: THREE.DoubleSide }), 'sideWalkEdge');
+    const cm = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.5, 0.5, 0.48), roughness: 0.95, side: THREE.DoubleSide }); put(RP.geo(curb.P, curb.I), cm, 'sideCurb'); put(RP.geo(curb.W, curb.WI), cm, 'sideCurb'); SWK.I = []; }
   const add = (B, mat, name) => { if (!B.I.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.P, 3)); if (B.U) g.setAttribute('uv', new THREE.Float32BufferAttribute(B.U, 2)); if (B.C) g.setAttribute('color', new THREE.Float32BufferAttribute(B.C, 3)); g.setIndex(B.I); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.name = name; group.add(m); };
   add(CAR, new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughness: 0.88, ...OFF }), 'sideRoads'); /* 찻길: 코스 길과 같은 아스팔트 사진 */
   if (plazaPolys.length) { const I = [], P = FOOT.P; for (let t = 0; t < FOOT.I.length; t += 3) { let x = 0, z = 0; for (let q = 0; q < 3; q++) { x += P[FOOT.I[t + q] * 3] / 3; z += P[FOOT.I[t + q] * 3 + 2] / 3; } if (!plazaPolys.some((f) => f(x, z))) I.push(FOOT.I[t], FOOT.I[t + 1], FOOT.I[t + 2]); } FOOT.I = I; }
@@ -196,5 +235,5 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   const onCar = (x, z, r = 0) => { for (let gx = Math.floor((x - r) / 8); gx <= Math.floor((x + r) / 8); gx++) for (let gz = Math.floor((z - r) / 8); gz <= Math.floor((z + r) / 8); gz++) for (const [ax, az, bx, bz, h] of asph.get(gx * 100003 + gz) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < h + r) return true; } return false; };
   /* 아스팔트 윗면 높이(그 위가 아니면 null) */
   const topAt = (x, z) => { for (const [ax, az, bx, bz, h, y0, y1] of asph.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < h) return y0 + (y1 - y0) * t; } return null; };
-  return { hit, onCar, topAt, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
+  return { union: PX ? PX.U : null, hit, onCar, topAt, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
 }

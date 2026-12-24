@@ -1,0 +1,45 @@
+// 옆 찻길·보도를 「한 장의 도형」으로 합쳐 그리기 (2026-12-24 저녁 무무 님: 도로와 인도 틈으로 땅이 보임 / 인도 끝 옆면이 뚫림 / 만나는 자리에 아스팔트 조각)
+// 전에는 길마다 띠를 따로 그려 겹쳐 놓았음 → 겹친 끝이 조각처럼 보이고, 인도는 두께 없는 판이라 옆·끝이 뚫렸음.
+// 지금은 ① 찻길 띠를 모두 합집합 ② 만나는 모퉁이를 둥글게 ③ 코스 길 면을 정확히 빼고 ④ 인도 = (찻길+폭) − 찻길 − 코스, 둘레 전체에 옆면(턱)을 세움.
+import * as THREE from 'three';
+import ClipperLib from 'clipper-lib';
+const S = 1000, C = ClipperLib, CT = C.ClipType, PT = C.PolyType, NZ = C.PolyFillType.pftNonZero;
+const toI = (P) => P.map(([x, z]) => ({ X: Math.round(x * S), Y: Math.round(z * S) }));
+export const poly = (P) => { const p = toI(P); if (C.Clipper.Area(p) < 0) p.reverse(); return p; };
+export const op = (type, A, B) => { const c = new C.Clipper(); c.AddPaths(A, PT.ptSubject, true); if (B && B.length) c.AddPaths(B, PT.ptClip, true); const o = new C.Paths(); c.Execute(type, o, NZ, NZ); return o; };
+export const union = (A, B) => op(CT.ctUnion, A, B), diff = (A, B) => B.length ? op(CT.ctDifference, A, B) : A, inter = (A, B) => op(CT.ctIntersection, A, B);
+export const grow = (A, r) => { const o = new C.ClipperOffset(2, 0.03 * S), out = new C.Paths(); o.AddPaths(A, C.JoinType.jtRound, C.EndType.etClosedPolygon); o.Execute(out, r * S); return out; };
+export const line = (P, hw) => { const o = new C.ClipperOffset(2, 0.03 * S), out = new C.Paths(); o.AddPath(toI(P), C.JoinType.jtRound, C.EndType.etOpenButt); o.Execute(out, hw * S); return out; };
+export const disc = (x, z, r, N = 20) => poly(Array.from({ length: N }, (_, k) => [x + Math.cos(k / N * 6.28318) * r, z + Math.sin(k / N * 6.28318) * r]));
+/** 가는 조각(폭 2r 미만)과 작은 조각을 없앰 */
+export const open = (A, r, minA = 0) => { const o = grow(grow(A, -r), r); return minA ? inter(A, o).filter((p) => Math.abs(C.Clipper.Area(p)) > minA * S * S) : inter(A, o); };
+/** 작은 구멍(길 사이에 낀 손바닥만 한 흙)은 메움 */
+export const fillHoles = (A, a) => A.filter((p) => { const q = C.Clipper.Area(p); return q > 0 || -q > a * S * S; });
+
+/** 도형 → 삼각형 그물. yf(x,z) 높이, 삼각형 변은 L m 아래로 나눔. wall > 0 이면 둘레 전체에 그만큼 내려가는 옆면 */
+export function mesh(paths, yf, { L = 4, wall = 0, uv = 8, wallUp = 0 } = {}) {
+  const tree = new C.PolyTree(), c = new C.Clipper(); c.AddPaths(C.Clipper.CleanPolygons(paths, 0.02 * S).filter((p) => p.length > 2), PT.ptSubject, true); c.Execute(CT.ctUnion, tree, NZ, NZ);
+  const ex = C.JS.PolyTreeToExPolygons(tree), P = [], I = [], W = [], WI = [], id = new Map();
+  const vid = (x, z) => { const k = Math.round(x * S) + ',' + Math.round(z * S); let v = id.get(k); if (v === undefined) { v = P.length / 3; id.set(k, v); P.push(x, yf(x, z), z); } return v; };
+  const len = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]), mid = (a, b) => { if (a > b) { const t = a; a = b; b = t; } return vid((P[a * 3] + P[b * 3]) / 2, (P[a * 3 + 2] + P[b * 3 + 2]) / 2); };
+  const push = (a, b, d) => { /* 앞면이 위로 */ const cr = (P[b * 3] - P[a * 3]) * (P[d * 3 + 2] - P[a * 3 + 2]) - (P[b * 3 + 2] - P[a * 3 + 2]) * (P[d * 3] - P[a * 3]); if (Math.abs(cr) < 1e-7) return; if (cr > 0) I.push(a, d, b); else I.push(a, b, d); };
+  /* 가장 긴 변부터 하나씩 반으로: L 보다 긴 변은 어느 쪽 삼각형에서 보든 결국 같은 가운데 점에서 나뉘므로 이웃과 늘 맞물림 */
+  const split = (a, b, d, dep) => { const x = len(a, b), y = len(b, d), z = len(d, a); if (dep > 40 || Math.max(x, y, z) <= L) return push(a, b, d);
+    if (x >= y && x >= z) { const m = mid(a, b); split(a, m, d, dep + 1); split(m, b, d, dep + 1); } else if (y >= z) { const m = mid(b, d); split(a, b, m, dep + 1); split(a, m, d, dep + 1); } else { const m = mid(d, a); split(a, b, m, dep + 1); split(m, b, d, dep + 1); } };
+  const edge = (a, b, dep = 0) => { if (len(a, b) > L && dep < 14) { const m = mid(a, b); edge(a, m, dep + 1); edge(m, b, dep + 1); return; } const k = W.length / 3; for (const v of [a, b]) { W.push(P[v * 3], P[v * 3 + 1] + wallUp, P[v * 3 + 2], P[v * 3], P[v * 3 + 1] - wall, P[v * 3 + 2]); } WI.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); };
+  for (const e of ex) { const f = (p) => p.map((q) => new THREE.Vector2(q.X / S, q.Y / S)), o = f(e.outer), h = e.holes.map(f), all = [o, ...h].flat(); let T; try { T = THREE.ShapeUtils.triangulateShape(o, h); } catch (_) { continue; }
+    const V = all.map((q) => vid(q.x, q.y)); for (const [a, b, d] of T) split(V[a], V[b], V[d], 0);
+    if (wall) for (const r of [o, ...h]) for (let k = 0; k < r.length; k++) { const q = r[(k + 1) % r.length]; edge(vid(r[k].x, r[k].y), vid(q.x, q.y)); } }
+  const U = []; for (let k = 0; k < P.length; k += 3) U.push(P[k] / uv, P[k + 2] / uv);
+  return { P, I, U, W, WI };
+}
+export function geo(P, I, U) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); if (U) g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g; }
+export const inside = (A, x, z) => { let w = 0; const p = { X: x * S, Y: z * S }; for (const q of A) if (C.Clipper.PointInPolygon(p, q)) w += C.Clipper.Area(q) > 0 ? 1 : -1; return w > 0; };
+
+/** 코스 길 면 도형. off(i, 쪽) 만큼 바깥(+)·안(−) */
+export function courseStrip(path, roadHalf, off, sides = [1, -1], from = null, only = null) { const out = [], n = path.n, N = (i) => { const a = Math.max(0, i - 1), b = Math.min(n, i + 1), sx = path.z[b] - path.z[a], sz = -(path.x[b] - path.x[a]), l = Math.hypot(sx, sz) || 1; return [sx / l, sz / l]; };
+  const pt = (i, sg, o) => { const [sx, sz] = N(i); return [path.x[i] + sx * sg * o, path.z[i] + sz * sg * o]; }, hw = (i) => roadHalf + (path.extra ? path.extra[i] : 0);
+  for (let i = 0; i < n; i++) { if (only && !(only(i) && only(i + 1))) continue; for (const sg of sides) { const a = off(i, sg), b = off(i + 1, sg); if (a === null || b === null) continue; const q = [from ? pt(i, sg, hw(i) + from(i, sg)) : [path.x[i], path.z[i]], pt(i, sg, hw(i) + a), pt(i + 1, sg, hw(i + 1) + b), from ? pt(i + 1, sg, hw(i + 1) + from(i + 1, sg)) : [path.x[i + 1], path.z[i + 1]]]; out.push(poly(q)); } }
+  return union(grow(union(out), 0.004)); }
+/** 코스 길 높이(점과 점 사이를 이어 읽음) */
+export const courseY = (path, x, z, nr = path.nearest(x, z)) => { let bd = 1e9, y = path.y[nr.i]; for (const j of [nr.i - 1, nr.i]) { if (j < 0 || j >= path.n) continue; const dx = path.x[j + 1] - path.x[j], dz = path.z[j + 1] - path.z[j], t = Math.max(0, Math.min(1, ((x - path.x[j]) * dx + (z - path.z[j]) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - path.x[j] - dx * t, z - path.z[j] - dz * t); if (d < bd) { bd = d; y = path.y[j] + (path.y[j + 1] - path.y[j]) * t; } } return y; };
