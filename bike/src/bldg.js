@@ -135,7 +135,7 @@ export const KR_FAKE = {
   pick(r, dist) { return r < 0.55 ? this.low : r < 0.9 || dist < 120 ? this.mid : this.apt; }, // 아파트는 길에서 120 m 밖에만
 };
 
-function wallMaterial() {
+export function wallMaterial() {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = NIGHT;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 wuv; attribute vec4 wsty; varying vec2 vW; varying float vUp; varying vec4 vS;')
@@ -267,7 +267,9 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0
             if (fl >= 2 && rand() < 0.5) { const v = SH * 1.35, t = SC(); box(b - 0.18, b, v, v + Math.min(1.9, SH * 0.62 * Math.min(3, fl - 1)), 0.12, 0.92, t); } }
         }
         if (sty === 2) { /* 숙박: 층마다 발코니(바닥판 + 난간 + 칸막이), 1층 현관 처마 */
-          if (room > 0.2) for (let k = 1; k < fl; k++) { const v = k * SH; box(0.35, len - 0.35, v - 0.12, v + 0.03, 0, 0.95, lite); { const nb = Math.max(1, Math.round((len - 0.7) / 1.5)), bw = (len - 0.7) / nb; if (fl <= 8) for (let t = 0; t < nb; t++) box(0.35 + t * bw + 0.04, 0.35 + (t + 1) * bw - 0.04, v + 0.14, v + 0.96, 0.89, 0.92, seed < 0.5 ? [0.42, 0.53, 0.57] : [0.8, 0.8, 0.78]); else box(0.35, len - 0.35, v + 0.14, v + 0.96, 0.89, 0.92, seed < 0.5 ? [0.42, 0.53, 0.57] : [0.8, 0.8, 0.78]); } box(0.35, len - 0.35, v + 1.0, v + 1.06, 0.85, 0.97, dk); if (fl <= 12) for (let t = 6; t < len - 1; t += 6) box(t - 0.06, t + 0.06, v, v + SH - 0.15, 0, 0.9, lite); }
+          if (room > 0.2 && fl <= 8 && Math.floor(seed * 100) % 2) { /* 방마다 따로 나온 발코니: 흰 턱 + 가는 난간(해변 숙박 건물에서 흔한 모양) */
+            const nb = Math.max(1, Math.round(len / 3)), bw = len / nb; for (let k = 1; k < fl; k++) for (let t = 0; t < nb; t++) { const v = k * SH, a = t * bw + 0.3, b = (t + 1) * bw - 0.3; box(a, b, v - 0.15, v + 0.42, 0, 0.8, [0.93, 0.92, 0.89]); box(a + 0.35, b - 0.35, v - 0.15, v + 0.42, 0.8, 1.05, [0.93, 0.92, 0.89]); box(a + 0.1, b - 0.1, v + 0.92, v + 0.98, 0.84, 0.92, [0.62, 0.5, 0.3]); } }
+          else if (room > 0.2) for (let k = 1; k < fl; k++) { const v = k * SH; box(0.35, len - 0.35, v - 0.12, v + 0.03, 0, 0.95, lite); { const nb = Math.max(1, Math.round((len - 0.7) / 1.5)), bw = (len - 0.7) / nb; if (fl <= 8) for (let t = 0; t < nb; t++) box(0.35 + t * bw + 0.04, 0.35 + (t + 1) * bw - 0.04, v + 0.14, v + 0.96, 0.89, 0.92, seed < 0.5 ? [0.42, 0.53, 0.57] : [0.8, 0.8, 0.78]); else box(0.35, len - 0.35, v + 0.14, v + 0.96, 0.89, 0.92, seed < 0.5 ? [0.42, 0.53, 0.57] : [0.8, 0.8, 0.78]); } box(0.35, len - 0.35, v + 1.0, v + 1.06, 0.85, 0.97, dk); if (fl <= 12) for (let t = 6; t < len - 1; t += 6) box(t - 0.06, t + 0.06, v, v + SH - 0.15, 0, 0.9, lite); }
           if (len > 8) { const m = len / 2, w2 = Math.min(3.4, len * 0.3), dp = Math.max(0.6, Math.min(2.2, room + 0.9)); box(m - w2, m + w2, SH * 0.92, SH * 0.92 + 0.42, 0, dp, [sc.r, sc.g, sc.b], 1); }
         }
         if (sty === 0 && fl >= 5) for (let k = 1; k < fl; k++) for (let t = 0; t + 6 <= len + 0.5; t += 6) box(t + 0.5, Math.min(len - 0.3, t + 5.5), k * SH - 0.06, k * SH + 0.95, 0, 0.32, lite); /* 아파트·큰 주택: 얕은 발코니 턱 */

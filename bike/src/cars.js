@@ -29,7 +29,7 @@ function inPoly(pts, x, z) {
 
 /** 주차장 자료 p: [[경도×1e6, 위도×1e6, Δ경도, Δ위도, …], …] → 차를 세움. 반환: { count, inLot(x,z) } */
 export function buildParkedCars(group, lots, path, groundAt, taken, rand, opt = {}) { /* opt.minRoad: 길가 주차 칸(코스 바로 옆)은 작게 — 2026-12-24 강릉 해안로 */
-  const polys = [], spots = [];
+  const polys = [], spots = [], slots = [];
   for (const r of lots) {
     let lo = r[0], la = r[1]; const ring = [path.ll(lo / 1e6, la / 1e6)];
     for (let i = 2; i + 1 < r.length; i += 2) { lo += r[i]; la += r[i + 1]; ring.push(path.ll(lo / 1e6, la / 1e6)); }
@@ -51,6 +51,7 @@ export function buildParkedCars(group, lots, path, groundAt, taken, rand, opt = 
         // 차 네 귀퉁이가 모두 주차장 안
         let ok = true;
         for (const [p, q] of [[-0.45, -0.5], [0.45, -0.5], [-0.45, 0.5], [0.45, 0.5]]) { const [px, pz] = half(4.6, 2.0, x, z, p, q); if (!inPoly(ring, px, pz)) { ok = false; break; } }
+        if (ok) slots.push([x, z, ux, uz, polys.length - 1]); /* 빈 칸까지 모두 — 바닥 칸 선 그리기(world.js) */
         if (!ok || rand() > CARS.fill) continue;
         if (path.nearest(x, z).dist < (opt.minRoad ?? CARS.minRoad) || (taken && taken(x, z, 0))) continue;
         spots.push([x, z, Math.atan2(vz, vx) + (rand() < 0.5 ? Math.PI : 0) + (rand() - 0.5) * 0.06]);
@@ -62,7 +63,7 @@ export function buildParkedCars(group, lots, path, groundAt, taken, rand, opt = 
   const inLot = (x, z) => (cell.get(Math.floor(x / 20) * 100003 + Math.floor(z / 20)) || []).some((k) => inPoly(polys[k].ring, x, z));
   // 많으면 길에서 가까운 것부터
   if (spots.length > CARS.max) { spots.sort((A, B) => path.nearest(A[0], A[1]).dist - path.nearest(B[0], B[1]).dist); spots.length = CARS.max; }
-  if (!spots.length) return { count: 0, inLot };
+  if (!spots.length) return { count: 0, inLot, polys, slots };
   const mesh = new THREE.InstancedMesh(carGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0.2 }), spots.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
   const total = COLORS.reduce((a, c) => a + c[1], 0);
@@ -72,5 +73,5 @@ export function buildParkedCars(group, lots, path, groundAt, taken, rand, opt = 
     mesh.setColorAt(i, col.setHex(hex));
   });
   mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
-  return { count: spots.length, inLot, mesh };
+  return { count: spots.length, inLot, mesh, polys, slots };
 }

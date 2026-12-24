@@ -1,0 +1,97 @@
+// 코스의 인상을 정하는 건물을 하나씩 직접 지음 (2026-12-24 무무 님 「눈에 띄는 건물」 — 강릉)
+// 원칙: 빛깔·비례·큰 덩어리만 닮게 단순화해서 새로 만든 모양. 상호·간판·로고 없음, 남의 입체 모델·사진 없음, 옥상 시설 없음.
+import * as THREE from 'three';
+import { wallMaterial, BLDG } from './bldg.js';
+
+/** 벽·판을 모아 한 덩어리로 만드는 틀 */
+function kit() {
+  const P = [], N = [], C = [], W = [], S = [], I = [];
+  const face = (a, b, y0, y1, n, c, wv, sty) => { const k = P.length / 3; P.push(a[0], y0, a[1], b[0], y0, b[1], a[0], y1, a[1], b[0], y1, b[1]);
+    for (let q = 0; q < 4; q++) { N.push(n[0], n[1], n[2]); C.push(...c); S.push(sty, 1, 1, 1); } W.push(...wv); I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); };
+  /** 바닥 모양(ring: [[x, z]…])을 y0~y1 로 세움. o.win: 창 무늬(2 숙박, 0 사무), o.fl: 층 높이 */
+  const prism = (ring0, y0, y1, c, o = {}) => {
+    let ar = 0; const ring = ring0.slice(); for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; ar += a[0] * b[1] - b[0] * a[1]; } if (ar < 0) ring.reverse();
+    const top = o.top ? o.top.slice() : ring; if (o.top && ar < 0) top.reverse(); /* 기울어진 벽: 윗모양을 따로 */
+    let u = 0; for (let i = 0; i < ring.length; i++) { const j = (i + 1) % ring.length, a = ring[i], b = ring[j], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 0.02) continue;
+      const n = [(b[1] - a[1]) / len, 0, -(b[0] - a[0]) / len], k = P.length / 3, nc = Math.max(1, Math.round(len / (o.bay || 3))) * 3, ky = BLDG.storey / (o.fl || BLDG.storey), w0 = o.win != null ? BLDG.storey : 0, wy = (y1 - y0) * ky + w0;
+      face(a, b, y0, y1, n, c, o.win != null ? [u, w0, u + nc, w0, u, wy, u + nc, wy] : [0, 0, 0, 0, 0, 0, 0, 0], o.win != null ? o.win + (o.seed ?? 0.305) : 5); u += nc;
+      if (o.top) { const ta = top[i], tb = top[j]; P[k * 3 + 6] = ta[0]; P[k * 3 + 8] = ta[1]; P[k * 3 + 9] = tb[0]; P[k * 3 + 11] = tb[1]; } }
+    const tri = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []);
+    for (const [R, y, ny] of [[top, y1, 1], [ring, y0, -1]]) { if (ny < 0 && !o.under) continue; const k = P.length / 3, m = ny > 0 ? 0.9 : 0.62; for (const [x, z] of R) { P.push(x, y, z); N.push(0, ny, 0); C.push(c[0] * m, c[1] * m, c[2] * m); W.push(0, 0); S.push(5, 1, 1, 1); } for (const [a, b, d] of tri) ny > 0 ? I.push(k + a, k + d, k + b) : I.push(k + a, k + b, k + d); } };
+  const mesh = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('wuv', new THREE.Float32BufferAttribute(W, 2)); g.setAttribute('wsty', new THREE.Float32BufferAttribute(S, 4)); g.setIndex(I); g.computeBoundingSphere(); const m = new THREE.Mesh(g, wallMaterial()); m.castShadow = m.receiveShadow = true; m.name = 'signature'; return m; };
+  return { prism, mesh };
+}
+/** 네 귀가 둥근 네모(u0~u1, v0~v1). r0·r1: 왼쪽·오른쪽 끝의 둥글기, g: 바깥으로 넓힘 */
+function round(u0, u1, v0, v1, r0, r1, g = 0) {
+  u0 -= g; u1 += g; v0 -= g; v1 += g; const cap = Math.min((v1 - v0) / 2, 99); r0 = Math.min(r0 + g, cap); r1 = Math.min(r1 + g, cap); const out = [];
+  for (const [cx, cy, r, a0] of [[u1 - r1, v1 - r1, r1, 0], [u0 + r0, v1 - r0, r0, 1], [u0 + r0, v0 + r0, r0, 2], [u1 - r1, v0 + r1, r1, 3]]) { const n = Math.max(1, Math.ceil(r * 1.57 / 3)); for (let k = 0; k <= n; k++) { const a = (a0 + k / n) * Math.PI / 2; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } }
+  return out.filter((p, i) => { const q = out[(i + 1) % out.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05; });
+}
+const box = (u0, u1, v0, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+const WHITE = [0.93, 0.93, 0.91], GLASS = [0.36, 0.47, 0.52], GREEN = [0.36, 0.52, 0.5], DARK = [0.2, 0.22, 0.24];
+
+const KINDS = {
+  /** 호숫가 쌍둥이 탑 호텔: 흰 두 동(바깥 끝이 둥긂) + 맨 위를 잇는 다리 + 유리 기단. u: 두 동을 잇는 방향, v>0: 호수 쪽 */
+  twin(K, T, h) {
+    const pod = 13, top = h * 0.83, fl = (top - pod) / 15;
+    K.prism(T(round(-68, 68, -13, 13, 11, 11)), -3, pod - 0.6, GREEN); for (const y of [0.4, 4.4, 8.4, pod - 0.6]) K.prism(T(round(-68, 68, -13, 13, 11, 11, 1.1)), y, y + 0.6, WHITE, { under: true });
+    for (let u = -56; u <= 56; u += 4) for (const s of [-1, 1]) K.prism(T(box(u - 0.2, u + 0.2, s * 13 - 0.35, s * 13 + 0.35)), 0, pod, WHITE);
+    for (const s of [-1, 1]) { const o = s < 0 ? [-61, -15, 10, 2] : [15, 61, 2, 10], R = (g) => T(round(o[0], o[1], -10.5, 10.5, o[2], o[3], g));
+      K.prism(R(0), pod, top, WHITE, { win: 2, fl, seed: 0.305 }); for (let k = 0; k <= 15; k++) K.prism(R(1), pod + k * fl - 0.18, pod + k * fl + 0.18, WHITE, { under: true }); /* 층마다 흰 테라스 띠 */
+      for (let u = Math.ceil((o[0] + 10) / 5.4) * 5.4; u < o[1] - 1; u += 5.4) for (const q of [-1, 1]) if (u > o[0] + (s < 0 ? 9 : 1) && u < o[1] - (s < 0 ? 1 : 9)) K.prism(T(box(u - 0.22, u + 0.22, q * 11 - 0.55, q * 11 + 0.55)), pod, top, WHITE);
+      K.prism(T(round(s < 0 ? -66 : 10, s < 0 ? -10 : 66, -13.5, 13.5, s < 0 ? 13.5 : 4, s < 0 ? 4 : 13.5)), top + 7.2, top + 11.6, GLASS); for (const y of [top + 6.6, top + 11.4]) K.prism(T(round(s < 0 ? -66 : 10, s < 0 ? -10 : 66, -13.5, 13.5, s < 0 ? 13.5 : 4, s < 0 ? 4 : 13.5, 1.2)), y, y + 0.9, WHITE, { under: true }); } /* 배처럼 밖으로 나온 둥근 테 */
+    K.prism(T(round(-62, 62, -10, 10, 9, 9)), top, top + 6.8, GLASS, { under: true }); for (const y of [top - 0.4, top + 3.2]) K.prism(T(round(-62, 62, -10, 10, 9, 9, 1)), y, y + 0.8, WHITE, { under: true }); /* 두 동을 잇는 다리 */
+  },
+  /** 바닷가 언덕의 흰 탑 호텔: 막힌 흰 벽 한 장 + 바다 쪽 격자 테라스 탑 + 낮은 날개. u: 긴 쪽(남남동), v>0: 뭍 쪽 */
+  slab(K, T, h) {
+    const fl = h / 15.5;
+    K.prism(T(box(-17, 17, -9, 7)), -4, h, [0.86, 0.87, 0.86], { win: 2, fl, seed: 0.305 });
+    for (let k = 1; k <= 15; k++) K.prism(T(box(-18.2, 18, -11.2, 7)), k * fl - 0.2, k * fl + 0.2, WHITE, { under: true });
+    for (let u = -18; u <= 18; u += 6) K.prism(T(box(u - 0.25, u + 0.25, -11.2, -8.8)), fl, h, WHITE); for (const v of [-11, -5, 1, 6.6]) K.prism(T(box(-18.2, -16.8, v - 0.25, v + 0.25)), fl, h, WHITE);
+    K.prism(T(box(-19.5, 19.5, 7, 9.6)), -4, h + 4.5, WHITE); /* 하늘로 솟은 흰 벽 */
+    for (let k = 0; k < 9; k++) K.prism(T(box(-13 + (k * 7) % 26, -11.2 + (k * 7) % 26, 9.5, 9.68)), h * (0.24 + k * 0.075), h * (0.24 + k * 0.075) + 2.6, DARK); /* 벽에 난 가는 창 */
+    K.prism(T([[17, -12], [58, -12], [58, 2], [50, 9], [17, 9]]), -5, fl * 5, [0.86, 0.87, 0.86], { win: 2, fl, seed: 0.305 }); for (let k = 1; k <= 5; k++) K.prism(T([[17, -13.6], [59.4, -13.6], [59.4, 2.6], [50.6, 10], [17, 10]]), k * fl - 0.2, k * fl + 0.2, WHITE, { under: true }); /* 낮은 날개 */
+  },
+  /** 흰 틀에 큰 유리를 낀 낮은 집(전시·연회동) */
+  pavilion(K, T, h) {
+    K.prism(T(box(-15, 15, -13, 13)), -4, h - 1.2, GLASS); K.prism(T(box(-17, 17, -15, 15)), h - 1.4, h, WHITE, { under: true }); K.prism(T(box(-16.5, 16.5, -14.5, 14.5)), -4, 0.6, WHITE);
+    for (let u = -15; u <= 15; u += 5) for (const s of [-1, 1]) K.prism(T(box(u - 0.28, u + 0.28, s * 13.6 - 0.28, s * 13.6 + 0.28)), 0, h - 1, WHITE); for (let v = -8; v <= 8; v += 5.3) for (const s of [-1, 1]) K.prism(T(box(s * 15.6 - 0.28, s * 15.6 + 0.28, v - 0.28, v + 0.28)), 0, h - 1, WHITE);
+    K.prism(T(box(-15.3, 15.3, -13.3, 13.3)), h * 0.48, h * 0.48 + 0.5, WHITE); K.prism(T(box(-15.4, -4, -13.4, 13.4)), 0, h - 1, WHITE); /* 한쪽은 막힌 흰 벽 */
+  },
+  /** 비스듬히 기운 흰 타일 벽의 박물관(길 쪽 두 팔 + 안마당). u: 두 팔을 잇는 방향, v>0: 길 쪽 뒤 */
+  tilt(K, T, h) {
+    const T2 = (r) => T(r); const leg = (u0, u1, v0, v1, lean) => { const b = [[u0 - lean, v0], [u1 + lean, v0], [u1 + lean, v1 + lean * 1.4], [u0 - lean, v1 + lean * 1.4]], t = [[u0, v0 + 1], [u1, v0 + 1], [u1, v1 - 2], [u0, v1 - 2]]; K.prism(T2(b), -3, h, WHITE, { top: T2(t) }); };
+    leg(-21, -10, -12, 26, 1.8); leg(8, 21, -12, 24, 1.8); leg(-14, 14, -13, -2, 0.6);
+    for (const [u0, u1, v1] of [[-21, -10, 26], [8, 21, 24]]) K.prism(T([[u0 - 1.8, v1 + 1.6], [u1 + 1.8, v1 + 1.6], [u1 + 1.8, v1 + 2.8], [u0 - 1.8, v1 + 2.8]]), -3, h + 0.2, [0.45, 0.2, 0.16], { top: T([[u0, v1 - 2.9], [u1, v1 - 2.9], [u1, v1 - 1.7], [u0, v1 - 1.7]]) }); /* 주차장 쪽 붉은 갈색 기운 벽 */
+    for (const v of [-7, 3, 13]) { K.prism(T(box(20.2, 22.4, v, v + 6)), h * 0.5, h * 0.5 + 3.2, WHITE, { under: true }); K.prism(T(box(20.4, 22.46, v + 0.45, v + 5.55)), h * 0.5 + 0.4, h * 0.5 + 2.8, [0.2, 0.4, 0.58]); } /* 길 쪽으로 튀어나온 창틀과 파란 유리 */
+    K.prism(T(box(-20.6, -10.4, -10.6, 22)), h, h + 1.0, [0.45, 0.68, 0.82]); K.prism(T(box(8.4, 20.6, -10.6, 20)), h, h + 1.0, [0.45, 0.68, 0.82]); /* 하늘색 유리 난간 */
+  },
+  /** 베이지 벽 + 짙은 기와빛 모임지붕의 2층집 박물관. u: 앞면 방향, v>0: 앞 */
+  house(K, T, h) {
+    const BE = [0.84, 0.74, 0.55], RF = [0.24, 0.26, 0.28], hip = (u0, u1, v0, v1, y, r, k) => K.prism(T(box(u0, u1, v0, v1)), y, y + r, RF, { top: T(box(u0 + k, u1 - k, v0 + k, v1 - k)), under: true });
+    K.prism(T(box(-11, 11, -7, 6)), -3, h, BE, { win: 0, fl: h / 2, seed: 0.655 }); K.prism(T(box(-17, 17, -6, 5)), -3, h * 0.5, BE, { win: 0, fl: h / 2, seed: 0.655 }); /* 가운데 2층, 양옆 1층 */
+    hip(-12.4, 12.4, -8.4, 7.4, h, 3.4, 6.6); hip(-18.4, 18.4, -7.2, 6.2, h * 0.5, 1.6, 2.4); K.prism(T(box(-3.4, 3.4, 5.8, 8.6)), h * 0.46, h * 0.46 + 0.9, [0.92, 0.88, 0.78], { under: true }); /* 현관 처마 */
+    for (const u of [-3.1, 3.1]) K.prism(T(box(u - 0.3, u + 0.3, 8, 8.6)), 0, h * 0.46, [0.92, 0.88, 0.78]); K.prism(T(box(-1.6, 1.6, 5.9, 6.2)), 0, h * 0.38, GLASS);
+    K.prism(T([[-4.2, 7.3], [4.2, 7.3], [4.2, 0], [-4.2, 0]]), h, h + 2.6, [0.88, 0.8, 0.62], { top: T([[-0.2, 7.3], [0.2, 7.3], [0.2, 0], [-0.2, 0]]) }); for (const u of [-9.5, 9.5]) { K.prism(T(box(u - 0.7, u + 0.7, -3, -1.6)), h, h + 4.4, BE); K.prism(T(box(u - 1, u + 1, -3.3, -1.3)), h + 4.4, h + 5, RF, { under: true }); } /* 가운데 세모 박공, 양쪽 굴뚝 */
+  },
+  /** 붉은 갈색 벽 + 둥근 유리 통 + 비스듬한 흰 처마의 박물관. u: 앞면 방향, v>0: 앞 */
+  drum(K, T, h) {
+    K.prism(T(box(-13, 9, -9, 7)), -3, h, [0.52, 0.27, 0.22]); K.prism(T(box(-12.4, 8.4, 6.9, 7.15)), h * 0.66, h * 0.84, DARK); K.prism(T(box(-12.4, 4, 6.9, 7.2)), 0.2, h * 0.36, GLASS); K.prism(T(box(-13.5, 6, 7, 10.5)), h * 0.38, h * 0.38 + 0.4, WHITE, { under: true });
+    for (let u = -12; u <= 4; u += 2.7) K.prism(T(box(u - 0.1, u + 0.1, 7.1, 7.35)), 0.2, h * 0.36, DARK);
+    const c = (r) => { const o = []; for (let k = 0; k < 20; k++) o.push([12 + r * Math.cos(k * 0.31416), 2 + r * Math.sin(k * 0.31416)]); return T(o); };
+    K.prism(c(8), -3, h * 1.02, GREEN); for (const q of [0.02, 0.32, 0.62, 0.98]) K.prism(c(8.6), h * q, h * q + 0.45, [0.8, 0.8, 0.78], { under: true }); for (let k = 0; k < 20; k++) { const a = k * 0.31416, x = 12 + 8.15 * Math.cos(a), z = 2 + 8.15 * Math.sin(a); K.prism(T(box(x - 0.12, x + 0.12, z - 0.12, z + 0.12)), 0, h, [0.8, 0.8, 0.78]); }
+    K.prism(T([[-11, -3], [8, 5], [8, 7.6], [-11, -0.4]]), h + 0.8, h + 1.5, WHITE, { under: true }); for (const [u, v] of [[-9, -1.5], [6, 5]]) K.prism(T(box(u - 0.2, u + 0.2, v - 0.2, v + 0.2)), h, h + 0.9, WHITE);
+  }
+};
+
+/** list: [{ kind, at: [경도, 위도], dir: [동쪽, 남쪽] u 방향, h: 높이 m, clear: [[경도, 위도, 반지름]] 그 자리 상자 건물 빼기 }]. marks 에 뺄 자리를 더함 */
+export function buildSignatures(list, path, groundAt, marks) {
+  const g = new THREE.Group(); g.name = 'signatures';
+  for (const L of list || []) {
+    const [cx, cz] = path.ll(L.at[0], L.at[1]), dl = Math.hypot(L.dir[0], L.dir[1]), ux = L.dir[0] / dl, uz = L.dir[1] / dl, sv = L.flip ? -1 : 1, T = (r) => r.map(([u, v]) => [cx + u * ux - v * sv * uz, cz + u * uz + v * sv * ux]);
+    const K = kit(); KINDS[L.kind](K, T, L.h); const m = K.mesh(); let gy = 0, n = 0; for (const [u, v] of [[0, 0], [12, 0], [-12, 0], [0, 10], [0, -10]]) { const [q] = T([[u, v]]); gy += groundAt(q[0], q[1]).y; n++; }
+    m.position.y = gy / n + (L.up || 0); g.add(m);
+    for (const [lo, la, r] of L.clear || []) { const [x, z] = path.ll(lo, la); marks.push({ x, z, r }); }
+  }
+  return g;
+}
