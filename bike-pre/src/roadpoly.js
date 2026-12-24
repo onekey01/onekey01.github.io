@@ -43,3 +43,6 @@ export function courseStrip(path, roadHalf, off, sides = [1, -1], from = null, o
   return union(grow(union(out), 0.004)); }
 /** 코스 길 높이(점과 점 사이를 이어 읽음) */
 export const courseY = (path, x, z, nr = path.nearest(x, z)) => { let bd = 1e9, y = path.y[nr.i]; for (const j of [nr.i - 1, nr.i]) { if (j < 0 || j >= path.n) continue; const dx = path.x[j + 1] - path.x[j], dz = path.z[j + 1] - path.z[j], t = Math.max(0, Math.min(1, ((x - path.x[j]) * dx + (z - path.z[j]) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(x - path.x[j] - dx * t, z - path.z[j] - dz * t); if (d < bd) { bd = d; y = path.y[j] + (path.y[j + 1] - path.y[j]) * t; } } return y; };
+/** 도형 안의 1 m 칸을 모두 찾음(가로줄마다 변과 만나는 자리로 채움) */
+export function cells(A, add) { const rows = new Map(); for (const p of A) for (let k = 0; k < p.length; k++) { let a = p[k], b = p[(k + 1) % p.length], w = 1; if (a.Y === b.Y) continue; if (a.Y > b.Y) { const t = a; a = b; b = t; w = -1; } for (let r = Math.ceil(a.Y / S - 0.5); (r + 0.5) * S < b.Y; r++) { const x = (a.X + (b.X - a.X) * ((r + 0.5) * S - a.Y) / (b.Y - a.Y)) / S; let L = rows.get(r); if (!L) rows.set(r, L = []); L.push([x, w]); } }
+  for (const [r, L] of rows) { L.sort((a, b) => a[0] - b[0]); let w = 0; for (let k = 0; k < L.length - 1; k++) { w += L[k][1]; if (w) for (let c = Math.ceil(L[k][0] - 0.5); c + 0.5 < L[k + 1][0]; c++) add(c, r); } } }

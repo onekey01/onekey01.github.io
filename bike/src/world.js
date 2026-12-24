@@ -439,7 +439,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   };
   // 길가 세밀 굴곡 (실제 지형 코스): 풀밭은 잔잔한 둔덕, 숲은 조금 더, 가파른 비탈은 바위가 튀어나온 능선. 길 바로 옆은 평평 + 얕은 도랑
   // ※ 실제 측량이 아니라 경사·위성사진 색에 맞춰 그럴듯하게 만든 굴곡
-  let srY = null;
+  let srY = null; let srLow = () => 0;
   const pEnds = [[0, 1], [path.n, path.n - 1]].map(([e, j]) => { const ox = path.x[e] - path.x[j], oz = path.z[e] - path.z[j], l = Math.hypot(ox, oz) || 1; return [path.x[e], path.z[e], ox / l, oz / l]; });
   const endBeh = (x, z) => pEnds.some(([ex, ez, ox, oz]) => (x - ex) * ox + (z - ez) * oz > 0.5 && Math.hypot(x - ex, z - ez) < 40); /* 코스 끝 너머(삼거리) — sideroads.js 의 beh 와 같은 뜻 */
   /* 주차장 바닥 고르기(course.flatLots — 2026-12-24 강릉): 지형 자료에 건물·나무 높이가 섞여 주차장이 3~6 m 씩 울퉁불퉁하고 차가 비탈에 섰음.
@@ -497,9 +497,9 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const rd = path.y[bi] + (path.y[bi + 1] - path.y[bi]) * bt; if (e <= 0) return { y: rd - 0.06 - (bd < (course.roadHalf || 4) + (path.extra ? path.extra[bi] : 0) + 0.05 ? 0.3 : 0), k: 1, e, i: bi, sg };
     const A = ribProf(bi, sg), B = ribProf(bi + 1, sg); let q = 0; while (q < RIB.E.length - 2 && RIB.E[q + 1] < e) q++; const u = (e - RIB.E[q]) / (RIB.E[q + 1] - RIB.E[q]), ya = A[q] + (A[q + 1] - A[q]) * u, yb = B[q] + (B[q + 1] - B[q]) * u;
     return { y: ya + (yb - ya) * bt, k: 1 - smoothstep(RIB.out - 4, RIB.out - 0.3, e), e, i: bi, sg }; };
-  const groundAt = RIB ? (x, z) => { const g = groundRaw(x, z), r = ribAt(x, z); if (!r) return g; let y = g.y + (r.y - g.y) * r.k; const lk = lakes.length && lakeAt(x, z);
+  const groundAt = RIB ? (x, z) => { const g = groundRaw(x, z), r = ribAt(x, z); if (!r) { g.y -= srLow(x, z); return g; } let y = g.y + (r.y - g.y) * r.k; const lk = lakes.length && lakeAt(x, z);
     if (r.e > 0 && !lk) { const q = lotPlane(x, z); if (q) y += (q[0] - y) * q[1] * smoothstep(0.2, 2.5, r.e); }
-    if (srY && r.e > -0.5) { const q = srY(x, z); if (q) y += (q[0] - 0.03 - y) * q[1] * smoothstep(-0.3, 2.2, r.e + walkOut(r.i, r.sg)); /* 보도가 옆길 입구로 잘린 자리는 코스 가장자리에서부터 셈 */ } /* 옆 찻길이 지나는 자리는 그 길 높이로 */
+    if (srY && r.e > -0.5) { const q = srY(x, z); if (q) y += (q[0] - 0.03 - y) * q[1] * smoothstep(-0.3, 2.2, r.e + walkOut(r.i, r.sg)) - srLow(x, z); /* 보도가 옆길 입구로 잘린 자리는 코스 가장자리에서부터 셈 */ } /* 옆 찻길이 지나는 자리는 그 길 높이로 */
     g.y = y; g.rib = r.k; return g; } : groundRaw;
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
@@ -577,7 +577,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
   if (course.ribbon) { path.sideW = 12; path.wetAt = (x, z) => { const L = lakeAt(x, z); return !!L && !L.sea; }; path.noLines = (course.noLines || []).map(([lo, la, q]) => [...path.ll(lo, la), q]); }
   const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
-  if (sideRoads && bankOn) srY = sideRoads.yAt; /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
+  if (sideRoads && bankOn) { srY = sideRoads.yAt; if (sideRoads.low) srLow = sideRoads.low; } /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';

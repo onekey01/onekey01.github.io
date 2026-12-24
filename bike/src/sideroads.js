@@ -130,6 +130,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   for (let i = 0; i < CAR.P.length; i += 3) { if (carLift[i / 3] || carLow[i / 3]) continue; const q = rd(CAR.P[i], CAR.P[i + 2]); if (q && q[1] > 0.5) CAR.P[i + 1] += (q[0] + 0.07 - CAR.P[i + 1]) * q[1]; } /* 찻길 꼭짓점도 고른 땅 높이(평균)에 다시 맞춤 — 땅과 길이 같은 값을 봄 */
   for (let i = 0; i < CAR.P.length; i += 3) { const nr = path.nearest(CAR.P[i], CAR.P[i + 2]); if ((nr.i === 0 || nr.i === path.n) && nr.dist < roadHalf + 0.2) CAR.P[i + 1] = Math.min(CAR.P[i + 1], path.y[nr.i] + 0.09); else if (nr.dist < RH(nr.i) - 0.2 && nr.i * path.step > 4 && (path.n - nr.i) * path.step > 4) CAR.P[i + 1] = Math.min(CAR.P[i + 1], path.y[nr.i] - 0.12); /* 이음판 등 나중에 더한 점도 코스 면 아래로 */ } /* 코스 끝 바로 너머로 이어지는 찻길은 코스 길 면보다 높지 않게(남산 정상, 2026-12-08 roadface) */
   for (let q = trees.length - 1; q >= 0; q--) if (trees[q][3]) { const f = flat.get(Math.floor(trees[q][0]) * 100003 + Math.floor(trees[q][1])); if (f && f[1] > 0.3) trees.splice(q, 1); } /* 다른 찻길·인도 위에 선 나무 띠는 뺌(1 m 칸으로 정확히) */
+  const under = new Map();
   /** 찻길 조각들을 한 도형으로(roadpoly.js 설명 참고) */
   function onePiece() {
     const near = (x, z) => path.nearest(x, z), Rh = (i) => roadHalf; /* nearest 는 넓은 구간의 더한 폭을 이미 뺌 */
@@ -158,6 +159,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
     const roads = U; U = RP.open(RP.diff(U, RP.courseStrip(path, roadHalf, () => -0.15)), 0.3, 3); /* 코스 길 가장자리 밑으로 15 cm 들어감 → 틈 없음 */
     const keep = RP.courseStrip(path, roadHalf, (i, sg) => (liftAt && liftAt(i) > 0.05 ? 7 : 2.2 + walkW(i, sg > 0 ? 'L' : 'R')));
     const walkAll = RP.open(RP.diff(RP.diff(RP.union(wide), roads), keep), 0.65, 5), curb = RP.inter(walkAll, RP.grow(roads, 0.2)), walk = RP.diff(walkAll, curb);
+    /* 찻길·인도 밑의 땅은 조금 더 내려 둠 — 지형 그물이 성겨 흙이 아스팔트 위로 얇게 비쳤음(1.91 km) */ RP.cells(RP.grow(U, -0.5), (a, b) => under.set(a * 100003 + b, 0.15)); RP.cells(walkAll, (a, b) => under.set(a * 100003 + b, 0.3));
     return { U: RP.grow(U, 0.06), H, walk: RP.grow(walk, 0.01), curb };
   }
   const dive = () => { if (!path.sideW) return; for (let q = 0; q * 12 < SWK.P.length; q++) if (own.S[q]) for (let e = 0; e < 4; e++) { const j = q * 12 + e * 3, x = SWK.P[j], z = SWK.P[j + 2]; if ((asph.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []).some(([ax, az, bx, bz, h, , , rr]) => { if (rr === own.S[q]) return false; const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, t = ((x - ax) * dx + (z - az) * dz) / l2; return t >= 0 && t <= 1 && Math.abs((x - ax) * dz - (z - az) * dx) / Math.sqrt(l2) < h; })) SWK.P[j + 1] -= 0.45; } }; /* 다른 길 위에 걸친 인도 점은 아스팔트 밑으로 내림 — 아스팔트 가장자리가 깨끗한 경계가 됨(세모를 지우면 톱니가 남았음) */
@@ -235,5 +237,5 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
   const onCar = (x, z, r = 0) => { for (let gx = Math.floor((x - r) / 8); gx <= Math.floor((x + r) / 8); gx++) for (let gz = Math.floor((z - r) / 8); gz <= Math.floor((z + r) / 8); gz++) for (const [ax, az, bx, bz, h] of asph.get(gx * 100003 + gz) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < h + r) return true; } return false; };
   /* 아스팔트 윗면 높이(그 위가 아니면 null) */
   const topAt = (x, z) => { for (const [ax, az, bx, bz, h, y0, y1] of asph.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(x - ax - dx * t, z - az - dz * t) < h) return y0 + (y1 - y0) * t; } return null; };
-  return { union: PX ? PX.U : null, hit, onCar, topAt, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
+  return { union: PX ? PX.U : null, low: (x, z) => under.get(Math.floor(x) * 100003 + Math.floor(z)) || 0, hit, onCar, topAt, gaps, yAt, trees, count: (rows || []).length, inside, plazaCells: PLZ.I.length / 6 }; /* inside: 코스 길 면 안에 들어간 꼭짓점 수 — 0 이어야 함(시험이 봄) */
 }
