@@ -752,7 +752,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     }
     if (pos.length) {
       const hg = new THREE.CapsuleGeometry(0.42, seg - 0.4, 4, 10).rotateX(Math.PI / 2).scale(1, 0.85, 1).translate(0, 0.33, 0), /* 둥근 덤불 띠(각진 상자였음 — 무무 님 사진) */ hm = new THREE.InstancedMesh(hg, new THREE.MeshStandardMaterial({ color: 0x5b7a45, roughness: 0.95 }), pos.length), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), c4 = new THREE.Color();
-      pos.forEach(([x, z, ry], k) => { q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry); m4.compose(new THREE.Vector3(x, groundObj(x, z) - 0.05, z), q4, new THREE.Vector3(1, 0.9 + rand() * 0.2, 1)); hm.setMatrixAt(k, m4); hm.setColorAt(k, c4.setHex(0x5b7a45).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06)); });
+      pos.forEach(([x, z, ry], k) => { q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry); m4.compose(new THREE.Vector3(x, (RIB ? seenY(x, z, 0.3) : groundObj(x, z)) - 0.05, z), q4, new THREE.Vector3(1, 0.9 + rand() * 0.2, 1)); hm.setMatrixAt(k, m4); hm.setColorAt(k, c4.setHex(0x5b7a45).offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06)); });
       hm.castShadow = hm.receiveShadow = true; hm.name = 'hedge'; group.add(hm);
     }
   }
