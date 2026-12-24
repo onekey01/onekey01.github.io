@@ -647,7 +647,10 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     if (RIB) { const P = [], I2 = [], WP = [], WI = []; /* 길가 주차 칸 바닥과 칸 선(차가 모래 위에 서 있었음) */ for (const [a, b] of fwdR(C3.ranges)) { let prev = -1; for (let d = a; d <= b; d += path.step) { const i = Math.min(n, Math.round(d / path.step)), sg = C3.sideOf[i]; if (!sg) { prev = -1; continue; } const [sx, sz] = ribN(i), h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0), k = P.length / 3; for (const o of [h0 - 0.05, h0 + (C3.depth || 5.2) + 0.05]) P.push(path.x[i] + sx * sg * o, path.y[i] + (o < h0 ? 0.1 : 0.06), path.z[i] + sz * sg * o); if (prev >= 0) sg > 0 ? I2.push(prev, prev + 1, k, prev + 1, k + 1, k) : I2.push(prev, k, prev + 1, prev + 1, k, k + 1); prev = k;
         if (Math.round((d - a) / path.step) % 1 === 0 && prev >= 0) { const w = WP.length / 3, tx = -sz * sg, tz = sx * sg; for (const [o, t] of [[h0 + 0.2, -0.05], [h0 + 0.2, 0.05], [h0 + (C3.depth || 5.2) - 0.2, -0.05], [h0 + (C3.depth || 5.2) - 0.2, 0.05]]) WP.push(path.x[i] + sx * sg * o + tx * t, path.y[i] + 0.12, path.z[i] + sz * sg * o + tz * t); if (i % 5 < 2 || true) if ((i * path.step) % 2.6 < path.step) WI.push(w, w + 1, w + 2, w + 1, w + 3, w + 2); } } }
       for (const [V, K2, c] of [[P, I2, 0x6a6b6c], [WP, WI, 0xe4e4e0]]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(V.map((_, q) => q % 3 === 1 ? 1 : 0), 3)); for (let q = 0; q < K2.length; q += 3) { const [A, B, C] = [K2[q], K2[q + 1], K2[q + 2]].map((v) => [V[v * 3], V[v * 3 + 2]]); if ((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0) { const t = K2[q + 1]; K2[q + 1] = K2[q + 2]; K2[q + 2] = t; } } g.setIndex(K2); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, side: THREE.DoubleSide })); m.receiveShadow = true; m.name = 'curbFloor'; group.add(m); } } }
-  const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
+  /* 버스 주차장(streetExtras.lot) 위인가 — 나무·덤불·풀이 아스팔트를 뚫고 섰음(남산 1.96 km, 2026-12-24) */
+  const inBusLot = (x, z) => { const L = course.roadPoly && course.streetExtras?.lot; if (!L) return false; const q = path.nearest(x, z), d = q.i * path.step, a = Math.max(0, q.i - 1), b = Math.min(path.n, q.i + 1), rt = (path.x[b] - path.x[a]) * (z - path.z[q.i]) - (path.z[b] - path.z[a]) * (x - path.x[q.i]) > 0; return L.some(([d0, d1, key, wd]) => d > d0 - 2 && d < d1 + 2 && rt === (key === 'R') && q.dist < (course.roadHalf || 4) + wd + 1); };
+  const onAsph2 = (x, z) => { const v = srLow(x, z); return v === 0.15 || v === 0.05; };
+  const onWalk = (x, z) => { if (!street) return false; if (course.roadPoly && (onAsph2(x, z) || inBusLot(x, z))) return true; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   // 나무
   const count = th.trees;
@@ -668,7 +671,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   let treeSeq = 0;
   const putTree = (x, z, sc, yAt, forceBroad, kind) => {
     { const lw = srLow(x, z); if (lw === 0.15 || lw === 0.05) return; } /* 합친 찻길 아스팔트 위에는 나무 없음(1.32 km 교차로 한가운데 서 있었음) */
-    if (course.roadPoly && course.streetExtras?.lot) { const q = path.nearest(x, z), dq = q.i * path.step; if (course.streetExtras.lot.some(([a, b, key, wd]) => dq > a - 2 && dq < b + 2 && q.dist < (course.roadHalf || 4) + wd + 1 && ((path.x[Math.min(n, q.i + 1)] - path.x[Math.max(0, q.i - 1)]) * (z - path.z[q.i]) - (path.z[Math.min(n, q.i + 1)] - path.z[Math.max(0, q.i - 1)]) * (x - path.x[q.i]) > 0) === (key === 'R'))) return; } /* 버스 주차장 안에는 나무 없음 */
+    if (inBusLot(x, z)) return; /* 버스 주차장 안에는 나무 없음 */
     if (course.flatLots && parked && parked.inLot(x, z)) return; /* 주차장 안에는 나무 없음 */
     if (LOW_DETAIL && yAt === undefined && (treeSeq++ & 1)) return; /* 낮음: 숲 나무는 하나 걸러 하나 */
     const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율
@@ -1161,7 +1164,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const grassFn = street?.mask.park ? (x, z) => { const g = grassBase(x, z), nr = path.nearest(x, z); return street.mask.park[nr.i] && nr.dist > 5 ? { ...g, grass: g.grass * 0.3 } : g; } : grassBase; // 공원길 숲 바닥은 낙엽·흙이라 풀잎을 확 줄임
   const gc = new THREE.Color(th.grass), grass = makeGrass(path, grassFn, { colorAt: satCol,
     base: gc.clone().multiplyScalar(0.62).getHex(), tip: gc.clone().offsetHSL(-0.015, 0.06, 0.0).getHex(), max: 7000,
-    avoid: (x, z) => (sea && groundAt(x, z).y < sea.level + 1.2) || (th.flat && parkInside && !path.inside(x, z)) || !!sideRoads?.onCar(x, z, 0.1) || onPier(x, z), /* 찻길 아스팔트 위에 풀이 났음(2026-12-24) */
+    avoid: (x, z) => (sea && groundAt(x, z).y < sea.level + 1.2) || (th.flat && parkInside && !path.inside(x, z)) || !!sideRoads?.onCar(x, z, 0.1) || onAsph2(x, z) || inBusLot(x, z) || (course.roadPoly && onWalk(x, z)) || onPier(x, z), /* 찻길 아스팔트 위에 풀이 났음(2026-12-24) */
   }, TIME);
   grass.mesh.userData.shared = false; group.add(grass.mesh);
 
