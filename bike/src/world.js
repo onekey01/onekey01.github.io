@@ -661,13 +661,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
   // 경계수(course.hedge — 2026-12-21 무무 님 현장 자료 비교 「도로와 자전거길 사이에 경계수가 분명 있다」): 코스와 나란한 찻길(옆길) 쪽에만,
   // 길 가장자리에서 off m 밖에 낮은 생울타리(높이 0.7 m·폭 0.8 m, 늘푸른 회양목 빛). 옆길이 가로지르는 자리(입구)는 비움. ranges = [[시작 m, 끝 m]…]
-  if (course.hedge && sideRoads) {
-    const H = course.hedge, off = STREET.roadHalf + (H.off ?? 1.0), seg = 2.0, pos = [];
+  for (const H of [].concat(course.hedge || [])) { if (!sideRoads) break;
+    const off = STREET.roadHalf + (H.off ?? 1.0), seg = 2.0, pos = [];
     for (const [a, b] of fwdR(H.ranges || [[0, path.n * path.step]])) for (let d = a; d < b; d += seg) {
       const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
       for (const sg of [-1, 1]) {
         let road = false; for (const q of [5, 8, 11, 14, 17, 20]) { const yq = sideRoads.yAt && sideRoads.yAt(path.x[i] + sx * sg * q, path.z[i] + sz * sg * q); if (yq && yq[1] > 0.2) { road = true; break; } } /* 찻길(yAt 은 찻길만)만 — 보행로 옆에는 두지 않음 */
-        if (!road) continue;
+        if (!road && !H.any) continue; /* any: 찻길이 없어도(담장·잔디밭 앞 생울타리) */
         const oo = off + (path.extra ? path.extra[i] : 0), x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo;
         if ((sideRoads.gaps || []).some(([g0, g1]) => i >= g0 - 2 && i <= g1 + 2) || (taken0 && taken0(x, z, 0.5))) continue; /* 옆길 입구만 비움(hit 칸은 3 m 단위라 길가 전체가 걸렸음) */
         pos.push([x, z, Math.atan2(path.x[i1] - path.x[i0], path.z[i1] - path.z[i0])]);
@@ -1170,6 +1170,21 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const [lx, lz] = path.ll(...course.landmark.ll), ly = heightAt(lx, lz);
     group.add(landmark(course.landmark.type, lx, ly, lz));
   }
+  /* 태양광 지붕 주차장(course.carports: [{ ll, w, d, ry }]) — 항공사진 2.5 km 버스·승용차 주차장 두 동. 옥상이 아니라 옆에서 보이는 기둥과 처마가 주인공 */
+  for (const V of (path.proj && course.carports) || []) { const [cx, cz] = path.ll(V.ll[0], V.ll[1]), y0 = seenY(cx, cz), g = new THREE.Group(), st = new THREE.MeshStandardMaterial({ color: 0xc9ced3, roughness: 0.5, metalness: 0.4 }), pv = new THREE.MeshStandardMaterial({ color: 0x1d2b45, roughness: 0.35, metalness: 0.3 });
+    const add = (w, h, d, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = o.receiveShadow = true; g.add(o); };
+    add(V.w, 0.12, V.d, pv, 0, 3.9, 0, 0.07); for (const s2 of [-1, 1]) add(V.w, 0.22, 0.12, st, 0, 3.85 - s2 * V.d * 0.035, s2 * V.d / 2);
+    for (let x = -V.w / 2 + 1; x <= V.w / 2 - 1; x += 5.2) { add(0.22, 3.9, 0.3, st, x, 1.95, 0); add(0.16, 0.24, V.d * 0.9, st, x, 3.72, 0, 0.07); }
+    g.position.set(cx, y0, cz); g.rotation.y = V.ry || 0; g.name = 'carport'; group.add(g); }
+  /* 둥근 꽃정원(course.roundGarden: { ll, r }) — 항공사진 정방향 1.6 km: 가운데 돌마당, 부채꼴 화단, 살 모양 길, 바깥 둥근 길. 화단 둘레는 낮은 덤불 */
+  for (const V of (path.proj && [].concat(course.roundGarden || [])) || []) { const [cx, cz] = path.ll(V.ll[0], V.ll[1]), R = V.r, P4 = [], C4 = [], I4 = [], NA = 120, NR = Math.round(R / 0.9), c5 = new THREE.Color(), NS2 = 10, bush = [], onLand = (x, z) => { if (clearOf(x, z) < 0.7 || lakeAt(x, z)) return false; const nr = path.nearest(x, z), i0 = Math.max(0, nr.i - 1), i1 = Math.min(n, nr.i + 1), sd = (x - path.x[nr.i]) * (path.z[i1] - path.z[i0]) - (z - path.z[nr.i]) * (path.x[i1] - path.x[i0]), ls = lakeSideOf(nr.i); return !ls || Math.sign(sd) !== ls; }; /* 길 건너 호숫가 쪽으로 정원이 넘어가지 않게 */
+    const kind = (q, a) => { const f = ((a / (Math.PI * 2)) * NS2) % 1, w = 1.0 / Math.max(3, q) * NS2 / (Math.PI * 2); return q > R * 0.87 ? 1 : q < R * 0.27 ? 3 : q < R * 0.44 ? 2 : f < w || f > 1 - w ? 1 : 0; }, KC = [0x6f7f4c, 0xd9cba6, 0xa8a39a, 0x8f9a72];
+    for (let k = 0; k <= NR; k++) for (let a = 0; a < NA; a++) { const q = R * k / NR, t = a / NA * Math.PI * 2, x = cx + Math.cos(t) * q, z = cz + Math.sin(t) * q; P4.push(x, seenY(x, z) + 0.07, z); c5.setHex(KC[kind(q, t)]).offsetHSL(0, 0, (rand() - 0.5) * 0.03); C4.push(c5.r, c5.g, c5.b);
+      if (k < NR) { const b = k * NA + a, b2 = k * NA + (a + 1) % NA, mx = cx + Math.cos(t + 0.026) * (q + R / NR / 2), mz = cz + Math.sin(t + 0.026) * (q + R / NR / 2); if (onLand(mx, mz)) I4.push(b, b2, b + NA, b + NA, b2, b2 + NA); } }
+    if (I4.length) { const g4 = new THREE.BufferGeometry(); g4.setAttribute('position', new THREE.Float32BufferAttribute(P4, 3)); g4.setAttribute('color', new THREE.Float32BufferAttribute(C4, 3)); g4.setIndex(I4); g4.computeVertexNormals(); const m5 = new THREE.Mesh(g4, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m5.receiveShadow = true; m5.name = 'roundGarden'; group.add(m5); }
+    for (let s2 = 0; s2 < NS2; s2++) for (const q of [R * 0.48, R * 0.83]) { const L = q * Math.PI * 2 / NS2 - 2.6; for (let u = 0; u < L; u += 0.75) { const t = (s2 / NS2) * Math.PI * 2 + (1.3 + u) / q, x = cx + Math.cos(t) * q, z = cz + Math.sin(t) * q; if (clearOf(x, z) > 1.2 && onLand(x, z)) bush.push([x, z, 1]); } for (let u = 0; u < 5; u++) { const qq = R * (0.52 + rand() * 0.27), t = ((s2 + 0.15 + rand() * 0.7) / NS2) * Math.PI * 2, x = cx + Math.cos(t) * qq, z = cz + Math.sin(t) * qq; if (clearOf(x, z) > 1.2 && onLand(x, z)) bush.push([x, z, 0]); } }
+    if (bush.length) { const bm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.45, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), bush.length), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), FL = [0x7a5b3a, 0x9a7b4a, 0x6c4a3c, 0x7f7a45];
+      bush.forEach(([x, z, e], k) => { m4.compose(new THREE.Vector3(x, seenY(x, z) + 0.2, z), q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28), new THREE.Vector3(1, e ? 0.95 : 0.8 + rand() * 0.5, 1)); bm.setMatrixAt(k, m4); bm.setColorAt(k, c5.setHex(e ? 0x56703f : FL[Math.floor(rand() * 4)]).offsetHSL(0, 0, (rand() - 0.5) * 0.06)); }); bm.castShadow = bm.receiveShadow = true; bm.name = 'gardenBush'; group.add(bm); } }
   /* 편의시설(course.facilities — 2026-12-21 무무 님 「화장실, 샤워장 등」): 공중화장실·샤워장을 작은 단층 건물로. 문 쪽이 가장 가까운 길을 봄 */
   for (const F of (path.proj && course.facilities) || []) {
     const [fx, fz] = path.ll(F.ll[0], F.ll[1]), nr = path.nearest(fx, fz); if (nr.dist < STREET.roadHalf + 4) continue;
