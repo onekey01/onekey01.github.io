@@ -170,7 +170,7 @@ function wallMaterial() {
             wall = mix(wall, wall * 1.22 + 0.03, bbox(c, vec2(a.x - 0.05, a.y - 0.06), vec2(b.x + 0.05, a.y - 0.022), w) * skip * step(0.5, float(!shop && !lob && a.y > 0.1)));
             vec3 fc = sd < 0.45 ? vec3(0.86, 0.86, 0.84) : sd < 0.8 ? vec3(0.2, 0.21, 0.23) : vec3(0.42, 0.33, 0.26);
             vec2 t = (c - a) / (b - a);
-            float nM = shop ? (hc > 0.72 ? 2.0 : 3.0) : (b.x - a.x > 0.7 ? 3.0 : 2.0), mx = abs(fract(t.x * nM) - 0.5) / nM * (b.x - a.x), mull = 1.0 - smoothstep(0.012, 0.012 + w.x * 1.5, 0.5 / nM * (b.x - a.x) - mx);
+            float nM = shop ? (hc > 0.72 ? 2.0 : 1.0) : (b.x - a.x > 0.7 ? 3.0 : 2.0), mx = abs(fract(t.x * nM) - 0.5) / nM * (b.x - a.x), mull = 1.0 - smoothstep(0.012, 0.012 + w.x * 1.5, 0.5 / nM * (b.x - a.x) - mx);
             float tr = shop || lob ? 0.0 : 1.0 - smoothstep(0.012, 0.012 + w.y * 1.5, abs(c.y - mix(a.y, b.y, 0.3)));
             vec3 V = normalize(vViewPosition); float fres = pow(1.0 - abs(dot(V, normalize(vNormal))), 3.0);
             vec3 gc = mix(vec3(0.07, 0.1, 0.13), vec3(0.3, 0.4, 0.48), t.y * 0.7 + 0.25 * bhash(ci + 3.0)); /* 위로 갈수록 하늘빛 */
@@ -181,13 +181,14 @@ function wallMaterial() {
               gc = mix(gc, vec3(0.7, 0.69, 0.65), step(0.78, hc) * step(0.45, t.y) * 0.5);
               em += vec3(1.0, 0.8, 0.5) * lit * uNight * 0.75;
             } else { /* 가게·로비 안: 따뜻한 속, 진열대, 천장 등 */
-              vec3 inn = mix(vec3(0.2, 0.15, 0.11), vec3(0.5, 0.42, 0.32), smoothstep(0.1, 1.0, t.y));
-              vec2 sg = vec2(floor(t.x * 9.0), floor(t.y * 6.0)); vec3 pc = 0.25 + 0.55 * vec3(bhash(sg + ci), bhash(sg + ci + 7.0), bhash(sg + ci + 17.0));
-              if (shop) inn = mix(inn, pc, step(t.y, 0.52) * step(0.3, bhash(sg * 1.3 + ci)) * 0.6 * far);
-              inn += vec3(0.5, 0.42, 0.3) * smoothstep(0.03, 0.0, abs(t.y - 0.9)) * step(0.4, fract(t.x * 3.0));
-              gc = mix(inn, gc, 0.38); em += vec3(1.0, 0.82, 0.56) * (0.05 + 0.8 * uNight) * (0.35 + 0.65 * step(0.3, hc));
+              vec3 inn = mix(vec3(0.05, 0.045, 0.045), vec3(0.42, 0.29, 0.17), smoothstep(0.15, 1.0, t.y)) * (0.7 + 0.6 * hc);
+              vec2 sg = vec2(floor(t.x * 9.0), floor(t.y * 6.0)); vec3 pc = 0.12 + 0.7 * vec3(bhash(sg + ci), bhash(sg + ci + 7.0), bhash(sg + ci + 17.0));
+              if (shop) inn = mix(inn, pc, step(t.y, 0.52) * step(0.45, bhash(sg * 1.3 + ci)) * step(0.12, fract(t.x * 9.0)) * step(0.2, fract(t.y * 6.0)) * 0.75 * far);
+              inn += vec3(1.0, 0.85, 0.6) * smoothstep(0.035, 0.015, abs(t.y - 0.9)) * step(0.4, fract(t.x * 3.0)); /* 천장 등 */
+              if (shop && hc > 0.3 && hc < 0.55) { float po = bbox(t, vec2(0.08, 0.2), vec2(0.27, 0.72), w * 1.5); inn = mix(inn, mix(vec3(0.92, 0.9, 0.84), vS.yzw, step(0.45, t.y)), po); } /* 유리에 붙인 포스터 */
+              gc = mix(inn, gc, 0.18); em += (inn * 0.35 + vec3(0.12, 0.09, 0.05)) * (1.0 - uNight) * 0.6 + vec3(1.0, 0.82, 0.56) * (0.0 + 0.8 * uNight) * (0.35 + 0.65 * step(0.3, hc));
             }
-            gc = mix(gc, vec3(0.55, 0.66, 0.75), fres * 0.55 + 0.1 * smoothstep(0.02, 0.0, abs(fract(t.x * 0.7 + t.y * 0.5 + hc) - 0.5) - 0.08) * far);
+            gc = mix(gc, vec3(0.55, 0.66, 0.75), fres * (shop || lob ? 0.22 : 0.55) + 0.1 * smoothstep(0.02, 0.0, abs(fract(t.x * 0.7 + t.y * 0.5 + hc) - 0.5) - 0.08) * far);
             gc *= mix(0.62, 1.0, smoothstep(1.0, 0.9, t.y)); /* 윗틀 그늘 */
             float inFrame = clamp(mull + tr, 0.0, 1.0);
             wall = mix(wall, fc, frm); wall = mix(wall, mix(gc, fc, inFrame * 0.9), gls); glass = gls * (1.0 - inFrame);
@@ -196,8 +197,8 @@ function wallMaterial() {
             totalEmissiveRadiance += em * glass; diffuseColor.rgb = wall;
           } else if (st < 4.5) { /* 간판 글자처럼 보이는 획 무늬(상호 없음) — vW.x: 간판 가운데에서 잰 m, vW.y: 간판 아래에서 0~1 */
             vec3 ink = dot(diffuseColor.rgb, vec3(0.33)) > 0.55 ? vec3(0.12, 0.13, 0.16) : vec3(0.97, 0.96, 0.92);
-            float nL = 3.0 + floor(sd * 4.0), lx = vW.x / 0.52 + nL * 0.5, li = floor(lx); vec2 lc = vec2(fract(lx), vW.y); vec2 lw = vec2(fwidth(vW.x) / 0.52, fwidth(vW.y)) + 0.001;
-            if (li >= 0.0 && li < nL) { vec2 gg = vec2((lc.x - 0.12) / 0.76, (lc.y - 0.2) / 0.6); float k1 = bhash(vec2(li, sd * 91.0)), k2 = bhash(vec2(li + 5.0, sd * 47.0)); float on = 0.0; vec2 gw = lw * 1.4;
+            float nL = 3.0 + floor(sd * 4.0), lx = vW.x / 0.66 + nL * 0.5, li = floor(lx); vec2 lc = vec2(fract(lx), vW.y); vec2 lw = vec2(fwidth(vW.x) / 0.66, fwidth(vW.y)) + 0.001;
+            if (li >= 0.0 && li < nL) { vec2 gg = vec2((lc.x - 0.12) / 0.76, (lc.y - 0.12) / 0.76); float k1 = bhash(vec2(li, sd * 91.0)), k2 = bhash(vec2(li + 5.0, sd * 47.0)); float on = 0.0; vec2 gw = lw * 1.4;
               on = max(on, bbox(gg, vec2(0.0, 0.82), vec2(0.6, 1.0), gw)); on = max(on, bbox(gg, vec2(0.0, 0.5), vec2(k1 > 0.5 ? 0.18 : 0.6, 0.9), gw)); on = max(on, bbox(gg, vec2(0.0, 0.45), vec2(0.6, 0.6), gw));
               on = max(on, bbox(gg, vec2(0.78, k2 > 0.4 ? 0.35 : 0.0), vec2(0.94, 1.0), gw)); if (k2 > 0.4) on = max(on, bbox(gg, vec2(0.12, 0.0), vec2(0.94, 0.16), gw)); else on = max(on, bbox(gg, vec2(0.62, 0.62), vec2(0.8, 0.76), gw)); if (k2 > 0.7) on = max(on, bbox(gg, vec2(0.12, 0.0), vec2(0.28, 0.32), gw));
               diffuseColor.rgb = mix(diffuseColor.rgb, ink, on * 0.95); }
@@ -272,7 +273,7 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0
             if (fl >= 2 && rand() < 0.5) { const v = SH * 1.35, t = SC(); box(b - 0.18, b, v, v + Math.min(1.9, SH * 0.62 * Math.min(3, fl - 1)), 0.12, 0.92, t); } }
         }
         if (sty === 2) { /* 숙박: 층마다 발코니(바닥판 + 난간 + 칸막이), 1층 현관 처마 */
-          if (room > 0.2) for (let k = 1; k < fl; k++) { const v = k * SH; box(0.35, len - 0.35, v - 0.12, v + 0.03, 0, 0.95, lite); box(0.35, len - 0.35, v + 0.12, v + 1.0, 0.88, 0.94, seed < 0.5 ? [0.62, 0.72, 0.76] : [0.88, 0.88, 0.86]); box(0.35, len - 0.35, v + 1.0, v + 1.06, 0.85, 0.97, dk); if (fl <= 12) for (let t = 6; t < len - 1; t += 6) box(t - 0.06, t + 0.06, v, v + SH - 0.15, 0, 0.9, lite); }
+          if (room > 0.2) for (let k = 1; k < fl; k++) { const v = k * SH; box(0.35, len - 0.35, v - 0.12, v + 0.03, 0, 0.95, lite); { const nb = Math.max(1, Math.round((len - 0.7) / 1.5)), bw = (len - 0.7) / nb; if (fl <= 8) for (let t = 0; t < nb; t++) box(0.35 + t * bw + 0.04, 0.35 + (t + 1) * bw - 0.04, v + 0.14, v + 0.96, 0.89, 0.92, seed < 0.5 ? [0.42, 0.53, 0.57] : [0.8, 0.8, 0.78]); else box(0.35, len - 0.35, v + 0.14, v + 0.96, 0.89, 0.92, seed < 0.5 ? [0.42, 0.53, 0.57] : [0.8, 0.8, 0.78]); } box(0.35, len - 0.35, v + 1.0, v + 1.06, 0.85, 0.97, dk); if (fl <= 12) for (let t = 6; t < len - 1; t += 6) box(t - 0.06, t + 0.06, v, v + SH - 0.15, 0, 0.9, lite); }
           if (len > 8) { const m = len / 2, w2 = Math.min(3.4, len * 0.3), dp = Math.max(0.6, Math.min(2.2, room + 0.9)); box(m - w2, m + w2, SH * 0.92, SH * 0.92 + 0.42, 0, dp, [sc.r, sc.g, sc.b], 1); }
         }
         if (sty === 0 && fl >= 5) for (let k = 1; k < fl; k++) for (let t = 0; t + 6 <= len + 0.5; t += 6) box(t + 0.5, Math.min(len - 0.3, t + 5.5), k * SH - 0.06, k * SH + 0.95, 0, 0.32, lite); /* 아파트·큰 주택: 얕은 발코니 턱 */
