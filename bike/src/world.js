@@ -499,7 +499,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     return { y: ya + (yb - ya) * bt, k: 1 - smoothstep(RIB.out - 4, RIB.out - 0.3, e), e, i: bi, sg }; };
   const groundAt = RIB ? (x, z) => { const g = groundRaw(x, z), r = ribAt(x, z); if (!r) return g; let y = g.y + (r.y - g.y) * r.k; const lk = lakes.length && lakeAt(x, z);
     if (r.e > 0 && !lk) { const q = lotPlane(x, z); if (q) y += (q[0] - y) * q[1] * smoothstep(0.2, 2.5, r.e); }
-    if (srY && r.e > -0.5) { const q = srY(x, z); if (q) y += (q[0] - 0.03 - y) * q[1] * smoothstep(-0.3, 2.2, r.e); } /* 옆 찻길이 지나는 자리는 그 길 높이로 */
+    if (srY && r.e > -0.5) { const q = srY(x, z); if (q) y += (q[0] - 0.03 - y) * q[1] * smoothstep(-0.3, 2.2, r.e + walkOut(r.i, r.sg)); /* 보도가 옆길 입구로 잘린 자리는 코스 가장자리에서부터 셈 */ } /* 옆 찻길이 지나는 자리는 그 길 높이로 */
     g.y = y; g.rib = r.k; return g; } : groundRaw;
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
