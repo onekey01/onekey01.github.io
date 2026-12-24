@@ -574,7 +574,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const randPt = () => [b.minX - 300 + rand() * spanX, b.minZ - 300 + rand() * spanZ];
 
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
-  if (course.ribbon) path.sideW = 12;
+  if (course.ribbon) { path.sideW = 12; path.wetAt = (x, z) => { const L = lakeAt(x, z); return !!L && !L.sea; }; path.noLines = (course.noLines || []).map(([lo, la, q]) => [...path.ll(lo, la), q]); }
   const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   if (sideRoads && bankOn) srY = sideRoads.yAt; /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
@@ -639,7 +639,10 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       for (let k = i; k <= j; k++) C3.sideOf[k] = sg;
       const ring = []; for (const [kk, oo] of [[i, 0.3], [j, 0.3], [j, C3.depth || 5.2], [i, C3.depth || 5.2]]) { const h0 = STREET.roadHalf + (path.extra ? path.extra[kk] : 0) + oo; let tx = path.z[Math.min(n, kk + 1)] - path.z[Math.max(0, kk - 1)], tz = -(path.x[Math.min(n, kk + 1)] - path.x[Math.max(0, kk - 1)]); const tl = Math.hypot(tx, tz) || 1; ring.push(path.lonlat(path.x[kk] + tx / tl * sg * h0, path.z[kk] + tz / tl * sg * h0)); }
       const r = [Math.round(ring[0][0] * 1e6), Math.round(ring[0][1] * 1e6)]; for (let k = 1; k < 4; k++) r.push(Math.round(ring[k][0] * 1e6) - Math.round(ring[k - 1][0] * 1e6), Math.round(ring[k][1] * 1e6) - Math.round(ring[k - 1][1] * 1e6)); lots2.push(r); }
-    buildParkedCars(group, lots2, path, groundAt, null, rng(5252), { minRoad: 0.3, oneRow: true }); }
+    buildParkedCars(group, lots2, path, groundAt, null, rng(5252), { minRoad: 0.3, oneRow: true });
+    if (RIB) { const P = [], I2 = [], WP = [], WI = []; /* 길가 주차 칸 바닥과 칸 선(차가 모래 위에 서 있었음) */ for (const [a, b] of fwdR(C3.ranges)) { let prev = -1; for (let d = a; d <= b; d += path.step) { const i = Math.min(n, Math.round(d / path.step)), sg = C3.sideOf[i]; if (!sg) { prev = -1; continue; } const [sx, sz] = ribN(i), h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0), k = P.length / 3; for (const o of [h0 - 0.05, h0 + (C3.depth || 5.2) + 0.05]) P.push(path.x[i] + sx * sg * o, path.y[i] + (o < h0 ? 0.1 : 0.06), path.z[i] + sz * sg * o); if (prev >= 0) sg > 0 ? I2.push(prev, prev + 1, k, prev + 1, k + 1, k) : I2.push(prev, k, prev + 1, prev + 1, k, k + 1); prev = k;
+        if (Math.round((d - a) / path.step) % 1 === 0 && prev >= 0) { const w = WP.length / 3, tx = -sz * sg, tz = sx * sg; for (const [o, t] of [[h0 + 0.2, -0.05], [h0 + 0.2, 0.05], [h0 + (C3.depth || 5.2) - 0.2, -0.05], [h0 + (C3.depth || 5.2) - 0.2, 0.05]]) WP.push(path.x[i] + sx * sg * o + tx * t, path.y[i] + 0.12, path.z[i] + sz * sg * o + tz * t); if (i % 5 < 2 || true) if ((i * path.step) % 2.6 < path.step) WI.push(w, w + 1, w + 2, w + 1, w + 3, w + 2); } } }
+      for (const [V, K2, c] of [[P, I2, 0x6a6b6c], [WP, WI, 0xe4e4e0]]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(V.map((_, q) => q % 3 === 1 ? 1 : 0), 3)); for (let q = 0; q < K2.length; q += 3) { const [A, B, C] = [K2[q], K2[q + 1], K2[q + 2]].map((v) => [V[v * 3], V[v * 3 + 2]]); if ((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0) { const t = K2[q + 1]; K2[q + 1] = K2[q + 2]; K2[q + 2] = t; } } g.setIndex(K2); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, side: THREE.DoubleSide })); m.receiveShadow = true; m.name = 'curbFloor'; group.add(m); } } }
   const onWalk = (x, z) => { if (!street) return false; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   // 나무
@@ -898,10 +901,11 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 호숫가 난간(course.rail — 2026-12-21 현장 자료: 동쪽 다리 옆·북서쪽 경포로 호수 쪽에 붉은 갈색 나무 난간): 물 쪽에만, 길 가장자리에서 off m 밖. 기둥 2 m 마다 + 가로대 2줄
   for (const R2 of [].concat(course.rail || [])) { /* 배열이면 구간마다 따로(both: 양쪽) */
     const off = STREET.roadHalf + (R2.off ?? 0.6), posts = [], bars = [];
-    for (const [a, b] of fwdR(R2.ranges || [])) { let prev = null, prev2 = null, psg = 0;
+    for (const [a, b] of fwdR(R2.ranges || [])) { let prev = null, prev2 = null, psg = 0, psg0 = 0;
       for (let d = a; d <= b; d += 2) { const i = Math.min(n, Math.round(d / path.step)), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
-        let sg = 0; if (lakes.length) { const ls = lakeSideOf(i); for (const s2 of ls ? [ls] : [1, -1]) for (const q of [6, 10, 14]) if (!sg && lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q)) sg = s2; } if (sg !== psg) { prev = null; prev2 = null; psg = sg; } /* 쪽이 바뀌면 잇지 않음 — 길을 가로막음 */
-        if (!sg || (sideRoads?.gaps || []).some(([g0, g1, key]) => i >= g0 - 1 && i <= g1 + 1 && (R2.both || (key === 'L' ? 1 : -1) === sg))) { prev = null; prev2 = null; continue; }
+        let sg = 0; if (lakes.length) { const ls = lakeSideOf(i); for (const s2 of ls ? [ls] : [1, -1]) for (const q of [6, 10, 14]) if (!sg && lakeAt(path.x[i] + sx * s2 * q, path.z[i] + sz * s2 * q)) sg = s2; } if (RIB && !sg) sg = lakeSideOf(i); if (sg !== psg) { prev = null; prev2 = null; psg = sg; } /* 쪽이 바뀌면 잇지 않음 — 길을 가로막음 */
+        if (RIB && !sg && psg0) sg = psg0; psg0 = sg || psg0;
+        if (!sg || (sideRoads?.gaps || []).some(([g0, g1, key, car]) => !(RIB && car === false) && i >= g0 - 1 && i <= g1 + 1 && (R2.both || (key === 'L' ? 1 : -1) === sg))) { prev = null; prev2 = null; continue; }
         if (R2.both) { /* 양쪽 난간(둑길 — 현장 자료 남서쪽 습지 사이 둑길, 2026-12-24) */ const oo2 = off + (path.extra ? path.extra[i] : 0), x2 = path.x[i] - sx * sg * oo2, z2 = path.z[i] - sz * sg * oo2, y2 = Math.max(groundObj(x2, z2), path.y[i] - 0.3); posts.push([x2, y2, z2]); if (prev2) bars.push([prev2, [x2, y2, z2]]); prev2 = [x2, y2, z2]; }
         const oo = off + lakeWalkW(i) + (path.extra ? path.extra[i] : 0), x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo, y = Math.max(groundObj(x, z), path.y[i] - 0.3);
         posts.push([x, y, z]); if (prev) bars.push([prev, [x, y, z]]); prev = [x, y, z]; } }
@@ -1418,7 +1422,7 @@ function gate(path, d, text, color) {
   const g = new THREE.Group();
   const p = path.at(d), q = path.at(d + 2);
   const mat = new THREE.MeshLambertMaterial({ color });
-  for (const sx of [-5.2, 5.2]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), mat); post.position.set(sx, 3, 0); g.add(post); }
+  for (const sx of [-5.2, 5.2]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 9, 0.5), mat); post.position.set(sx, 1.5, 0); /* 아래로 3 m 더 박음 — 물가 비탈에서 기둥 밑이 떴음 */ g.add(post); }
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 160;
   const c = cv.getContext('2d'); c.fillStyle = '#' + color.toString(16).padStart(6, '0'); c.fillRect(0, 0, 1024, 160);
   c.fillStyle = '#fff'; c.font = 'bold 84px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 512, 84, 980);
