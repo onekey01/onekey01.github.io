@@ -179,21 +179,21 @@ function wallMaterial() {
               float cu = step(0.5, bhash(ci * 1.7 + sd)), side = step(t.x, 0.22 + 0.2 * hc) + step(0.8 - 0.2 * hc, t.x);
               gc = mix(gc, vec3(0.62, 0.58, 0.5) * (0.85 + 0.15 * sin(t.x * 70.0) * far), cu * clamp(side, 0.0, 1.0) * 0.55);
               gc = mix(gc, vec3(0.7, 0.69, 0.65), step(0.78, hc) * step(0.45, t.y) * 0.5);
-              em += vec3(1.0, 0.8, 0.5) * lit * uNight * 0.75;
+              em += vec3(1.0, 0.8, 0.5) * lit * uNight * 0.5;
             } else { /* 가게·로비 안: 따뜻한 속, 진열대, 천장 등 */
               vec3 inn = mix(vec3(0.05, 0.045, 0.045), vec3(0.42, 0.29, 0.17), smoothstep(0.15, 1.0, t.y)) * (0.7 + 0.6 * hc);
               vec2 sg = vec2(floor(t.x * 9.0), floor(t.y * 6.0)); vec3 pc = 0.12 + 0.7 * vec3(bhash(sg + ci), bhash(sg + ci + 7.0), bhash(sg + ci + 17.0));
               if (shop) inn = mix(inn, pc, step(t.y, 0.52) * step(0.45, bhash(sg * 1.3 + ci)) * step(0.12, fract(t.x * 9.0)) * step(0.2, fract(t.y * 6.0)) * 0.75 * far);
               inn += vec3(1.0, 0.85, 0.6) * smoothstep(0.035, 0.015, abs(t.y - 0.9)) * step(0.4, fract(t.x * 3.0)); /* 천장 등 */
               if (shop && hc > 0.3 && hc < 0.55) { float po = bbox(t, vec2(0.08, 0.2), vec2(0.27, 0.72), w * 1.5); inn = mix(inn, mix(vec3(0.92, 0.9, 0.84), vS.yzw, step(0.45, t.y)), po); } /* 유리에 붙인 포스터 */
-              gc = mix(inn, gc, 0.18); em += (inn * 0.35 + vec3(0.12, 0.09, 0.05)) * (1.0 - uNight) * 0.6 + vec3(1.0, 0.82, 0.56) * (0.0 + 0.8 * uNight) * (0.35 + 0.65 * step(0.3, hc));
+              gc = mix(inn, gc, 0.18); em += (inn * 0.35 + vec3(0.12, 0.09, 0.05)) * (1.0 - uNight) * 0.6 + (inn * 1.15 + vec3(0.16, 0.12, 0.07) * (0.4 + t.y)) * uNight * (0.3 + 0.7 * step(0.3, hc)); /* 밤: 속이 비쳐 보이게 안쪽 빛깔대로 밝힘(한 가지 빛으로 채우니 종이처럼 보였음) */
             }
             gc = mix(gc, vec3(0.55, 0.66, 0.75), fres * (shop || lob ? 0.22 : 0.55) + 0.1 * smoothstep(0.02, 0.0, abs(fract(t.x * 0.7 + t.y * 0.5 + hc) - 0.5) - 0.08) * far);
             gc *= mix(0.62, 1.0, smoothstep(1.0, 0.9, t.y)); /* 윗틀 그늘 */
             float inFrame = clamp(mull + tr, 0.0, 1.0);
             wall = mix(wall, fc, frm); wall = mix(wall, mix(gc, fc, inFrame * 0.9), gls); glass = gls * (1.0 - inFrame);
             if (shop && hc > 0.72) wall = mix(wall, vec3(0.78, 0.8, 0.82), bbox(t, vec2(0.44, 0.38), vec2(0.47, 0.6), w * 1.5) * gls); /* 문 손잡이 */
-            if (shop && c.y > 0.83 && vW.y < SH) { wall = mix(vS.yzw * 0.8, vS.yzw, 0.5); em += vS.yzw * uNight * 0.5; } /* 간판 띠(먼 건물 — 가까운 건물은 튀어나온 간판이 덮음) */
+            if (shop && c.y > 0.83 && vW.y < SH) { wall = mix(vS.yzw * 0.8, vS.yzw, 0.5); em += vS.yzw * uNight * 0.3; } /* 간판 띠(먼 건물 — 가까운 건물은 튀어나온 간판이 덮음) */
             totalEmissiveRadiance += em * glass; diffuseColor.rgb = wall;
           } else if (st < 4.5) { /* 간판 글자처럼 보이는 획 무늬(상호 없음) — vW.x: 간판 가운데에서 잰 m, vW.y: 간판 아래에서 0~1 */
             vec3 ink = dot(diffuseColor.rgb, vec3(0.33)) > 0.55 ? vec3(0.12, 0.13, 0.16) : vec3(0.97, 0.96, 0.92);
@@ -202,7 +202,7 @@ function wallMaterial() {
               on = max(on, bbox(gg, vec2(0.0, 0.82), vec2(0.6, 1.0), gw)); on = max(on, bbox(gg, vec2(0.0, 0.5), vec2(k1 > 0.5 ? 0.18 : 0.6, 0.9), gw)); on = max(on, bbox(gg, vec2(0.0, 0.45), vec2(0.6, 0.6), gw));
               on = max(on, bbox(gg, vec2(0.78, k2 > 0.4 ? 0.35 : 0.0), vec2(0.94, 1.0), gw)); if (k2 > 0.4) on = max(on, bbox(gg, vec2(0.12, 0.0), vec2(0.94, 0.16), gw)); else on = max(on, bbox(gg, vec2(0.62, 0.62), vec2(0.8, 0.76), gw)); if (k2 > 0.7) on = max(on, bbox(gg, vec2(0.12, 0.0), vec2(0.28, 0.32), gw));
               diffuseColor.rgb = mix(diffuseColor.rgb, ink, on * 0.95); }
-            totalEmissiveRadiance += diffuseColor.rgb * (0.04 + uNight * 0.75);
+            totalEmissiveRadiance += diffuseColor.rgb * (0.04 + uNight * 0.3);
           }
         }`);
   };
