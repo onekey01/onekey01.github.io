@@ -140,32 +140,68 @@ function wallMaterial() {
   mat.onBeforeCompile = (sh) => { sh.uniforms.uNight = NIGHT;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 wuv; attribute vec4 wsty; varying vec2 vW; varying float vUp; varying vec4 vS;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = wuv; vUp = normal.y; vS = wsty;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying float vUp; varying vec4 vS; uniform float uNight;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; varying float vUp; varying vec4 vS; uniform float uNight;\nfloat bhash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nfloat bbox(vec2 p, vec2 a, vec2 b, vec2 w) { vec2 s = smoothstep(a - w, a + w, p) * (1.0 - smoothstep(b - w, b + w, p)); return s.x * s.y; }')
       .replace('#include <map_fragment>', `
-        if (vUp < 0.5) {
-          vec2 cell = fract(vec2(vW.x / 3.0, vW.y / ${BLDG.storey.toFixed(2)}));
-          float win = step(0.24, cell.x) * step(cell.x, 0.76) * step(0.34, cell.y) * step(cell.y, 0.78) * step(2.8, vW.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.43, 0.5), win * 0.6); /* 창문을 작고 옅게: 벽 색이 살아 보이게 */
-          { vec2 ci = floor(vec2(vW.x / 3.0, vW.y / ${BLDG.storey.toFixed(2)})); float lit = step(0.6, fract(sin(dot(ci, vec2(12.9898, 78.233))) * 43758.5453)); totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * win * lit * uNight * 0.8; } /* 밤: 창 열에 넷쯤 불 켜짐 */
-          diffuseColor.rgb *= 0.93 + 0.07 * step(0.5, fract(vW.y / ${BLDG.storey.toFixed(2)}));
-          /* 건물 용도별 겉모습(2026-12-21 무무 님 「호텔, 2층 상가… 최소한의 디테일」). vS.x: 0 아파트·기본, 1 상가, 2 호텔 / vS.yzw: 간판 색 */
-          if (vS.x > 0.5 && vS.x < 1.5 && vW.y > 0.05) {
-            float gf = ${BLDG.storey.toFixed(2)} + 0.4; /* 상가 1층 높이 */
-            if (vW.y < gf - 0.95) { /* 1층 가게: 3.6 m 칸마다 통유리 + 문틀 */
-              float cx = fract(vW.x / 3.6), fr = step(0.06, cx) * step(cx, 0.94) * step(0.35, vW.y);
-              vec3 glass = vec3(0.1, 0.13, 0.16) + vec3(0.14, 0.17, 0.2) * smoothstep(gf * 0.55, gf, vW.y); /* 위로 갈수록 하늘이 비친 유리 */
-              diffuseColor.rgb = mix(diffuseColor.rgb * 0.55, glass, fr); /* 문틀은 벽보다 어둡게 */
-              totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * fr * (0.06 + 0.94 * uNight) * 0.55 * step(0.35, fract(sin(floor(vW.x / 3.6) * 12.7) * 91.3)); /* 가게 안 불빛: 낮엔 아주 조금, 밤엔 환하게 */
-            } else if (vW.y < gf - 0.1) { /* 간판 띠: 상호 없는 색 판 */
-              float edge = step(0.06, fract(vW.x / 7.2)) * step(fract(vW.x / 7.2), 0.97);
-              diffuseColor.rgb = mix(diffuseColor.rgb * 0.7, vS.yzw, edge);
-              totalEmissiveRadiance += vS.yzw * edge * uNight * 0.6;
+        if (vUp < 0.5) { /* 2026-12-24 무무 님 「건물 겉모습」: 창틀·유리·커튼·창턱 그늘·벽 줄눈·빗물 자국, 1층 가게 진열창과 문. 모두 우리가 만든 무늬(남의 사진 없음).
+             vS.x 정수: 0 주택·사무실 1 상가 2 숙박 4 간판 글자 5 무늬 없음 / 소수: 건물마다 다른 씨앗. vS.yzw: 간판 색 */
+          float st = floor(vS.x + 0.0005), sd = floor(fract(vS.x) * 100.0) * 0.01 + 0.005; /* 보간 오차로 창에 점점이 잡티가 생겨서 끊어 읽음 */
+          float SH = ${BLDG.storey.toFixed(2)};
+          vec2 g = vec2(vW.x / 3.0, vW.y / SH), ci = floor(g), c = fract(g), w = fwidth(g) + 0.0008;
+          float hc = bhash(ci + sd * 57.0), far = clamp(1.4 - max(w.x, w.y) * 9.0, 0.0, 1.0);
+          vec3 wall = diffuseColor.rgb;
+          if (st < 3.5) {
+            /* 벽: 줄눈(타일·벽돌·미장은 씨앗으로 나눔) + 빗물 자국 + 층 사이 띠 */
+            float jy = sd < 0.35 ? 0.3 : sd < 0.6 ? 0.6 : 3.2, ly = abs(fract(vW.y / jy) - 0.5) * jy, jf = clamp(1.0 - fwidth(vW.y) * 14.0, 0.0, 1.0);
+            wall *= 1.0 - 0.13 * (1.0 - smoothstep(0.012, 0.03, 0.5 * jy - ly)) * jf;
+            if (jy < 0.7) { float ro = mod(floor(vW.y / jy), 2.0) * 0.5, lx = abs(fract(vW.x / (jy * 2.0) + ro) - 0.5) * jy * 2.0; wall *= 1.0 - 0.09 * (1.0 - smoothstep(0.012, 0.03, jy - lx)) * jf; }
+            wall *= 0.95 + 0.07 * bhash(floor(vec2(vW.x * 0.4, vW.y * 0.23) + sd * 31.0));
+            wall *= 1.0 - 0.13 * smoothstep(0.25, 0.0, c.y) * step(0.45, bhash(vec2(floor(vW.x * 1.7), sd * 9.0))) * step(1.0, ci.y);
+            wall = mix(wall, wall * 1.13 + 0.02, bbox(vec2(0.5, c.y), vec2(-1.0, 0.0), vec2(2.0, 0.05), w) * step(1.0, ci.y) * step(0.3, sd)); /* 층 띠 */
+            wall *= mix(1.0, 0.68, 1.0 - smoothstep(0.45, 0.6, vW.y)); /* 밑돌 */
+            bool gfl = ci.y < 0.5; vec3 em = vec3(0.0); float glass = 0.0; vec2 q = c;
+            vec2 a = vec2(0.17, 0.3), b = vec2(0.83, 0.8); /* 창 자리 */
+            if (st > 1.5) { a = vec2(0.09, 0.05); b = vec2(0.91, 0.84); } else if (sd > 0.72) { a = vec2(0.26, 0.2); b = vec2(0.74, 0.84); } else if (sd > 0.5) { a = vec2(0.06, 0.36); b = vec2(0.94, 0.8); }
+            if (gfl && st < 0.5) { a = vec2(0.2, 0.4); b = vec2(0.8, 0.8); if (bhash(vec2(ci.x, sd)) > 0.8) { a = vec2(0.28, 0.02); b = vec2(0.72, 0.76); } }
+            bool shop = gfl && st > 0.5 && st < 1.5, lob = gfl && st > 1.5;
+            if (shop || lob) { a = vec2(0.035, 0.09); b = vec2(0.965, 0.79); if (hc > 0.72) { a.y = 0.01; } }
+            float skip = (!gfl && hc < 0.06 && st < 1.5) ? 0.0 : 1.0; /* 군데군데 막힌 칸 */
+            float frm = bbox(c, a - vec2(0.025), b + vec2(0.025), w) * skip, gls = bbox(c, a, b, w) * skip;
+            /* 창대(밝은 턱)와 인방 그늘 */
+            wall = mix(wall, wall * 1.22 + 0.03, bbox(c, vec2(a.x - 0.05, a.y - 0.06), vec2(b.x + 0.05, a.y - 0.022), w) * skip * step(0.5, float(!shop && !lob && a.y > 0.1)));
+            vec3 fc = sd < 0.45 ? vec3(0.86, 0.86, 0.84) : sd < 0.8 ? vec3(0.2, 0.21, 0.23) : vec3(0.42, 0.33, 0.26);
+            vec2 t = (c - a) / (b - a);
+            float nM = shop ? (hc > 0.72 ? 2.0 : 3.0) : (b.x - a.x > 0.7 ? 3.0 : 2.0), mx = abs(fract(t.x * nM) - 0.5) / nM * (b.x - a.x), mull = 1.0 - smoothstep(0.012, 0.012 + w.x * 1.5, 0.5 / nM * (b.x - a.x) - mx);
+            float tr = shop || lob ? 0.0 : 1.0 - smoothstep(0.012, 0.012 + w.y * 1.5, abs(c.y - mix(a.y, b.y, 0.3)));
+            vec3 V = normalize(vViewPosition); float fres = pow(1.0 - abs(dot(V, normalize(vNormal))), 3.0);
+            vec3 gc = mix(vec3(0.07, 0.1, 0.13), vec3(0.3, 0.4, 0.48), t.y * 0.7 + 0.25 * bhash(ci + 3.0)); /* 위로 갈수록 하늘빛 */
+            float lit = step(0.6, bhash(ci + sd * 13.0));
+            if (!shop && !lob) { /* 커튼·블라인드 */
+              float cu = step(0.5, bhash(ci * 1.7 + sd)), side = step(t.x, 0.22 + 0.2 * hc) + step(0.8 - 0.2 * hc, t.x);
+              gc = mix(gc, vec3(0.62, 0.58, 0.5) * (0.85 + 0.15 * sin(t.x * 70.0) * far), cu * clamp(side, 0.0, 1.0) * 0.55);
+              gc = mix(gc, vec3(0.7, 0.69, 0.65), step(0.78, hc) * step(0.45, t.y) * 0.5);
+              em += vec3(1.0, 0.8, 0.5) * lit * uNight * 0.75;
+            } else { /* 가게·로비 안: 따뜻한 속, 진열대, 천장 등 */
+              vec3 inn = mix(vec3(0.2, 0.15, 0.11), vec3(0.5, 0.42, 0.32), smoothstep(0.1, 1.0, t.y));
+              vec2 sg = vec2(floor(t.x * 9.0), floor(t.y * 6.0)); vec3 pc = 0.25 + 0.55 * vec3(bhash(sg + ci), bhash(sg + ci + 7.0), bhash(sg + ci + 17.0));
+              if (shop) inn = mix(inn, pc, step(t.y, 0.52) * step(0.3, bhash(sg * 1.3 + ci)) * 0.6 * far);
+              inn += vec3(0.5, 0.42, 0.3) * smoothstep(0.03, 0.0, abs(t.y - 0.9)) * step(0.4, fract(t.x * 3.0));
+              gc = mix(inn, gc, 0.38); em += vec3(1.0, 0.82, 0.56) * (0.05 + 0.8 * uNight) * (0.35 + 0.65 * step(0.3, hc));
             }
-          } else if (vS.x > 1.5 && vW.y > 2.0) { /* 호텔: 층마다 가로로 길게 이어진 창 + 발코니 턱 */
-            float cy = fract(vW.y / ${BLDG.storey.toFixed(2)});
-            float rib = step(0.3, cy) * step(cy, 0.88);
-            diffuseColor.rgb = mix(diffuseColor.rgb * 1.05, vec3(0.3, 0.4, 0.47), rib * 0.75);
-            totalEmissiveRadiance += vec3(1.0, 0.82, 0.55) * rib * uNight * 0.35 * step(0.55, fract(sin(floor(vW.x / 4.0) * 7.31 + floor(vW.y / ${BLDG.storey.toFixed(2)}) * 3.17) * 437.5));
+            gc = mix(gc, vec3(0.55, 0.66, 0.75), fres * 0.55 + 0.1 * smoothstep(0.02, 0.0, abs(fract(t.x * 0.7 + t.y * 0.5 + hc) - 0.5) - 0.08) * far);
+            gc *= mix(0.62, 1.0, smoothstep(1.0, 0.9, t.y)); /* 윗틀 그늘 */
+            float inFrame = clamp(mull + tr, 0.0, 1.0);
+            wall = mix(wall, fc, frm); wall = mix(wall, mix(gc, fc, inFrame * 0.9), gls); glass = gls * (1.0 - inFrame);
+            if (shop && hc > 0.72) wall = mix(wall, vec3(0.78, 0.8, 0.82), bbox(t, vec2(0.44, 0.38), vec2(0.47, 0.6), w * 1.5) * gls); /* 문 손잡이 */
+            if (shop && c.y > 0.83 && vW.y < SH) { wall = mix(vS.yzw * 0.8, vS.yzw, 0.5); em += vS.yzw * uNight * 0.5; } /* 간판 띠(먼 건물 — 가까운 건물은 튀어나온 간판이 덮음) */
+            totalEmissiveRadiance += em * glass; diffuseColor.rgb = wall;
+          } else if (st < 4.5) { /* 간판 글자처럼 보이는 획 무늬(상호 없음) — vW.x: 간판 가운데에서 잰 m, vW.y: 간판 아래에서 0~1 */
+            vec3 ink = dot(diffuseColor.rgb, vec3(0.33)) > 0.55 ? vec3(0.12, 0.13, 0.16) : vec3(0.97, 0.96, 0.92);
+            float nL = 3.0 + floor(sd * 4.0), lx = vW.x / 0.52 + nL * 0.5, li = floor(lx); vec2 lc = vec2(fract(lx), vW.y); vec2 lw = vec2(fwidth(vW.x) / 0.52, fwidth(vW.y)) + 0.001;
+            if (li >= 0.0 && li < nL) { vec2 gg = vec2((lc.x - 0.12) / 0.76, (lc.y - 0.2) / 0.6); float k1 = bhash(vec2(li, sd * 91.0)), k2 = bhash(vec2(li + 5.0, sd * 47.0)); float on = 0.0; vec2 gw = lw * 1.4;
+              on = max(on, bbox(gg, vec2(0.0, 0.82), vec2(0.6, 1.0), gw)); on = max(on, bbox(gg, vec2(0.0, 0.5), vec2(k1 > 0.5 ? 0.18 : 0.6, 0.9), gw)); on = max(on, bbox(gg, vec2(0.0, 0.45), vec2(0.6, 0.6), gw));
+              on = max(on, bbox(gg, vec2(0.78, k2 > 0.4 ? 0.35 : 0.0), vec2(0.94, 1.0), gw)); if (k2 > 0.4) on = max(on, bbox(gg, vec2(0.12, 0.0), vec2(0.94, 0.16), gw)); else on = max(on, bbox(gg, vec2(0.62, 0.62), vec2(0.8, 0.76), gw)); if (k2 > 0.7) on = max(on, bbox(gg, vec2(0.12, 0.0), vec2(0.28, 0.32), gw));
+              diffuseColor.rgb = mix(diffuseColor.rgb, ink, on * 0.95); }
+            totalEmissiveRadiance += diffuseColor.rgb * (0.04 + uNight * 0.75);
           }
         }`);
   };
@@ -208,6 +244,11 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0
     col.setHex(pal[Math.floor(rand() * pal.length)]).offsetHSL(0, 0, (rand() - 0.5) * 0.06);
     if (f.col) col.setHex(f.col); /* 현장 사진에서 본 색(코스의 bldgFix) */
     roof.copy(col).multiplyScalar(0.62); if (fl <= 5 && rand() < 0.45) roof.setHex(0x6e9a78); // 낮은 건물 옥상 초록 방수칠
+    { /* 밀어낸 점이 촘촘히 남은 곧은 벽을 한 장으로: 간판·발코니가 2 m 씩 끊기지 않게 */
+      for (let pass = 0; pass < 3; pass++) for (let k = 0; k < ring.length && ring.length > 4; k++) { const a = ring[(k + ring.length - 1) % ring.length], q = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.1) continue; const d = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L; if (d < (f._cut ? 0.3 : 0.05)) { ring.splice(k, 1); k--; } } }
+    const U0 = f.use || '', look0 = !!f.look, sty = look0 ? 5 : U0 === '15000' ? 2 : /^(03|04|07|16|28)000$/.test(U0) || !U0 && fl <= 3 && a2 < 1500 && a2 > 25 && path.nearest(cx, cz).dist < 40 ? 1 : 0; /* 숙박 = 2, 근린생활·판매·위락·관광휴게 = 1, 용도 모르는 길가 낮은 건물 = 1(Claude 판단), 그 밖 0. 직접 모양을 정한 건물(look)은 5 = 무늬 없음 */
+    const seed = Math.floor(rand() * 98) / 100 + 0.005, sc = new THREE.Color(SIGN[Math.floor(rand() * SIGN.length)]), ky = fl * BLDG.storey / Math.max(2, y1 - gmin); /* 층 높이를 벽 높이에 딱 맞춤 */
+    const plain = [], letter = []; /* 무늬 없는 조각·간판 글자 조각의 꼭짓점 번호 범위 */
     // 벽
     let u = 0;
     for (let i = 0; i < ring.length; i++) {
@@ -215,8 +256,29 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0
       const nx = (bz - az) / len, nz = -(bx - ax) / len, base = P.length / 3;
       P.push(ax, y0, az, bx, y0, bz, ax, y1, az, bx, y1, bz);
       for (let k = 0; k < 4; k++) { N.push(nx, 0, nz); C.push(col.r, col.g, col.b); }
-      W.push(u, y0 - gmin, u + len, y0 - gmin, u, y1 - gmin, u + len, y1 - gmin); u += len;
+      { const nc = Math.max(1, Math.round(len / 3)) * 3; W.push(u, (y0 - gmin) * ky, u + nc, (y0 - gmin) * ky, u, (y1 - gmin) * ky, u + nc, (y1 - gmin) * ky); u += nc; } /* 벽마다 창 칸이 딱 떨어지게(모서리에서 창이 잘렸음) */
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      if (!look0 && len > 3.2) { const mx = (ax + bx) / 2, mz = (az + bz) / 2, nr = path.nearest(mx, mz); if (nr.dist < 42 && (nx * (path.x[nr.i] - mx) + nz * (path.z[nr.i] - mz)) > 0.25 * Math.hypot(path.x[nr.i] - mx, path.z[nr.i] - mz)) { /* 코스에서 보이는 가까운 벽에만 튀어나온 것을 붙임 */
+        const dx1 = (bx - ax) / len, dz1 = (bz - az) / len, SH = BLDG.storey / ky, room = nr.dist - (lo ? lo - 1.4 : 5);
+        const box = (u0, u1, v0, v1, d0, d1, c, lt) => { /* 벽 좌표 상자: 앞·위·아래·양옆 */
+          const p = (a, v, d) => [ax + dx1 * a + nx * d, gmin + v, az + dz1 * a + nz * d], F = (q, n3, k, wv) => { const b0 = P.length / 3; for (const v of q) P.push(...v); for (let e = 0; e < 4; e++) { N.push(...n3); C.push(c[0] * k, c[1] * k, c[2] * k); } W.push(...(wv || [0, 0, 0, 0, 0, 0, 0, 0])); idx.push(b0, b0 + 1, b0 + 2, b0 + 1, b0 + 3, b0 + 2); (wv ? letter : plain).push([b0, b0 + 4]); }, m = (u1 - u0) / 2;
+          F([p(u0, v0, d1), p(u1, v0, d1), p(u0, v1, d1), p(u1, v1, d1)], [nx, 0, nz], 1, lt ? [-m, 0, m, 0, -m, 1, m, 1] : null);
+          F([p(u0, v1, d1), p(u1, v1, d1), p(u0, v1, d0), p(u1, v1, d0)], [0, 1, 0], 1.05); F([p(u0, v0, d0), p(u1, v0, d0), p(u0, v0, d1), p(u1, v0, d1)], [0, -1, 0], 0.6);
+          F([p(u0, v0, d0), p(u0, v0, d1), p(u0, v1, d0), p(u0, v1, d1)], [-dx1, 0, -dz1], 0.85); F([p(u1, v0, d1), p(u1, v0, d0), p(u1, v1, d1), p(u1, v1, d0)], [dx1, 0, dz1], 0.85); };
+        const cw = [col.r, col.g, col.b], lite = cw.map((v) => Math.min(1, v * 1.15 + 0.05)), dk = [0.2, 0.21, 0.23], SC = () => { const q = new THREE.Color(SIGN[Math.floor(rand() * SIGN.length)]); return [q.r, q.g, q.b]; };
+        if (sty === 1) { /* 상가: 가게마다 튀어나온 간판 + 차양 + 돌출간판 */
+          const nS = Math.max(1, Math.round(len / 7)), sw = len / nS, up = Math.min(SH * 1.02, y1 - gmin - 0.8); for (let q = 0; q < nS; q++) { const a = q * sw + 0.25, b = (q + 1) * sw - 0.25, k = q === 0 ? [sc.r, sc.g, sc.b] : SC(); box(a, b, up - 0.72, up, 0, 0.2, k, 1);
+            if (rand() < 0.55 && room > 0.4) box(a + 0.1, b - 0.1, up - 0.92, up - 0.84, 0, 0.95, rand() < 0.5 ? k : [0.82, 0.8, 0.74]);
+            if (fl >= 2 && rand() < 0.5) { const v = SH * 1.35, t = SC(); box(b - 0.18, b, v, v + Math.min(1.9, SH * 0.62 * Math.min(3, fl - 1)), 0.12, 0.92, t); } }
+        }
+        if (sty === 2) { /* 숙박: 층마다 발코니(바닥판 + 난간 + 칸막이), 1층 현관 처마 */
+          if (room > 0.2) for (let k = 1; k < fl; k++) { const v = k * SH; box(0.35, len - 0.35, v - 0.12, v + 0.03, 0, 0.95, lite); box(0.35, len - 0.35, v + 0.12, v + 1.0, 0.88, 0.94, seed < 0.5 ? [0.62, 0.72, 0.76] : [0.88, 0.88, 0.86]); box(0.35, len - 0.35, v + 1.0, v + 1.06, 0.85, 0.97, dk); if (fl <= 12) for (let t = 6; t < len - 1; t += 6) box(t - 0.06, t + 0.06, v, v + SH - 0.15, 0, 0.9, lite); }
+          if (len > 8) { const m = len / 2, w2 = Math.min(3.4, len * 0.3), dp = Math.max(0.6, Math.min(2.2, room + 0.9)); box(m - w2, m + w2, SH * 0.92, SH * 0.92 + 0.42, 0, dp, [sc.r, sc.g, sc.b], 1); }
+        }
+        if (sty === 0 && fl >= 5) for (let k = 1; k < fl; k++) for (let t = 0; t + 6 <= len + 0.5; t += 6) box(t + 0.5, Math.min(len - 0.3, t + 5.5), k * SH - 0.06, k * SH + 0.95, 0, 0.32, lite); /* 아파트·큰 주택: 얕은 발코니 턱 */
+        if (sty < 2) for (let k = 1; k < Math.min(fl, 6); k++) for (let t = 0; t < len / 3 - 0.5; t++) if (rand() < 0.16) { const a = (t + 0.32) * 3 * len / (Math.max(1, Math.round(len / 3)) * 3); box(a, a + 0.8, k * SH + 0.12, k * SH + 0.72, 0, 0.34, [0.8, 0.81, 0.8]); } /* 에어컨 실외기 */
+        box(0, len, 0, 0.38, 0, 0.07, cw.map((v) => v * 0.55)); /* 밑돌 턱 */
+      } }
       if (f.look === 'fins' && len > 5) { /* 세로 콘크리트 기둥 날개(현장 사진: 출발 삼거리 건너편 호텔 — 창문 격자 상자가 아니라 기둥이 늘어선 모양) */
         const n = Math.max(1, Math.round(len / 5.5)), fw = 1.1, fd = 1.6, fk = 0.9, dxu = (bx - ax) / len, dzu = (bz - az) / len;
         for (let q = 0; q < n; q++) { const t0 = (q + 0.5) / n * len - fw / 2, hTop = y1 + 1.2 + ((q * 7) % 3) * 1.1;
@@ -241,13 +303,9 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0
     const tri = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []), base = P.length / 3;
     for (const [x, z] of ring) { P.push(x, y1, z); N.push(0, 1, 0); C.push(roof.r, roof.g, roof.b); W.push(0, 0); }
     for (const [a, b, c] of tri) idx.push(base + a, base + c, base + b);
-    { /* 용도별 겉모습: 숙박 = 호텔, 근린생활·판매·위락·관광휴게 = 상가, 용도 모름 + 3층 이하 + 바닥 1,500 m² 미만 + 코스 길에서 40 m 안 = 길가 상가로 봄(Claude 판단), 그 밖 = 기본 */
-      const U = f.use || '', a2b = Math.abs(area) / 2, look = !!f.look;
-      const sty = look ? 0 : U === '15000' ? 2 : /^(03|04|07|16|28)000$/.test(U) || !U && fl <= 3 && a2b < 1500 && a2b > 25 && path.nearest(cx, cz).dist < 40 ? 1 : 0;
-      const sc = new THREE.Color(SIGN[Math.floor(rand() * SIGN.length)]);
-      for (let k = v0; k < P.length / 3; k++) S.push(sty, sc.r, sc.g, sc.b);
-      f._sty = sty;
-    }
+    { const n0 = S.length / 4; for (let k = n0; k < P.length / 3; k++) S.push(sty + (sty < 5 ? seed : 0), sc.r, sc.g, sc.b); /* 정수 = 용도, 소수 = 건물 씨앗 */
+      for (const [a, b] of plain) for (let k = a; k < b; k++) S[k * 4] = 5; for (const [a, b] of letter) { const q = 4 + Math.floor(rand() * 98) / 100 + 0.005; for (let k = a; k < b; k++) S[k * 4] = q; }
+      f._sty = sty; }
     kept++;
   }
   if (!kept) return null;
