@@ -10,6 +10,13 @@ bash bike/build.sh
 rm -rf bike-pre && cp -a bike bike-pre && rm -f bike-pre/sw.js bike-pre/src/petkey.js
 # 미리보기에만 쓰는 자료(아직 실제 앱에 안 올린 것): tools/bike/pre-osmb/*.json → bike-pre/osmb/
 cp tools/bike/pre-osmb/*.json bike-pre/osmb/ 2>/dev/null || true
+# 시험 주소는 https://tongdol.kr/bike-pre/ 하나로 통일(2026-12-24 무무 님) — 뒤에 ?r= 을 안 붙여도 최신판이 열리게, 새 판이 있으면 한 번 다시 엶
+python3 - <<'PY'
+import re
+p='bike-pre/index.html'; s=open(p,encoding='utf8').read(); b=re.search(r'app\.js\?b=(\w+)',s).group(1)
+s=s.replace('<script src="app.js?b='+b, open('tools/bike/pre-fresh.html',encoding='utf8').read().replace('@B@',b)+'<script src="app.js?b='+b,1)
+open(p,'w',encoding='utf8').write(s)
+PY
 # 실제 사이트 쪽은 소스(bike/src)만 빼고 모두 올라간 그대로 되돌림 — 자료 파일(osmb 등)도 실제 앱 자동 업데이트 대상이라 (2026-12-20 재발 방지 2)
 git checkout HEAD -- $(git ls-files bike | grep -v '^bike/src/')
 git status --short bike | grep -v ' bike/src/' || true
