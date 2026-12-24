@@ -525,6 +525,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps }) : null;
 
   const kr = !!terr && course.real && course.country === 'KR';
+  const bldgLo = (course.roadHalf || 4) <= 2 ? course.roadHalf + 2.8 : 0;
   let osmFeats = kr && osmB ? osmFeatures(osmB) : null; applyBldgFix(osmFeats, course.bldgFix);
   /* 눈에 띄는 건물(코스에서 정함): 그 자리의 상자 건물을 빼고 모양을 따로 지음. landmarks: [{ at: [경도, 위도], kind: 'colonnade', h }]
      colonnade = 기둥이 둘러선 넓은 지붕 건물(국립극장 해오름극장 — 출발점 정면, 현장 사진). 건물 자리·크기는 OSM 바닥 모양에서 가져옴 */
@@ -552,7 +553,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const osmCells = new Map(); let osmCount = 0;
   if (osmFeats) {
     const by = new Map(); for (const f of osmFeats) { const k = cellKey(...f.rings[0][0]); if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
-    const r4 = rng(4242); for (const [k, fs] of by) { const m = buildBuildings(fs, path, groundAt, r4); if (m) { group.add(m); osmCells.set(k, m); osmCount += m.userData.count; } }
+    const r4 = rng(4242); for (const [k, fs] of by) { const m = buildBuildings(fs, path, groundAt, r4, bldgLo); if (m) { group.add(m); osmCells.set(k, m); osmCount += m.userData.count; } }
   }
   const taken0 = osmAll ? footprintGrid(osmAll, path, 6) : null;
   const taken = sideRoads ? (x, z, r) => (taken0 ? taken0(x, z, r) : false) || sideRoads.hit(x, z, Math.min(r || 0, 3)) : taken0; /* 나무·가짜 건물은 건물 자리와 갈림길을 함께 피함 */
@@ -1121,7 +1122,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       timer = 0; if (gone || !keys.length) return;
       const feats = marks.length || course.bldgClear ? pend.filter((f) => !inMark(f)) : pend, ks = new Set(keys); pend = []; keys = []; /* 따로 지은 눈에 띄는 건물 자리는 건너뜀 */
       applyBldgFix(feats, course.bldgFix);
-      const mesh = feats.length ? buildBuildings(feats, path, groundAt, rb) : null;
+      const mesh = feats.length ? buildBuildings(feats, path, groundAt, rb, bldgLo) : null;
       if (mesh) { group.add(mesh); realB.count += mesh.userData.count; if (realB.state !== 'ok') { realB.state = 'ok'; realB.onReady?.(); } }
       for (const k of ks) { const m = osmCells.get(k); if (m) { group.remove(m); m.geometry.dispose(); m.material.dispose(); osmCells.delete(k); } } // 그 칸의 OSM 건물 빼기
       if (fakeB) { let ch = false; for (let i = 0; i < fakeB.count; i++) if (ks.has(fakeKey[i])) { fakeB.getMatrixAt(i, mm); mm.scale(zero); fakeB.setMatrixAt(i, mm); ch = true; } if (ch) fakeB.instanceMatrix.needsUpdate = true; } // 그 칸의 가짜 건물 숨김

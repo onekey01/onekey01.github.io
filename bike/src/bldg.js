@@ -173,7 +173,7 @@ function wallMaterial() {
 }
 
 /** 받은 건물로 그물(mesh) 하나 만들기. 길·인도에 걸치는 건물과 너무 먼 건물은 뺌 */
-export function buildBuildings(feats, path, groundAt, rand = Math.random) {
+export function buildBuildings(feats, path, groundAt, rand = Math.random, lo = 0) { /* lo: 폭 좁은 코스(강릉)에서 건물이 길로 다가올 수 있는 한계 m(보도 바깥선). 0 이면 전부 minRoad — 2026-12-24: 해변 도로 바로 옆 식당 네 채가 「가운데가 길 위」로 빠져 공터가 됐음 */
   const P = [], N = [], C = [], W = [], S = [], idx = [], col = new THREE.Color(), roof = new THREE.Color();
   const SIGN = [0xc0392b, 0x1f6fb2, 0xe0a224, 0x2e8b57, 0x7d3c98, 0xd35400, 0x16a085, 0xf5f5f0]; /* 간판 색(상호 없이 색 판만) */
   let kept = 0;
@@ -185,14 +185,14 @@ export function buildBuildings(feats, path, groundAt, rand = Math.random) {
     let cx = 0, cz = 0, near = Infinity, gmin = Infinity, gmax = -Infinity;
     for (const [x, z] of ring) { cx += x; cz += z; }
     cx /= ring.length; cz /= ring.length;
-    { const cd = path.nearest(cx, cz).dist; if (cd < BLDG.minRoad + 2 || cd > BLDG.reach) continue; } /* 가운데가 길 위·너무 먼 건물만 뺌 */
+    const cd = path.nearest(cx, cz).dist, edge = lo && cd < BLDG.minRoad + 2.5 ? Math.max(lo, Math.min(BLDG.minRoad, cd - 2.5)) : BLDG.minRoad; if (cd < (lo ? 3 : BLDG.minRoad + 2) || cd > BLDG.reach) continue; /* 가운데가 길 위·너무 먼 건물만 뺌 */
     /* 길·인도로 삐져나온 꼭짓점은 인도 바깥선(minRoad)까지 밀어냄(2026-12-21) — 예전엔 한 점만 닿아도 건물을 통째로 빼서, 길이 좁은 상가 거리(강릉 창해로)가 빈 땅이 됐음.
        실제 길(지도 선)과 건물 자료 사이에 몇 m 어긋남이 흔해, 길가 건물을 살리는 쪽을 고름(Claude 판단) */
     /* 2026-12-24 무무 님 「건물을 뚫고 가지를 않나」: 꼭짓점만 밀면 긴 벽은 그대로 길을 가로질렀고, 길 건너편에 떨어진 꼭짓점은 건너편으로 밀렸음
        → 길 가까운 벽은 2 m 마다 점을 더하고, 모든 점을 「건물 가운데가 있는 쪽」으로 밂 */
-    { const dense = []; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); dense.push(a); const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2; if (L > 2.5 && path.nearest(mx, mz).dist < L / 2 + BLDG.minRoad + 1) { const m = Math.ceil(L / 2); for (let q = 1; q < m; q++) dense.push([a[0] + (b[0] - a[0]) * q / m, a[1] + (b[1] - a[1]) * q / m, 1]); } }
+    { const dense = []; for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); dense.push(a); const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2; if (L > 2.5 && path.nearest(mx, mz).dist < L / 2 + edge + 1) { const m = Math.ceil(L / 2); for (let q = 1; q < m; q++) dense.push([a[0] + (b[0] - a[0]) * q / m, a[1] + (b[1] - a[1]) * q / m, 1]); } }
       const side = (i, x, z) => { const i0 = Math.max(0, i - 1), i1 = Math.min(path.x.length - 1, i + 1); return Math.sign((path.x[i1] - path.x[i0]) * (z - path.z[i]) - (path.z[i1] - path.z[i0]) * (x - path.x[i])) || 1; }; let moved = false;
-      for (const q of dense) { const nr = path.nearest(q[0], q[1]), i = nr.i, half = BLDG.minRoad; near = Math.min(near, Math.max(nr.dist, half)); if (nr.dist > 40) continue;
+      for (const q of dense) { const nr = path.nearest(q[0], q[1]), i = nr.i, half = edge; near = Math.min(near, Math.max(nr.dist, half)); if (nr.dist > 40) continue;
         const cs = side(i, cx, cz), over = side(i, q[0], q[1]) !== cs; if (nr.dist >= half && !over) continue; if (over && nr.dist > 25) continue; /* 멀리 돌아가는 길의 반대쪽은 건드리지 않음 */
         const i0 = Math.max(0, i - 1), i1 = Math.min(path.x.length - 1, i + 1), tx = path.x[i1] - path.x[i0], tz = path.z[i1] - path.z[i0], tl = Math.hypot(tx, tz) || 1; q[0] = path.x[i] - tz / tl * cs * half; q[1] = path.z[i] + tx / tl * cs * half; q[2] = 0; moved = true; }
       const out = dense.filter((q, k) => { if (q[2] === 1) return false; const p0 = dense[(k + dense.length - 1) % dense.length]; return Math.hypot(q[0] - p0[0], q[1] - p0[1]) > 0.05; }).map((q) => [q[0], q[1]]); if (out.length < 3) continue; ring.length = 0; ring.push(...out); if (moved) f._cut = 1; }
