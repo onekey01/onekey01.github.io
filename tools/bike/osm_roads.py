@@ -31,6 +31,9 @@ if os.path.exists(_fx):
         if k in F.get('drop', []): continue  # 코스가 그대로 지나는 길
         if k == '185200685' and k in F: w['geometry'] = F[k] + [g for g in w['geometry'] if g['lat'] > 37.80095]
         if k + '_head' in F: w['geometry'] = F[k + '_head'][::-1] + [g for g in w['geometry'][::-1] if g['lon'] > 128.9155] if w['geometry'][0]['lon'] > w['geometry'][-1]['lon'] else w['geometry']
+        if k in F.get('south_from', {}):  # 코스와 겹치는 북쪽 절반은 빼고 교차로에서 시작(2026-12-24)
+            c_ = F['south_from'][k]; g_ = [g for g in w['geometry'] if g['lat'] < c_['lat']]
+            w['geometry'] = g_ + [c_['start']] if g_[0]['lat'] < g_[-1]['lat'] else [c_['start']] + g_
         keep_.append(w)
     d['elements'] = keep_
 s = open(root + 'src/realpts.js', encoding='utf-8').read()
@@ -92,6 +95,7 @@ for kind, wd, rel in EXTRA.get(cid, []):
     q = [(round((pts[-1][0] + ex / kx) * 1e6), round((pts[-1][1] + ny / ky) * 1e6)) for ex, ny in rel]; row = [kind, round(wd * 10), q[0][0], q[0][1]]
     for a, b in zip(q, q[1:]): row += [b[0] - a[0], b[1] - a[1]]
     out.append(row)
-f = OUT or root + f'osmb/{cid}.json'; j = json.load(open(f, encoding='utf-8')); j['r'] = out; j['a'] = areas
+f = OUT or root + f'osmb/{cid}.json'; j = json.load(open(f, encoding='utf-8')); j['r'] = out + (F.get('extra_r', []) if os.path.exists(_fx) else []);  # extra_r: 항공사진에서 읽은 산책로
+j['a'] = areas
 json.dump(j, open(f, 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False)
 import os; print(cid, len(out), '길', len(areas), '광장', os.path.getsize(f), 'bytes', {k: sum(1 for r in out if r[0] == k) for k in range(5)})
