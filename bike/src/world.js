@@ -665,7 +665,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const kindHash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
   let treeSeq = 0;
   const putTree = (x, z, sc, yAt, forceBroad, kind) => {
-    if (srLow(x, z) === 0.15) return; /* 합친 찻길 아스팔트 위에는 나무 없음(1.32 km 교차로 한가운데 서 있었음) */
+    { const lw = srLow(x, z); if (lw === 0.15 || lw === 0.05) return; } /* 합친 찻길 아스팔트 위에는 나무 없음(1.32 km 교차로 한가운데 서 있었음) */
     if (course.flatLots && parked && parked.inLot(x, z)) return; /* 주차장 안에는 나무 없음 */
     if (LOW_DETAIL && yAt === undefined && (treeSeq++ & 1)) return; /* 낮음: 숲 나무는 하나 걸러 하나 */
     const h = yAt ?? groundObj(x, z), broad = forceBroad ?? rand() < leafy; // forceBroad: true 활엽수, false 침엽수, 빈칸이면 테마 비율

@@ -159,7 +159,7 @@ export function buildSideRoads(group, rows, path, groundAt, roadHalf, surfAt = (
     const roads = U; U = RP.open(RP.diff(U, RP.courseStrip(path, roadHalf, () => -0.15)), 0.3, 3); /* 코스 길 가장자리 밑으로 15 cm 들어감 → 틈 없음 */
     const keep = RP.courseStrip(path, roadHalf, (i, sg) => (liftAt && liftAt(i) > 0.05 ? 7 : 2.2 + walkW(i, sg > 0 ? 'L' : 'R')));
     const walkAll = RP.open(RP.diff(RP.diff(RP.union(wide), roads), keep), 0.65, 5), curb = RP.inter(walkAll, RP.grow(roads, 0.2)), walk = RP.diff(walkAll, curb);
-    /* 찻길·인도 밑의 땅은 조금 더 내려 둠 — 지형 그물이 성겨 흙이 아스팔트 위로 얇게 비쳤음(1.91 km) */ RP.cells(RP.grow(U, -0.5), (a, b) => under.set(a * 100003 + b, 0.15)); RP.cells(walkAll, (a, b) => under.set(a * 100003 + b, 0.3));
+    /* 찻길·인도 밑의 땅은 조금 더 내려 둠 — 지형 그물이 성겨 흙이 아스팔트 위로 얇게 비쳤음(1.91 km) */ RP.cells(RP.grow(U, -0.5), (a, b) => under.set(a * 100003 + b, 0.05)); RP.cells(RP.grow(U, -1.8), (a, b) => under.set(a * 100003 + b, 0.15)); /* 가장자리 1.8 m 는 조금만 — 옆 땅까지 끌려 내려가 길 옆면이 드러났음(4.60 km) */ RP.cells(walkAll, (a, b) => under.set(a * 100003 + b, 0.3));
     return { U: RP.grow(U, 0.06), H, walk: RP.grow(walk, 0.01), curb };
   }
   const dive = () => { if (!path.sideW) return; for (let q = 0; q * 12 < SWK.P.length; q++) if (own.S[q]) for (let e = 0; e < 4; e++) { const j = q * 12 + e * 3, x = SWK.P[j], z = SWK.P[j + 2]; if ((asph.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) || []).some(([ax, az, bx, bz, h, , , rr]) => { if (rr === own.S[q]) return false; const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, t = ((x - ax) * dx + (z - az) * dz) / l2; return t >= 0 && t <= 1 && Math.abs((x - ax) * dz - (z - az) * dx) / Math.sqrt(l2) < h; })) SWK.P[j + 1] -= 0.45; } }; /* 다른 길 위에 걸친 인도 점은 아스팔트 밑으로 내림 — 아스팔트 가장자리가 깨끗한 경계가 됨(세모를 지우면 톱니가 남았음) */
