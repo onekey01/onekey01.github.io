@@ -446,7 +446,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const RH = course.roadHalf || 4, sh = lotFlat(near, x, z) || blend0N;
     if (near.dist < sh + 4) { const ER = course.edgeRise ?? 1.3, tgt = near.y - 0.45 + 0.38 * smoothstep(RH - 0.3, RH + ER, near.dist); /* edgeRise: 길 가장자리에서 갓길 높이까지 오르는 폭. 평지 자전거길(강릉 0.3, 2026-12-21)은 짧게 — 길었으면 치마가 「턱」으로 보였음 */ g.y += (tgt - g.y) * (1 - smoothstep(sh - 0.6, sh + 4, near.dist)); }
     { const q = lotPlane(x, z); if (q && !(lakes.length && lakeAt(x, z))) g.y += (q[0] - g.y) * q[1] * smoothstep(RH + 1.5, RH + 4, near.dist); }
-    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
+    if (srY) { const q = srY(x, z); if (q) g.y += (q[0] - 0.07 - 0.1 * (1 - smoothstep(RH + 4, RH + 11, near.dist)) - g.y) * q[1] * (endBeh(x, z) ? 1 : smoothstep(RH + 0.6, RH + 3, near.dist)); } /* 옆 찻길 자리는 땅을 그 길 높이로 고름 (sideroads.js) — 코스 길 가까이는 건드리지 않음 */
     if (near.dist < RH + 0.3) g.y = Math.min(g.y, near.y - 0.3); /* 마지막 안전판: 길 면 아래 땅은 늘 길보다 0.3 m 넘게 낮음 */
     if (course.shorePull && near.dist > RH + 1.6) { const L = lakeAt(x, z); if (L && !L.sea) g.y = Math.min(g.y, L.level - 0.3 - Math.min(0.9, (near.dist - RH - 1.6) * 0.12)); } /* 갓길 올리기 뒤에도 물속은 수면 아래 */
     return g; } : groundAt0; /* 거친 지형은 이미 min(넓게, 좁게) 라서 올라가는 쪽 차이만 더함 */
@@ -883,6 +883,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(STREET.roadHalf * 2 - 0.2, 0.02, 0.6), new THREE.MeshStandardMaterial({ color: 0xe0b52a, roughness: 0.8 }), tk.length), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
       tk.forEach(([i, sx, sz], k) => { q4.setFromAxisAngle(up, Math.atan2(sx, sz) + Math.PI / 2); m4.compose(new THREE.Vector3(path.x[i] + (path.x[i + 1] - path.x[i]) * 0.6, path.y[i] + 0.135, path.z[i] + (path.z[i + 1] - path.z[i]) * 0.6), q4, new THREE.Vector3(1, 1, 1)); tm.setMatrixAt(k, m4); }); tm.name = 'tactile'; group.add(tm); }
   }
+  /* 코스 길 가장자리(찻길 구간은 넓은 폭 + 보도)에서 떨어진 거리 — 자전거길 폭으로만 재면 넓은 찻길·보도 위에 나무가 섰음(2026-12-24) */
+  const clearOf = (x, z) => { const nr = path.nearest(x, z); return nr.dist - STREET.roadHalf - (path.extra ? path.extra[nr.i] : 0) - Math.max(lakeWalkW(nr.i), landWalkW(nr.i), path.extra && path.extra[nr.i] > 0.5 ? 2.7 : 0); };
+  // 길 따라 이어지는 숲(course.woods: [{ ranges 정방향, from·to 길 중심에서 m, sp 간격, pine 소나무 비율, side 'land'|'lake' }]) — 항공사진에서 숲인데 듬성듬성했던 자리(2026-12-24 무무 님 「공터도 너무 많고」). 간격·비율은 Claude 판단
+  if (course.woods && useImp) for (const V of course.woods) for (const [a, b] of fwdR(V.ranges)) for (let d = a; d < b; d += V.sp) for (let o = V.from; o < V.to; o += V.sp) {
+    const i = Math.min(n, Math.max(0, Math.round((d + (rand() - 0.5) * V.sp * 0.9) / path.step))), i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l; const ls = lakeSideOf(i); if (!ls) continue;
+    const sg = V.side === 'lake' ? ls : -ls, q = o + (rand() - 0.5) * V.sp * 0.9, x = path.x[i] + sx * sg * q, z = path.z[i] + sz * sg * q; if (lakeAt(x, z) || clearOf(x, z) < 0.9 || (taken && taken(x, z, 1)) || (parked && parked.inLot(x, z))) continue; if (sideRoads?.yAt?.(x, z)?.[1] > 0.3) continue;
+    putTree(x, z, 0.7 + rand() * 0.45, groundObj(x, z), rand() >= V.pine); }
   // 해변 솔숲(course.pinePolys): 다각형 안에 약 spacing m 간격으로 소나무를 빽빽이. 길·옆길·건물 자리는 피함
   if (course.pinePolys && useImp) {
     const sp = course.pineSpacing || 6;
@@ -891,7 +898,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of XY) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       for (let z = z0; z < z1; z += sp) for (let x = x0; x < x1; x += sp) {
         const jx = x + (rand() - 0.5) * sp * 0.8, jz = z + (rand() - 0.5) * sp * 0.8; const [lo, la] = path.lonlat(jx, jz);
-        if (!llIn(P, lo, la) || (sandIn && sandIn(lo, la)) || path.nearest(jx, jz).dist < STREET.roadHalf + 2 || (taken && taken(jx, jz, 1))) continue;
+        if (!llIn(P, lo, la) || (sandIn && sandIn(lo, la)) || clearOf(jx, jz) < 1.2 || (taken && taken(jx, jz, 1))) continue;
         putTree(jx, jz, 0.75 + rand() * 0.5, groundObj(jx, jz), false);
       }
     }
@@ -906,7 +913,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of XY) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       for (let z = z0; z < z1; z += sp) for (let x = x0; x < x1; x += sp) {
         const jx = x + (rand() - 0.5) * sp * 0.9, jz = z + (rand() - 0.5) * sp * 0.9; const [lo, la] = path.lonlat(jx, jz);
-        if (!llIn(P, lo, la) || (sandIn && sandIn(lo, la)) || path.nearest(jx, jz).dist < STREET.roadHalf + 3 || (taken && taken(jx, jz, 2)) || (parked && parked.inLot(jx, jz)) || wetHere(jx, jz)) continue;
+        if (!llIn(P, lo, la) || (sandIn && sandIn(lo, la)) || clearOf(jx, jz) < 1.5 || (taken && taken(jx, jz, 2)) || (parked && parked.inLot(jx, jz)) || wetHere(jx, jz)) continue;
         const r = rand(); putTree(jx, jz, 0.75 + rand() * 0.5, groundObj(jx, jz), r >= pine, r < pine ? undefined : (r < pine + 0.25 ? KIND.cherry : undefined));
       }
     }
