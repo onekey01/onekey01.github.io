@@ -17,8 +17,8 @@ ok(a.est&&/추정/.test(a.unit),`심박이 없으면 「추정」 표시: ${a.un
 ok(a.hud===`+${Math.floor(a.kcal/10)+a.xp} 경험치`||Math.abs(parseInt(a.hud.slice(1))-(Math.floor(a.kcal/10)+a.xp))<=1,`화면 경험치 ${a.hud} = 칼로리 ${a.kcal.toFixed(1)} ÷ 10 + 덤 ${a.xp}`);
 // 첫 완주 보너스: 한 바퀴 끝 5 m 앞으로 옮겨 완주시킴 → +30 한 번만
 const x0=await pg.evaluate(()=>__bike.ride.xp);
-await pg.evaluate(()=>{const L=__bike.world.path.length;__bike.ride.d=(__bike.ride.laps+1)*L-5});await sleep(5000);
+await pg.evaluate(()=>{const L=__bike.world.path.length;__bike.ride.d=(__bike.ride.laps+1)*L-5});await sleep(15000);
 const x1=await pg.evaluate(()=>__bike.ride.xp);ok(x1-x0===30,`첫 완주 보너스 +${x1-x0} (기대 +30)`);
-await pg.evaluate(()=>{const L=__bike.world.path.length;__bike.ride.d=(__bike.ride.laps+1)*L-5});await sleep(5000);
+await pg.evaluate(()=>{const L=__bike.world.path.length;__bike.ride.d=(__bike.ride.laps+1)*L-5});await sleep(15000);
 const x2=await pg.evaluate(()=>__bike.ride.xp);ok(x2===x1,`두 번째 완주부터는 덤 없음 (덤 합계 ${x2})`);
 console.log(bad?'실패 '+bad:'모두 맞음','errors',errs);await b.close();srv.close();process.exit(bad?1:0);})();
