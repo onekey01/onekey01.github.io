@@ -16,9 +16,15 @@ export const open = (A, r, minA = 0) => { const o = grow(grow(A, -r), r); return
 /** 작은 구멍(길 사이에 낀 손바닥만 한 흙)은 메움 */
 export const fillHoles = (A, a) => A.filter((p) => { const q = C.Clipper.Area(p); return q > 0 || -q > a * S * S; });
 
+/** 점 줄이기: 원래 선에서 4 mm 넘게 벗어나는 점은 절대 빼지 않음. 전에는 Clipper 의 CleanPolygons(2 cm)를 썼는데, 이웃만 보고 하나씩 빼서 완만한 굽은 길에서는
+    오차가 쌓여 가장자리가 12 cm 까지 옆으로 밀렸음 → 도로와 경계석 사이로 땅이 보이던 틈의 뿌리(남산 474~490 m 등, 2026-12-25) */
+const tidy = (p) => { const n = p.length, o = []; if (n < 4) return p; for (let k = 0; k < n; k++) { const q = p[k], a = o[o.length - 1]; if (a && Math.hypot(q.X - a.X, q.Y - a.Y) < 6) continue; o.push(q); }
+  const r = [o[0]]; let i = 0; while (i < o.length - 1) { let j = i + 1; while (j + 1 < o.length && j - i < 24) { const A = o[i], B = o[j + 1], dx = B.X - A.X, dz = B.Y - A.Y, l = Math.hypot(dx, dz) || 1; let ok = l < 12000; for (let q = i + 1; q <= j && ok; q++) { const t = (o[q].X - A.X) * dx + (o[q].Y - A.Y) * dz; if (t < 0 || t > l * l || Math.abs((o[q].X - A.X) * dz - (o[q].Y - A.Y) * dx) / l > 4) ok = false; } if (!ok) break; j++; } r.push(o[j]); i = j; }
+  return r; };
+
 /** 도형 → 삼각형 그물. yf(x,z) 높이, 삼각형 변은 L m 아래로 나눔. wall > 0 이면 둘레 전체에 그만큼 내려가는 옆면 */
 export function mesh(paths, yf, { L = 4, wall = 0, uv = 8, wallUp = 0 } = {}) {
-  const tree = new C.PolyTree(), c = new C.Clipper(); c.AddPaths(C.Clipper.CleanPolygons(paths, 0.02 * S).filter((p) => p.length > 2), PT.ptSubject, true); c.Execute(CT.ctUnion, tree, NZ, NZ);
+  const tree = new C.PolyTree(), c = new C.Clipper(); c.AddPaths(paths.map(tidy).filter((p) => p.length > 2), PT.ptSubject, true); c.Execute(CT.ctUnion, tree, NZ, NZ);
   const ex = C.JS.PolyTreeToExPolygons(tree), P = [], I = [], W = [], WI = [], id = new Map();
   const vid = (x, z) => { const k = Math.round(x * S) + ',' + Math.round(z * S); let v = id.get(k); if (v === undefined) { v = P.length / 3; id.set(k, v); P.push(x, yf(x, z), z); } return v; };
   const len = (a, b) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]), mid = (a, b) => { if (a > b) { const t = a; a = b; b = t; } return vid((P[a * 3] + P[b * 3]) / 2, (P[a * 3 + 2] + P[b * 3 + 2]) / 2); };

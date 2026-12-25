@@ -148,11 +148,11 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
   const side = (i) => { const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 1); let sx = path.z[i1] - path.z[i0], sz = -(path.x[i1] - path.x[i0]); const l = Math.hypot(sx, sz) || 1; return [sx / l, sz / l]; };
   if (extras.union) { /* 한 도형 방식(roadpoly.js): 인도 = 계획한 띠 − 옆 찻길, 모서리 둥글게, 둘레 전체에 옆면 */
     for (const [key, sg] of [['L', 1], ['R', -1]]) { const on = full[key], ok = (st) => st && !(FLUSH && st === 3), a = S.roadHalf, strip = (f, from) => RP.courseStrip(path, a, (i) => f(i), [sg], () => from, (i) => ok(on[i]));
-      const wd = (i) => ok(on[i]) ? 0.2 + STYLES[on[i]].w : 0; let A = strip(wd, -0.06); if (!A.length) continue; if (extras.union.length) A = RP.diff(A, extras.union); A = RP.open(A, 0.7, 3);
+      const wd = (i) => ok(on[i]) ? 0.2 + STYLES[on[i]].w : 0; let A = strip(wd, -0.06); if (!A.length) continue; if (extras.union.length) A = RP.diff(A, extras.union); A = RP.open(A, 0.7, 3); if (extras.solids) extras.solids.push(...A);
       const near = (x, z) => { const q = path.nearest(x, z); let i = q.i; if (!ok(on[i])) for (const d of [1, -1, 2, -2]) if (ok(on[i + d])) { i = i + d; break; } return [i, q]; }, yf = (x, z) => { const [i, q] = near(x, z); return RP.courseY(path, x, z, q) + 0.12 + (ok(on[i]) ? STYLES[on[i]].curb : 0.15); };
       const put = (P, I, m, uv, nm) => { if (!I.length) return; const o = new THREE.Mesh(RP.geo(P, I, uv), m); o.receiveShadow = true; o.name = nm; o.userData.walk = true; group.add(o); };
       const cs = RP.inter(A, strip((i) => ok(on[i]) ? 0.2 : 0, -0.08)), body = RP.diff(A, cs), ring = RP.mesh(A, yf, { wall: 1.7 }), M2 = RP.mesh(cs, (x, z) => yf(x, z) + 0.003); put(ring.W, ring.WI, curbMat, null, 'streetWalkEdge'); put(M2.P, M2.I, curbMat, null, 'streetCurb');
-      for (const st of [1, 2, 4]) { const B = RP.inter(body, RP.courseStrip(path, a, () => STYLES[st].w + 0.3, [sg], () => 0, (i) => on[i] === st)); if (!B.length) continue; const M1 = RP.mesh(RP.grow(B, 0.004), yf), U = [];
+      for (const st of [1, 2, 4]) { const B = RP.inter(body, RP.courseStrip(path, a, () => STYLES[st].w + 1.5, [sg], () => 0, (i) => on[i] === st || (i > 0 && on[i - 1] === st && ok(on[i])))); /* 모양이 바뀌는 칸도 앞 모양으로 채움 — 비어서 인도가 2 m 끊겨 있었음(90 m, 2026-12-25) */ if (!B.length) continue; const M1 = RP.mesh(RP.grow(B, 0.004), yf), U = [];
         for (let k = 0; k < M1.P.length; k += 3) { const x = M1.P[k], z = M1.P[k + 2], q = path.nearest(x, z), j = Math.min(n - 1, Math.max(0, q.i)), tx = path.x[j + 1] - path.x[j], tz = path.z[j + 1] - path.z[j], l = Math.hypot(tx, tz) || 1; U.push((q.dist - a) / 2, (j * path.step + ((x - path.x[j]) * tx + (z - path.z[j]) * tz) / l) / 2); }
         put(M1.P, M1.I, walkMat(st), U, 'streetWalk'); } } }
   if (!extras.union) for (const [key, sg] of [['L', 1], ['R', -1]]) {
@@ -188,14 +188,15 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
   const mk = (arr, idx, mat, uv) => { if (!idx.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); return m; };
   for (const st in PW) { const m = mk(PW[st].P, PW[st].ix, walkMat(+st), PW[st].UV); if (m) m.userData.walk = true; } /* walk: 밟고 설 수 있는 윗면 — 동물이 인도 턱 위로 올라설 때 높이를 잼(main.js walkY) */
   { const m = mk(C, cx, curbMat); if (m) m.userData.walk = true; } /* 연석 윗면도 밟는 자리 */
-  if (mask.park) parkExtras(group, path, groundAt, mask, side, mk, extras.rwall, gapAt, !!extras.union);
+  if (mask.park) parkExtras(group, path, groundAt, mask, side, mk, extras.rwall, gapAt, !!extras.union, extras.union);
   if (plan) cityExtras(group, path, mask, side, mk, extras);
 
+  const onU = extras.union && extras.union.length ? (x, z) => RP.inside(extras.union, x, z) : () => false; /* 옆길 아스팔트 위에는 울타리·가로등을 세우지 않음(남산 2.21 km, 2026-12-25) */
   // 가로등: 인도 바깥쪽 가장자리에서 0.5 m 안, 팔은 길 쪽으로
   const lamps = []; let lampHead = null, pools = null;
   for (const [key, sg, half] of [['L', 1, 0], ['R', -1, 0.5]]) { // 양쪽을 반 칸 엇갈림, 간격은 모양마다
     let next = 0;
-    for (let i = 0; i <= n; i++) { const st = mask[key][i]; if (!st) continue; const gap = SL(st); if (next === 0) next = i * path.step + gap * half; if (i * path.step >= next) { lamps.push([i, sg]); next = i * path.step + gap; } }
+    for (let i = 0; i <= n; i++) { const st = mask[key][i]; if (!st) continue; const gap = SL(st); if (next === 0) next = i * path.step + gap * half; if (i * path.step >= next) { const [lx, lz] = side(i), ld = S.roadHalf + 0.2 + (st >= 3 ? Math.max(0.5, SW(st) - 0.35) : 0.45); if (onU(path.x[i] + lx * sg * ld, path.z[i] + lz * sg * ld)) continue; lamps.push([i, sg]); next = i * path.step + gap; } }
   }
   if (lamps.length) {
     const { body, head } = lampGeometry();
@@ -225,11 +226,12 @@ export function buildStreet(group, path, groundAt, plan, extras = {}) {
 }
 
 /** 공원길 덧붙이: 보행로 바깥 나무 울타리(기둥 2 m 간격, 가로대 2줄)와 산 쪽 자연석 옹벽(산이 0.6 m 넘게 높은 곳) */
-function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt, smoothEnds) {
+function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt, smoothEnds, union) {
   const n = path.n, S = STREET, posts = [], R1 = [], ri = [], W = [], wuv = [], wi = [], bank = [];
   const every = Math.max(1, Math.round(2 / path.step));
   for (const [key, sg] of [['L', 1], ['R', -1]]) {
     const on = mask[key], fen = mask['fence' + key] || on.map((v) => (v === 3 ? 1 : 0)), cAt = (i) => S.roadHalf + (on[i] ? 0.2 + SW(on[i]) - 0.08 : 0.7); // 보행로 바깥 가장자리, 보행로가 없으면 길 가장자리 0.7 m
+    if (union && union.length) for (let i = 0; i <= n; i++) if (fen[i]) { const [sx, sz] = side(i), c = cAt(i); if (RP.inside(union, path.x[i] + sx * sg * c, path.z[i] + sz * sg * c)) fen[i] = 0; }
     for (let i = 0; i <= n; i++) if (fen[i] && i % every === 0) posts.push([i, sg, cAt(i)]);
     for (let i = 0; i < n; i++) if (fen[i] && fen[i + 1]) for (const h of [0.55, 1.0]) { // 가로대 두 줄 (얇은 띠 두 장)
       const base = R1.length / 3;
@@ -247,6 +249,7 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt, smoothE
       for (const j of [i, i + 1]) { const a = S.roadHalf + (on[j] ? 0.2 + SW(on[j]) + 0.2 : 0.6), ramp = Math.min(1, (j - i0) * path.step / 6, (i1 - j) * path.step / 6, extras_g ? cutD(j) * path.step / 5 + 0.12 : 1), h = Math.max(0.05, hgt * ramp), [sx, sz] = side(j), y = path.y[j] + 0.12;
         W.push(path.x[j] + sx * sg * a, y - 0.2, path.z[j] + sz * sg * a, path.x[j] + sx * sg * (a + 0.2), y + h, path.z[j] + sz * sg * (a + 0.2), path.x[j] + sx * sg * (a + 3.4), (smoothEnds ? (q => ramp < 1 ? Math.min(q, y + h + 3.2 * ramp) : q) : (q) => q)(Math.max(y - 0.3, groundAt(path.x[j] + sx * sg * (a + 3.4), path.z[j] + sz * sg * (a + 3.4)).y + 0.25)), path.z[j] + sz * sg * (a + 3.4)); /* 벽 위 흙은 3.4 m 뒤의 실제 땅 높이에 붙임(전엔 늘 벽 + 0.5 m 라 비탈과 어긋나 떠 보였음) */ wuv.push((j * path.step) / 2.2, 0, (j * path.step) / 2.2, h / 2.2, (j * path.step) / 2.2, h / 2.2 + 0.05); }
       wi.push(base, base + 3, base + 1, base + 1, base + 3, base + 4); bank.push(base + 1, base + 4, base + 2, base + 2, base + 4, base + 5); // 벽면 + 벽 위 흙 비탈
+      if (smoothEnds) { const nb = W.length / 3; for (const f of [2, 5]) { const q = (base + f) * 3; W.push(W[q], W[q + 1] - 0.9, W[q + 2]); wuv.push(0, 0); } bank.push(base + 2, base + 5, nb, nb, base + 5, nb + 1); } /* 뒤쪽 끝은 땅속까지 내려 닫음(25~38 cm 떠 있었음) */
       /* 옆면(마구리) 막기 — 2026-12-07 무무 님: 「아직도 옹벽 측면에 막아지지 않아 구멍나 보이는 곳」. 벽은 앞면과 위 흙 비탈 두 장뿐이라, 갈림길 입구에서 끊기는 자리(위 gapAt)와 구간 양 끝에서는
          옆이 뚫려 흙 비탈 밑이 들여다보였음. 끊기는 쪽 단면(앞 아래·벽 머리·뒤 흙)을 세모로 막고 그 아래도 1.2 m 더 내려 덮음 */
       const cut = (k) => k < i0 || k >= i1 || (gapAt && (gapAt(k, key) || gapAt(k + 1, key)));
@@ -270,18 +273,15 @@ function parkExtras(group, path, groundAt, mask, side, mk, rwall, gapAt, smoothE
 
 /** 코스별 덧붙이(현장 사진에서 본 것): 시가지 생울타리, 버스정류장(extras.bus: [거리 m, 'L'|'R']), 공원길 굽은 곳 중앙 주황 시선유도봉, 성곽 돌담(extras.wall: [[시작, 끝, 길에서 m]]) */
 function cityExtras(group, path, mask, side, mk, extras) {
-  const n = path.n, S = STREET, H = [], hi = [], M = new THREE.Matrix4();
-  // 생울타리: 회색 보도(1) 바깥 가장자리, 높이 0.7 m, 폭 0.6 m (가로등·가로수 자리는 그냥 겹쳐도 자연스러움)
-  for (const [key, sg] of [['L', 1], ['R', -1]]) for (let i = 0; i < n; i++) {
+  const n = path.n, S = STREET, M = new THREE.Matrix4();
+  // 생울타리: 회색 보도(1) 바깥 가장자리. 둥근 덤불을 겹쳐 이음 — 속이 빈 판 세 장이라 끝이 뚫리고 아래가 떠 보였음(2026-12-25 무무 님 사진 「경계수풀 옆에 뚫린 거」)
+  const HB = []; for (const [key, sg] of [['L', 1], ['R', -1]]) for (let i = 0; i < n; i++) {
     if (mask[key][i] !== 1 || mask[key][i + 1] !== 1) continue;
-    const c = S.roadHalf + 0.2 + SW(1);
-    for (const [o0, o1, h0, h1] of [[c, c, 0, 0.7], [c + 0.6, c + 0.6, 0, 0.7], [c, c + 0.6, 0.7, 0.7]]) {
-      const base = H.length / 3;
-      for (const j of [i, i + 1]) { const [sx, sz] = side(j), y = path.y[j] + 0.12 + SC(1); H.push(path.x[j] + sx * sg * o0, y + h0, path.z[j] + sz * sg * o0, path.x[j] + sx * sg * o1, y + h1, path.z[j] + sz * sg * o1); }
-      hi.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-    }
-  }
-  mk(H, hi, new THREE.MeshStandardMaterial({ color: 0x2c4a26, roughness: 1, side: THREE.DoubleSide }) /* 생울타리: 짙은 녹색 */);
+    const c = S.roadHalf + 0.2 + SW(1) + 0.32, [sx, sz] = side(i), [ux, uz] = side(i + 1), K = Math.max(1, Math.round(path.step / 0.4));
+    for (let q = 0; q < K; q++) { const t = q / K, x0 = path.x[i] + sx * sg * c, z0 = path.z[i] + sz * sg * c, x1 = path.x[i + 1] + ux * sg * c, z1 = path.z[i + 1] + uz * sg * c; HB.push([x0 + (x1 - x0) * t, path.y[i] + (path.y[i + 1] - path.y[i]) * t + 0.12 + SC(1), z0 + (z1 - z0) * t]); } }
+  if (HB.length) { const hm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 3), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), HB.length), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c4 = new THREE.Color(), h1 = (k) => { const v = Math.sin(k * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+    HB.forEach(([x, y, z], k) => { const a = h1(k), b = h1(k + 5000), c = h1(k + 9000); q4.setFromAxisAngle(up, a * 6.28); M.compose(new THREE.Vector3(x + (a - 0.5) * 0.06, y + 0.08, z + (b - 0.5) * 0.06), q4, new THREE.Vector3(0.95 + b * 0.12, 1.25 + c * 0.14, 0.95 + a * 0.12)); hm.setMatrixAt(k, M); hm.setColorAt(k, c4.setHex(0x3f5a2f).offsetHSL((b - 0.5) * 0.03, 0, (c - 0.5) * 0.07)); });
+    hm.castShadow = hm.receiveShadow = true; hm.name = 'hedge'; hm.frustumCulled = false; group.add(hm); }
   // 버스정류장: 지붕·뒷판·기둥·의자
   for (const [d, key] of extras.bus || []) {
     const i = Math.min(n, Math.round(d / path.step)), sg = key === 'L' ? 1 : -1, [sx, sz] = side(i), st = mask[key][i] || 1, off = S.roadHalf + 0.2 + SW(st) * 0.55;
