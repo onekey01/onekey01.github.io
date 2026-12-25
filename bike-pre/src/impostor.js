@@ -114,7 +114,7 @@ export function loadImpostors(renderer) {
 }
 
 /** 공통 정점 코드: 판을 카메라 쪽으로 세우고(세로축만 회전) 보이는 방향의 칸을 고름 */
-const VERT_HEAD = `uniform float uW, uH, uTime, uWind; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix; varying vec3 vSw; attribute float aKind; varying float vKind; varying float vHash;\n`;
+const VERT_HEAD = `uniform float uW, uH, uTime, uWind; varying vec3 vRight; varying vec3 vToCam; varying vec3 vSw; attribute float aKind; varying float vKind; varying float vHash;\n`;
 const VERT_BODY = `
   vec3 ic = instanceMatrix[3].xyz;
   float isx = length(instanceMatrix[0].xyz), isy = length(instanceMatrix[1].xyz);
@@ -126,15 +126,10 @@ const VERT_BODY = `
   vSw = vec3(uv, ic.x * 0.37 + ic.z * 0.21);
   vec3 wp = wc + rt * (position.x * uW * isx) + vec3(0.0, position.y * uH * isy, 0.0);
   vRight = rt; vToCam = tc; vKind = aKind; vHash = fract(sin(dot(ic.xz, vec2(12.9898, 78.233))) * 43758.5453);
-  float yaw = -atan(instanceMatrix[0].z, instanceMatrix[0].x);
-  float ang = atan(tc.x, tc.z) - yaw;
-  float fa = ang / 6.2831853 * ${N}.0; float f0 = floor(fa);
-  vMix = fa - f0; /* 이웃한 두 방향 그림을 섞어, 지나가며 보는 각도가 바뀔 때 그림이 툭 바뀌지 않게 (2026-12-02) */
-  float fr = mod(f0, ${N}.0), fr2 = mod(f0 + 1.0, ${N}.0);
-  float col = mod(fr, ${COLS}.0), row = floor(fr / ${COLS}.0);
+  /* 나무마다 그림 한 장을 정해 끝까지 씀(2026-12-25 무무 님 「나무가 가까이에서 나타났다가 사라졌다가」): 전에는 보는 각도에 따라 16장을 바꿔 섞었는데,
+     가까이 지나가면 각도가 순식간에 돌아 둥치·가지가 둘로 겹쳤다가 한쪽이 사라지기를 되풀이했음. 심은 방향이 제각각이라 숲이 똑같아 보이지는 않음 */
+  float fr = floor(vHash * ${N}.0), col = mod(fr, ${COLS}.0), row = floor(fr / ${COLS}.0);
   vMapUv = vec2((col + uv.x) / ${COLS}.0, (uv.y + ${ROWS - 1}.0 - row) / ${ROWS}.0);
-  float col2 = mod(fr2, ${COLS}.0), row2 = floor(fr2 / ${COLS}.0);
-  vMapUv2 = vec2((col2 + uv.x) / ${COLS}.0, (uv.y + ${ROWS - 1}.0 - row2) / ${ROWS}.0);
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;`;
 
@@ -147,7 +142,7 @@ const SWAY = `vec2 swUv; { float hy = smoothstep(0.4, 1.0, vSw.y), hx = smoothst
 `;
 const SWAY_HEAD = 'uniform float uTime, uWind, uW, uH; varying vec3 vSw;\n';
 const MIXMAP = SWAY + `#ifdef USE_MAP
-  diffuseColor *= mix(texture2D(map, vMapUv + swUv), texture2D(map, vMapUv2 + swUv), vMix);
+  diffuseColor *= texture2D(map, vMapUv + swUv);
 #endif
 `;
 const COVER = `{ vec2 ts = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv * ts), dy = dFdy(vMapUv * ts);
@@ -174,16 +169,16 @@ export function impostorTrees(name, count, time) {
   mat.onBeforeCompile = (sh) => {
     patchVertex(sh, imp, time, dims);
     sh.uniforms.tNorm = normU; Object.assign(sh.uniforms, seasonUniforms(name));
-    sh.fragmentShader = SEASON_HEAD + SWAY_HEAD + 'uniform sampler2D tNorm; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-      { vec3 nt = mix(texture2D(tNorm, vMapUv + swUv).xyz, texture2D(tNorm, vMapUv2 + swUv).xyz, vMix) * 2.0 - 1.0;
+    sh.fragmentShader = SEASON_HEAD + SWAY_HEAD + 'uniform sampler2D tNorm; varying vec3 vRight; varying vec3 vToCam;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      { vec3 nt = texture2D(tNorm, vMapUv + swUv).xyz * 2.0 - 1.0;
         vec3 nw = normalize(vRight * nt.x + vec3(0.0, 1.0, 0.0) * nt.y + vToCam * nt.z);
         nw = normalize(mix(nw, normalize(vec3(0.0, 0.7, 0.0) + vToCam * 0.7), 0.3)); // 잎 뭉치는 빛이 비쳐 부드럽게 밝아짐
         normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>');
   };
-  mat.customProgramCacheKey = () => 'imp3-' + name;
+  mat.customProgramCacheKey = () => 'imp4-' + name;
   const depth = new THREE.MeshDepthMaterial({ map: imp.map, alphaTest: 0.45, side: THREE.DoubleSide });
-  depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time, dims); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + SWAY_HEAD + 'varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
-  depth.customProgramCacheKey = () => 'impd3-' + name;
+  depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time, dims); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + SWAY_HEAD  + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
+  depth.customProgramCacheKey = () => 'impd4-' + name;
   if (bare) {
     const k = imp.H / bare.H; // 키를 잎 달린 나무와 맞춤
     const swap = (se) => { const B = se === 'winter' ? bare : imp, f = B === bare ? k : 1; mat.map = depth.map = B.map; normU.value = B.nmap; dims.w.value = B.w * f; dims.h.value = B.h * f; };
