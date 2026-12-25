@@ -114,15 +114,17 @@ export function loadImpostors(renderer) {
 }
 
 /** 공통 정점 코드: 판을 카메라 쪽으로 세우고(세로축만 회전) 보이는 방향의 칸을 고름 */
-const VERT_HEAD = `uniform float uW, uH, uTime, uWind; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix; attribute float aKind; varying float vKind; varying float vHash;\n`;
+const VERT_HEAD = `uniform float uW, uH, uTime, uWind; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix; varying vec3 vSw; attribute float aKind; varying float vKind; varying float vHash;\n`;
 const VERT_BODY = `
   vec3 ic = instanceMatrix[3].xyz;
   float isx = length(instanceMatrix[0].xyz), isy = length(instanceMatrix[1].xyz);
   vec3 wc = (modelMatrix * vec4(ic, 1.0)).xyz;
   vec3 tc = cameraPosition - wc; tc.y = 0.0; tc = normalize(tc + vec3(1e-4, 0.0, 0.0));
   vec3 rt = vec3(tc.z, 0.0, -tc.x);
-  float sway = sin(uTime * 1.3 + ic.x * 0.37 + ic.z * 0.21) * (0.008 + uWind * 0.03) * position.y * position.y * uH * isy; // 바람에 흔들림 (세기는 실제 바람)
-  vec3 wp = wc + rt * (position.x * uW * isx + sway) + vec3(0.0, position.y * uH * isy, 0.0);
+  /* 바람(2026-12-25 무무 님 「나무가지가 아니라 기둥째로 일렁이고 있어」): 전에는 판의 위쪽 두 꼭짓점을 옆으로 밀어, 판이 한 장이라 밑동부터 기둥째 기울었음.
+     이제 판은 꼼짝 않고, 그림을 읽는 자리만 가지 끝에서 살짝 옮긴다(SWAY). 기둥(가운데·아래쪽)은 0 */
+  vSw = vec3(uv, ic.x * 0.37 + ic.z * 0.21);
+  vec3 wp = wc + rt * (position.x * uW * isx) + vec3(0.0, position.y * uH * isy, 0.0);
   vRight = rt; vToCam = tc; vKind = aKind; vHash = fract(sin(dot(ic.xz, vec2(12.9898, 78.233))) * 43758.5453);
   float yaw = -atan(instanceMatrix[0].z, instanceMatrix[0].x);
   float ang = atan(tc.x, tc.z) - yaw;
@@ -137,8 +139,15 @@ const VERT_BODY = `
   gl_Position = projectionMatrix * mvPosition;`;
 
 /** 멀리 있는 나무는 작은 그림(밉맵)에서 잎이 흐려져 듬성듬성 점이 되므로, 작아진 만큼 잎을 진하게 해 덩어리를 유지 */
-const MIXMAP = `#ifdef USE_MAP
-  diffuseColor *= mix(texture2D(map, vMapUv), texture2D(map, vMapUv2), vMix);
+/** 가지 끝만 흔들림: 위로 갈수록·기둥에서 멀수록 크게, 가지마다 엇갈려서. 크기는 m(잔잔할 때 끝에서 약 2 cm, 센 바람 약 12 cm) */
+const SWAY = `vec2 swUv; { float hy = smoothstep(0.4, 1.0, vSw.y), hx = smoothstep(0.05, 0.42, abs(vSw.x - 0.5)), a = hy * hx * (0.02 + uWind * 0.1);
+  float ph = vSw.z + vSw.y * 5.0 + (vSw.x - 0.5) * 7.0, g = 0.6 + 0.4 * sin(uTime * 0.5 + vSw.z);
+  vec2 o = vec2(sin(uTime * 1.7 + ph) * 0.7 + sin(uTime * 3.3 + ph * 1.9) * 0.3, (sin(uTime * 2.1 + ph * 1.3)) * 0.45) * a * g;
+  vec2 c = clamp(vSw.xy + o / vec2(uW, uH), 0.002, 0.998); swUv = (c - vSw.xy) / vec2(${COLS}.0, ${ROWS}.0); }
+`;
+const SWAY_HEAD = 'uniform float uTime, uWind, uW, uH; varying vec3 vSw;\n';
+const MIXMAP = SWAY + `#ifdef USE_MAP
+  diffuseColor *= mix(texture2D(map, vMapUv + swUv), texture2D(map, vMapUv2 + swUv), vMix);
 #endif
 `;
 const COVER = `{ vec2 ts = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv * ts), dy = dFdy(vMapUv * ts);
@@ -165,16 +174,16 @@ export function impostorTrees(name, count, time) {
   mat.onBeforeCompile = (sh) => {
     patchVertex(sh, imp, time, dims);
     sh.uniforms.tNorm = normU; Object.assign(sh.uniforms, seasonUniforms(name));
-    sh.fragmentShader = SEASON_HEAD + 'uniform sampler2D tNorm; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-      { vec3 nt = mix(texture2D(tNorm, vMapUv).xyz, texture2D(tNorm, vMapUv2).xyz, vMix) * 2.0 - 1.0;
+    sh.fragmentShader = SEASON_HEAD + SWAY_HEAD + 'uniform sampler2D tNorm; varying vec3 vRight; varying vec3 vToCam; varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      { vec3 nt = mix(texture2D(tNorm, vMapUv + swUv).xyz, texture2D(tNorm, vMapUv2 + swUv).xyz, vMix) * 2.0 - 1.0;
         vec3 nw = normalize(vRight * nt.x + vec3(0.0, 1.0, 0.0) * nt.y + vToCam * nt.z);
         nw = normalize(mix(nw, normalize(vec3(0.0, 0.7, 0.0) + vToCam * 0.7), 0.3)); // 잎 뭉치는 빛이 비쳐 부드럽게 밝아짐
         normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>');
   };
-  mat.customProgramCacheKey = () => 'imp2-' + name;
+  mat.customProgramCacheKey = () => 'imp3-' + name;
   const depth = new THREE.MeshDepthMaterial({ map: imp.map, alphaTest: 0.45, side: THREE.DoubleSide });
-  depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time, dims); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + 'varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
-  depth.customProgramCacheKey = () => 'impd2-' + name;
+  depth.onBeforeCompile = (sh) => { patchVertex(sh, imp, time, dims); Object.assign(sh.uniforms, seasonUniforms(name)); sh.fragmentShader = SEASON_HEAD + SWAY_HEAD + 'varying vec2 vMapUv2; varying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>', MIXMAP + SEASON_FRAG).replace('#include <alphatest_fragment>', COVER + '#include <alphatest_fragment>'); };
+  depth.customProgramCacheKey = () => 'impd3-' + name;
   if (bare) {
     const k = imp.H / bare.H; // 키를 잎 달린 나무와 맞춤
     const swap = (se) => { const B = se === 'winter' ? bare : imp, f = B === bare ? k : 1; mat.map = depth.map = B.map; normU.value = B.nmap; dims.w.value = B.w * f; dims.h.value = B.h * f; };
