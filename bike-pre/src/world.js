@@ -498,10 +498,12 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     const rd = path.y[bi] + (path.y[bi + 1] - path.y[bi]) * bt; if (e <= 0) return { y: rd - 0.06 - (bd < (course.roadHalf || 4) + (path.extra ? path.extra[bi] : 0) + 0.05 ? 0.3 : 0), k: 1, e, i: bi, sg };
     const A = ribProf(bi, sg), B = ribProf(bi + 1, sg); let q = 0; while (q < RIB.E.length - 2 && RIB.E[q + 1] < e) q++; const u = (e - RIB.E[q]) / (RIB.E[q + 1] - RIB.E[q]), ya = A[q] + (A[q + 1] - A[q]) * u, yb = B[q] + (B[q + 1] - B[q]) * u;
     return { y: ya + (yb - ya) * bt, k: 1 - smoothstep(RIB.out - 4, RIB.out - 0.3, e), e, i: bi, sg }; };
+  let lotDig = 0; /* 주차장 바닥판을 다 깐 뒤에는 그 밑 땅을 내려, 성긴 지형 그물이 바닥판 위로 흙 얼룩처럼 비치지 않게(강릉 2.68 km, 2026-12-25) */
   const groundAt = RIB ? (x, z) => { const g = groundRaw(x, z), r = ribAt(x, z); if (!r) { g.y -= srLow(x, z); return g; } let y = g.y + (r.y - g.y) * r.k; const lk = lakes.length && lakeAt(x, z);
     if (r.e > 0 && !lk) { const q = lotPlane(x, z); if (q) y += (q[0] - y) * q[1] * smoothstep(0.2, 2.5, r.e); }
     if (srY && r.e > -0.5) { const q = srY(x, z); if (q) y += (q[0] - 0.03 - y) * q[1] * smoothstep(-0.3, 2.2, r.e + walkOut(r.i, r.sg)) - srLow(x, z); /* 보도가 옆길 입구로 잘린 자리는 코스 가장자리에서부터 셈 */ } /* 옆 찻길이 지나는 자리는 그 길 높이로 */
     if (r.e <= 0 && srY) { const q = srY(x, z), nq = path.nearest(x, z); if (q && nq.dist > (course.roadHalf || 4)) y = Math.min(y, q[0] - 0.25 * q[1]); } /* 보도가 잘린 옆길 입구: 옆길이 내려가면 땅도 같이 */
+    if (lotDig && r.e > 0.3 && !lk) { const q = lotPlane(x, z); if (q && q[1] > 0.99) y -= lotDig; }
     g.y = y; g.rib = r.k; return g; } : groundRaw;
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
@@ -973,7 +975,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       for (let i = Math.max(1, s0); i <= s1; i++) { let sx = path.z[i + 1] - path.z[i - 1], sz = -(path.x[i + 1] - path.x[i - 1]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l; const h0 = STREET.roadHalf + (path.extra ? path.extra[i] : 0), k = AP.length / 3; for (const [o, dy] of [[h0 - 0.1, 0.05], [h0 + (W2.w || 2.5) + 1.2, -0.02]]) AP.push(path.x[i] + sx * sg * o, path.y[i] + dy, path.z[i] + sz * sg * o); if (prev >= 0) sg > 0 ? AI.push(prev, k, prev + 1, prev + 1, k, k + 1) : AI.push(prev, prev + 1, k, prev + 1, k + 1, k); prev = k; } } /* 앞면이 위로 오게 — 뒤집히면 바닥이 검게 나옴 */
     { const V = (q) => [AP[q * 3], AP[q * 3 + 2]]; for (let q = 0; q < AI.length; q += 3) { const [A, B, C] = [V(AI[q]), V(AI[q + 1]), V(AI[q + 2])]; if ((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0) { const t = AI[q + 1]; AI[q + 1] = AI[q + 2]; AI[q + 2] = t; } } }
     if (AI.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(AP, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(AP.map((_, q) => q % 3 === 1 ? 1 : 0), 3)); g.setIndex(AI); const sr = group.getObjectByName('sideRoads'), uv = []; for (let q = 0; q < AP.length; q += 3) uv.push(AP[q] / 8, AP[q + 2] / 8); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); const mt = sr ? sr.material.clone() : new THREE.MeshStandardMaterial({ color: 0x5c5d5e, roughness: 0.9 }); mt.side = THREE.DoubleSide; const m = new THREE.Mesh(g, mt); m.receiveShadow = true; m.name = 'mouthApron'; group.add(m); } }
-  fillSeams?.();
+  fillSeams?.(); lotDig = 0.2;
   // 호숫가 산책 띠(course.prom — 2026-12-21 현장 자료 북쪽 해안로: 호수 쪽 잔디 띠에 쌍등 장식 가로등 25 m 마다 + 다듬은 소나무): 물 쪽에만
   if (course.prom && useImp) {
     const PR = course.prom, lampP = [];
