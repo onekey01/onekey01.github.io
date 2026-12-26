@@ -679,7 +679,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const PINE = course.country === 'KR' ? ['pine_a', 'pine_b', 'pine_c'].filter((k) => IMP[k]) : []; // 국내 코스 침엽수는 한국 소나무(코드로 만들어 구운 사진판, 2026-12-02)
   const CONIF = PINE.length ? PINE : ['fir_a', 'fir_b', 'fir_c'].filter((k) => IMP[k]), KB = course.country === 'KR' ? ['broad_c', 'broad_d'].filter((k) => IMP[k]) : [], BROAD = KB.length ? KB : ['broad_a', 'broad_b'].filter((k) => IMP[k]); // 국내: 키 크고 가는 산길 활엽수(같은 뼈대의 잎 진 나무와 짝)
   const useImp = CONIF.length > 0, impMesh = {}, impN = {};
-  const cap = street?.mask.park ? count * 3 : count; // 공원길 숲 띠를 따로 심을 자리
+  const cap = (street?.mask.park ? count * 3 : count) + (course.denseForest ? 17000 : 0); // 공원길 숲 띠를 따로 심을 자리
   for (const k of [...CONIF, ...BROAD]) { impMesh[k] = impostorTrees(k, cap, TIME); impN[k] = 0; }
   const fm = new THREE.InstancedMesh(pineGeo(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), useImp ? 1 : count);
   const bm2 = new THREE.InstancedMesh(broadGeo(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), useImp ? 1 : count);
@@ -689,7 +689,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const treeRefs = []; // [사진판 종류, 번호, x, z] — 브이월드 건물이 늦게 오면 그 안에 든 나무를 숨기려고
   const kindHash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
   let treeSeq = 0;
-  const putTree = (x, z, sc, yAt, forceBroad, kind) => {
+  const putTree = (x, z, sc, yAt, forceBroad, kind, maxH) => {
     { const lw = srLow(x, z); if (lw === 0.15 || lw === 0.05) return; } /* 합친 찻길 아스팔트 위에는 나무 없음(1.32 km 교차로 한가운데 서 있었음) */
     if (inBusLot(x, z)) return; /* 버스 주차장 안에는 나무 없음 */
     if (course.flatLots && parked && parked.inLot(x, z)) return; /* 주차장 안에는 나무 없음 */
@@ -698,7 +698,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     quat.setFromAxisAngle(up, rand() * 6.28);
     if (useImp) { // 실제 크기: 침엽수 9~17 m(소나무 9~15 m), 활엽수 7~12 m
       const list = broad && BROAD.length ? BROAD : CONIF, k = list[Math.floor(rand() * list.length)], I = IMP[k];
-      const tall = (list === CONIF ? 9 + (PINE.length ? 6 : 8) * Math.min(1, (sc - 0.7) / 0.8) : (KB.length ? 11 : 7) + (KB.length ? 6 : 5) * Math.min(1, (sc - 0.7) / 0.8)) * (0.9 + rand() * 0.2), f = tall / I.H;
+      const tall = (list === CONIF ? 9 + (PINE.length ? 6 : 8) * Math.min(1, (sc - 0.7) / 0.8) : (KB.length ? 11 : 7) + (KB.length ? 6 : 5) * Math.min(1, (sc - 0.7) / 0.8)) * (0.9 + rand() * 0.2), f = Math.min(tall, maxH ?? 99) / I.H;
       s.set(f, f * (0.92 + rand() * 0.16), f); m.compose(new THREE.Vector3(x, h - 0.15, z), quat, s);
       tint.setRGB(1, 1, 1).offsetHSL((rand() - 0.5) * 0.04, (rand() - 0.5) * 0.1, (rand() - 0.5) * 0.1);
       if (impN[k] >= impMesh[k].instanceMatrix.count) return;
@@ -1140,6 +1140,25 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       if (impN[k] < impMesh[k].instanceMatrix.count) { impMesh[k].setMatrixAt(impN[k], m); impMesh[k].setColorAt(impN[k], tint); impMesh[k].geometry.attributes.aKind.setX(impN[k], kr && kindHash(x, z) < 0.3 ? KIND.azalea : KIND.evergreen); impN[k]++; nS++; }
     }
   }
+  /* 울창한 숲(course.denseForest — 2026-12-26 무무 님 「실제로 이 구역엔 나무가 울창한데 듬성듬성 있어서 괴리감이 굉장히 커」): 전에는 길가 첫 줄만 100 ㎡ 에 5그루이고 8 m 뒤부터 1그루,
+     30 m 뒤 0.5그루라 산비탈이 맨땅이었음(잎 진 계절 항공사진을 보고 「숲 아님」으로 판정한 탓). 이미 심은 나무 사이를 메워 산 전체를 숲으로 덮음.
+     전망 구간(streetExtras.clear)은 길 옆을 비우고, 그 너머는 눈높이를 막지 않는 키로만 심음. 성곽(wall)은 바깥쪽부터 */
+  if (course.denseForest && useImp && street) { const DF = course.denseForest, C = 6, G3 = new Map(), gk = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C), r3 = rng(9091), addG = (x, z) => { const k = gk(x, z), L = G3.get(k); if (L) L.push(x, z); else G3.set(k, [x, z]); };
+    { const mm = new THREE.Matrix4(); for (const k of [...CONIF, ...BROAD]) for (let i = 0; i < impN[k]; i++) { impMesh[k].getMatrixAt(i, mm); addG(mm.elements[12], mm.elements[14]); } }
+    const close = (x, z, q) => { for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) { const L = G3.get(gk(x + a * C, z + c * C)); if (L) for (let e = 0; e < L.length; e += 2) if (Math.hypot(L[e] - x, L[e + 1] - z) < q) return true; } return false; };
+    const X = course.streetExtras || {}, minY = path.y[0] + (DF.up ?? 5), far = DF.far || 420; let nF = 0;
+    /* [길에서 부터, 까지, 간격]: 가까운 곳은 5 m 안팎(100 ㎡ 에 4~5그루), 멀수록 성기게(멀리서는 겹쳐 보여 빽빽함) */
+    for (const [d0, d1, sp] of [[0, 22, 4.1], [22, 55, 4.8], [55, 110, 6.2], [110, 230, 8.5], [230, far, 12]]) for (let gx = b.minX - 290; gx < b.maxX + 290; gx += sp) for (let gz = b.minZ - 290; gz < b.maxZ + 290; gz += sp) {
+      const x = gx + (r3() - 0.5) * sp * 0.85, z = gz + (r3() - 0.5) * sp * 0.85, nr = path.nearest(x, z), i = nr.i; if (nr.dist < d0 || nr.dist >= d1) continue;
+      const e = nr.dist - STREET.roadHalf, a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1), key = (path.x[a1] - path.x[a0]) * (z - path.z[i]) - (path.z[a1] - path.z[a0]) * (x - path.x[i]) > 0 ? 'R' : 'L', d = i * path.step, st = street.mask[key][i];
+      if (e < (st ? 0.2 + STYLES[st].w + 0.9 : 1.6) || onWalk(x, z) || close(x, z, sp * 0.62)) continue;
+      const h = heightAt(x, z); if (nr.dist > 130 && h < minY) continue; /* 산 아래 시가지는 비움 */
+      if ((taken && taken(x, z, 1.5)) || (parked && parked.inLot(x, z))) continue;
+      const wl = (X.wall || []).find(([w0, w1, , k]) => d >= w0 - 4 && d <= w1 + 4 && k === key); if (wl && nr.dist < wl[2] + 2.4 + (wl[2] < 9 ? 1 : 0)) continue;
+      let maxH; if ((X.clear || []).some(([c0, c1, k]) => d >= c0 && d <= c1 && (k === key || k === 'B'))) { const open = wl ? 0 : DF.open ?? 9; if (e < open) continue; if (nr.dist < 60 && !wl) { maxH = path.y[i] + (DF.eye ?? 1.2) + Math.max(0, nr.dist - 25) * 0.12 - h; if (maxH < 5) continue; } }
+      const grove = vnoise(x / 38 + 7.3, z / 38 - 2.1), n0 = placed; putTree(x, z, 0.75 + r3() * 0.75, undefined, r3() < (grove > 0.12 ? 0.3 : 0.76), undefined, maxH); if (placed > n0) { addG(x, z); nF++; } /* 소나무 숲·참나무 숲이 덩어리로 번갈아(남산 소나무림), 전체로는 활엽수 60 % 안팎 */
+    }
+    if (typeof window !== 'undefined') window.__df = { add: nF, minY }; }
   /* 물 위·물가 나무·덤불 거두기 (2026-12-14 강릉, 무무 님 12-08: 「물 위나 물가에 나무가 서는 일을 막을 방법」): 나무를 심는 길이 여러 갈래(숲 띠·가로수·옆길 나무·덤불·흩뿌림)라
      갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 현장 사진로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
   const SHORE = course.shore ?? 2, shoreAt = (x, z) => { if (!course.shoreBy) return SHORE; const d0 = path.nearest(x, z).i * path.step, d = course.dir === 'rev' ? path.n * path.step - d0 : d0; let from = 0; /* shoreBy 는 정방향 거리 */ for (const [end, v] of course.shoreBy) { if (d >= from && d < end) return v; from = end; } return SHORE; }; /* 구간별 물가 거리(코스 거리 기준, 가장 가까운 코스 지점으로 정함) */
