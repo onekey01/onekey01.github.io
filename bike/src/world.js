@@ -1098,7 +1098,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const cleared = (i, key) => { const d = i * path.step; return (course.streetExtras?.clear || []).some(([a, b, k]) => d >= a && d <= b && (k === key || k === 'B')); };
   const parkShrub = useImp && SHR.length && street?.mask.park; // 공원길: 산 쪽 길가 덤불 줄(개나리 — 현장 사진 남산공원길)
   if (useImp && SHR.length && (!th.city || parkShrub)) {
-    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3) + (parkShrub ? Math.ceil(n * path.step * 3.2) : 0), TIME); impN[k] = 0; }
+    for (const k of SHR) { impMesh[k] = impostorTrees(k, Math.ceil(count * 0.3) + (parkShrub ? Math.ceil(n * path.step * 3.2) : 0) + (course.denseForest ? 14000 : 0), TIME); impN[k] = 0; }
     if (parkShrub) {
       // 숲 아래층: 늘푸른 덤불로 나무 밑 빈 땅을 메움 (2.2 m 마다 양쪽 2개씩, 길에서 5.6~32 m, 가까울수록 빽빽)
       const EV = BUSH.length ? BUSH : SHR.filter((k) => k.startsWith('shrub')); /* 사진판 덤불(shrub_b·c)은 비탈 위에서 올려다보면 검은 잔가지 조각으로만 나와 숲 아래층이 사실상 안 보였음(옆에서 찍어 확인, 2026-12-04) → 코드로 만든 덤불(bush_a·b)로 */
@@ -1155,10 +1155,22 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       const h = heightAt(x, z); if (nr.dist > 130 && h < minY) continue; /* 산 아래 시가지는 비움 */
       if ((taken && taken(x, z, 1.5)) || (parked && parked.inLot(x, z))) continue;
       const wl = (X.wall || []).find(([w0, w1, , k]) => d >= w0 - 4 && d <= w1 + 4 && k === key); if (wl && nr.dist < wl[2] + 2.4 + (wl[2] < 9 ? 1 : 0)) continue;
-      let maxH; if ((X.clear || []).some(([c0, c1, k]) => d >= c0 && d <= c1 && (k === key || k === 'B'))) { const open = wl ? 0 : DF.open ?? 9; if (e < open) continue; if (nr.dist < 60 && !wl) { maxH = path.y[i] + (DF.eye ?? 1.2) + Math.max(0, nr.dist - 25) * 0.12 - h; if (maxH < 5) continue; } }
+      let maxH; if ((X.clear || []).some(([c0, c1, k]) => d >= c0 && d <= c1 && (k === key || k === 'B'))) { const open = wl ? 0 : DF.open ?? 9; if (e < open) continue; if (nr.dist < 60 && !wl) { maxH = path.y[i] + (DF.eye ?? 1.2) + Math.max(0, nr.dist - 25) * 0.12 - h; if (maxH < 3.4) continue; } }
       const grove = vnoise(x / 38 + 7.3, z / 38 - 2.1), n0 = placed; putTree(x, z, 0.75 + r3() * 0.75, undefined, r3() < (grove > 0.12 ? 0.3 : 0.76), undefined, maxH); if (placed > n0) { addG(x, z); nF++; } /* 소나무 숲·참나무 숲이 덩어리로 번갈아(남산 소나무림), 전체로는 활엽수 60 % 안팎 */
     }
-    if (typeof window !== 'undefined') window.__df = { add: nF, minY }; }
+    /* 숲 바닥 덤불: 나무 밑 비탈이 모래밭처럼 드러났음. 길에서 50 m 까지 잡목·늘푸른 덤불로 덮음. 전망 구간의 맨 둔덕도 낮은 관목으로(시야는 그대로) */
+    const BB = ['bush_a', 'bush_b'].filter((k) => IMP[k] && impMesh[k]); let nB = 0;
+    if (BB.length) for (const [d0, d1, sp] of [[0, 24, 2.7], [24, 54, 4.2]]) for (let gx = b.minX - 60; gx < b.maxX + 60; gx += sp) for (let gz = b.minZ - 60; gz < b.maxZ + 60; gz += sp) {
+      if (LOW_DETAIL && r3() < 0.5) continue; const x = gx + (r3() - 0.5) * sp * 0.9, z = gz + (r3() - 0.5) * sp * 0.9, nr = path.nearest(x, z), i = nr.i; if (nr.dist < d0 || nr.dist >= d1) continue;
+      const e = nr.dist - STREET.roadHalf, a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1), key = (path.x[a1] - path.x[a0]) * (z - path.z[i]) - (path.z[a1] - path.z[a0]) * (x - path.x[i]) > 0 ? 'R' : 'L', d = i * path.step, st = street.mask[key][i];
+      if (e < (st ? 0.2 + STYLES[st].w + 1.3 : 2.1) || onWalk(x, z) || (taken && taken(x, z, 1)) || (parked && parked.inLot(x, z))) continue;
+      const wl = (X.wall || []).find(([w0, w1, , k]) => d >= w0 - 4 && d <= w1 + 4 && k === key); if (wl && nr.dist < wl[2] + 2.2) continue; /* 성곽 앞 잔디는 그대로 */
+      const rw = (X.rwall || []).find(([w0, w1, k]) => d >= w0 - 2 && d <= w1 + 2 && k === key); if (rw && e < 2.6) continue; /* 옹벽 앞·위 턱은 비움 */
+      const ever = r3() < 0.16, k = BB[Math.floor(r3() * BB.length)], f = (ever ? 0.9 + r3() * 0.9 : 0.6 + r3() * 0.7) / IMP[k].H, q = impN[k]; if (q >= impMesh[k].instanceMatrix.count) continue;
+      quat.setFromAxisAngle(up, r3() * 6.28); s.set(f * (ever ? 1.3 : 2), f, f * (ever ? 1.3 : 2)); m.compose(new THREE.Vector3(x, groundObj(x, z) - 0.05, z), quat, s); tint.setRGB(1, 1, 1).offsetHSL((r3() - 0.5) * 0.05, 0, (r3() - 0.5) * 0.12);
+      impMesh[k].setMatrixAt(q, m); impMesh[k].setColorAt(q, tint); impMesh[k].geometry.attributes.aKind.setX(q, ever ? KIND.evergreen : KIND.brush); impN[k]++; nB++;
+    }
+    if (typeof window !== 'undefined') window.__df = { add: nF, bush: nB, minY }; }
   /* 물 위·물가 나무·덤불 거두기 (2026-12-14 강릉, 무무 님 12-08: 「물 위나 물가에 나무가 서는 일을 막을 방법」): 나무를 심는 길이 여러 갈래(숲 띠·가로수·옆길 나무·덤불·흩뿌림)라
      갈래마다 검사를 넣는 대신 다 심은 뒤 한곳에서 거둠 — 줄기 자리가 물 안이거나 물가 shore m(코스 값, 현장 사진로 구간마다 정하기 전 임시 2) 안이면 뺌. 앞으로 새 갈래를 더해도 여기서 걸러짐 */
   const SHORE = course.shore ?? 2, shoreAt = (x, z) => { if (!course.shoreBy) return SHORE; const d0 = path.nearest(x, z).i * path.step, d = course.dir === 'rev' ? path.n * path.step - d0 : d0; let from = 0; /* shoreBy 는 정방향 거리 */ for (const [end, v] of course.shoreBy) { if (d >= from && d < end) return v; from = end; } return SHORE; }; /* 구간별 물가 거리(코스 거리 기준, 가장 가까운 코스 지점으로 정함) */
