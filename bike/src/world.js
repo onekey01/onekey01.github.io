@@ -1147,11 +1147,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     { const mm = new THREE.Matrix4(); for (const k of [...CONIF, ...BROAD]) for (let i = 0; i < impN[k]; i++) { impMesh[k].getMatrixAt(i, mm); addG(mm.elements[12], mm.elements[14]); } }
     const close = (x, z, q) => { for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) { const L = G3.get(gk(x + a * C, z + c * C)); if (L) for (let e = 0; e < L.length; e += 2) if (Math.hypot(L[e] - x, L[e + 1] - z) < q) return true; } return false; };
     const X = course.streetExtras || {}, minY = path.y[0] + (DF.up ?? 5), far = DF.far || 420; let nF = 0;
+    const PV = RP.grow(RP.union([...(sideRoads?.solid || []), ...solids]), 0.35), paved = (x, z, nd) => nd < 26 && RP.inside(PV, x, z); /* 인도·광장·주차장에 걸치는 나무·덤불 막기 */
+    for (const k of ['bush_a', 'bush_b', 'shrub_b', 'shrub_c']) if (impMesh[k]) { const mm = new THREE.Matrix4(), z0 = new THREE.Vector3(0, 0, 0); for (let i = 0; i < impN[k]; i++) { impMesh[k].getMatrixAt(i, mm); const x = mm.elements[12], z = mm.elements[14]; if (paved(x, z, path.nearest(x, z).dist)) { mm.scale(z0); impMesh[k].setMatrixAt(i, mm); } } }
     /* [길에서 부터, 까지, 간격]: 가까운 곳은 5 m 안팎(100 ㎡ 에 4~5그루), 멀수록 성기게(멀리서는 겹쳐 보여 빽빽함) */
     for (const [d0, d1, sp] of [[0, 22, 4.1], [22, 55, 4.8], [55, 110, 6.2], [110, 230, 8.5], [230, far, 12]]) for (let gx = b.minX - 290; gx < b.maxX + 290; gx += sp) for (let gz = b.minZ - 290; gz < b.maxZ + 290; gz += sp) {
       const x = gx + (r3() - 0.5) * sp * 0.85, z = gz + (r3() - 0.5) * sp * 0.85, nr = path.nearest(x, z), i = nr.i; if (nr.dist < d0 || nr.dist >= d1) continue;
       const e = nr.dist - STREET.roadHalf, a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1), key = (path.x[a1] - path.x[a0]) * (z - path.z[i]) - (path.z[a1] - path.z[a0]) * (x - path.x[i]) > 0 ? 'R' : 'L', d = i * path.step, st = street.mask[key][i];
-      if (e < (st ? 0.2 + STYLES[st].w + 0.9 : 1.6) || onWalk(x, z) || close(x, z, sp * 0.62)) continue;
+      if (e < (st ? 0.2 + STYLES[st].w + 0.9 : 1.6) || onWalk(x, z) || close(x, z, sp * 0.62) || paved(x, z, nr.dist)) continue;
       const h = heightAt(x, z); if (nr.dist > 130 && h < minY) continue; /* 산 아래 시가지는 비움 */
       if ((taken && taken(x, z, 1.5)) || (parked && parked.inLot(x, z))) continue;
       const wl = (X.wall || []).find(([w0, w1, , k]) => d >= w0 - 4 && d <= w1 + 4 && k === key); if (wl && nr.dist < wl[2] + 2.4 + (wl[2] < 9 ? 1 : 0)) continue;
@@ -1163,7 +1165,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     if (BB.length) for (const [d0, d1, sp] of [[0, 24, 2.7], [24, 54, 4.2]]) for (let gx = b.minX - 60; gx < b.maxX + 60; gx += sp) for (let gz = b.minZ - 60; gz < b.maxZ + 60; gz += sp) {
       if (LOW_DETAIL && r3() < 0.5) continue; const x = gx + (r3() - 0.5) * sp * 0.9, z = gz + (r3() - 0.5) * sp * 0.9, nr = path.nearest(x, z), i = nr.i; if (nr.dist < d0 || nr.dist >= d1) continue;
       const e = nr.dist - STREET.roadHalf, a0 = Math.max(0, i - 1), a1 = Math.min(n, i + 1), key = (path.x[a1] - path.x[a0]) * (z - path.z[i]) - (path.z[a1] - path.z[a0]) * (x - path.x[i]) > 0 ? 'R' : 'L', d = i * path.step, st = street.mask[key][i];
-      if (e < (st ? 0.2 + STYLES[st].w + 1.3 : 2.1) || onWalk(x, z) || (taken && taken(x, z, 1)) || (parked && parked.inLot(x, z))) continue;
+      if (e < (st ? 0.2 + STYLES[st].w + 1.3 : 2.1) || onWalk(x, z) || (taken && taken(x, z, 1)) || (parked && parked.inLot(x, z)) || paved(x, z, nr.dist)) continue;
       const wl = (X.wall || []).find(([w0, w1, , k]) => d >= w0 - 4 && d <= w1 + 4 && k === key); if (wl && nr.dist < wl[2] + 2.2) continue; /* 성곽 앞 잔디는 그대로 */
       const rw = (X.rwall || []).find(([w0, w1, k]) => d >= w0 - 2 && d <= w1 + 2 && k === key); if (rw && e < 2.6) continue; /* 옹벽 앞·위 턱은 비움 */
       const ever = r3() < 0.16, k = BB[Math.floor(r3() * BB.length)], f = (ever ? 0.9 + r3() * 0.9 : 0.6 + r3() * 0.7) / IMP[k].H, q = impN[k]; if (q >= impMesh[k].instanceMatrix.count) continue;
