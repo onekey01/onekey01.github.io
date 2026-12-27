@@ -7,7 +7,7 @@ CUT=json.load(open('cut.json'))
 for w in d['elements']:
     if str(w['id']) in CUT: w['geometry']=[{'lon':a,'lat':b} for a,b in CUT[str(w['id'])]]
     t=w.get('tags',{})
-    if not w.get('geometry'):continue
+    if not w.get('geometry') or w['id'] in(320797964,320797973,320797974):continue
     L=LineString(geo(w)) if len(w['geometry'])>1 else None
     if L is None: continue
     if t.get('bridge') not in (None,'no') and (L.length>65 or t.get('layer','0') not in('0','1')): continue

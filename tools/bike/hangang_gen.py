@@ -46,6 +46,7 @@ if wet:
 bb=box(-4480,-2640,4630,3410)
 rv=unary_union(W_).intersection(box(-4300,-2000,4200,2850)).buffer(0)
 if rv.geom_type!='Polygon': rv=max(rv.geoms,key=lambda z:z.area)
+BP=Polygon(geo([w for w in A if w['id']==248405787][0])).buffer(0).intersection(box(-4300,-2000,4200,2850)); rv=unary_union([rv,BP.buffer(0.6)]); rv=max(getattr(rv,'geoms',[rv]),key=lambda z:z.area) # 반포천 어귀
 rv=rv.simplify(0.5); p('강',round(rv.area),len(rv.exterior.coords),len(rv.interiors))
 ring=lambda r:[list(g(*q)) for q in list(r.coords)[:-1]]
 RIV=dict(level=5,C=3,name='한강',rings=[ring(rv.exterior)],holes=[ring(i) for i in rv.interiors if Polygon(i).area>1000])
@@ -111,6 +112,9 @@ M=M if M.coords[0][1]<M.coords[-1][1] else LineString(list(M.coords)[::-1]);N=N 
 mid=LineString([((a.x+b.x)/2,(a.y+b.y)/2) for a,b in((M.interpolate(k/60,True),N.interpolate(k/60,True)) for k in range(61))])
 qs=getattr(mid.intersection(rv.boundary),'geoms',[mid.intersection(rv.boundary)]);p('전철',round(mid.length),'물가',[round(mid.project(q)) for q in qs],'코스',round(mid.project(mid.intersection(K))))
 w0=mid.project(qs[0]);add('arch',mid,11.2,19,th=2.4,gap=80,pier='round',c=[0.45,0.66,0.8],rise=11,s0=round(min(mid.project(q) for q in qs))+60,n=5,ends=[0,0])
+# 서래섬으로 건너는 짧은 다리 셋
+for i in(320797964,320797973,320797974):
+    L=Ln(i); a,b=L.coords[0],L.coords[-1]; n_=L.length; ux,uy=(b[0]-a[0])/n_,(b[1]-a[1])/n_; L=LineString([(a[0]-ux*5,a[1]-uy*5),(b[0]+ux*5,b[1]+uy*5)]); add('beam',L,3.2,8.4,th=0.5,gap=11,pier='round',c=[0.63,0.61,0.57],ends=[1,1],taper=9)
 # 반포대교(위)·잠수교(아래)
 for i in(1091571409,1091571410): add('beam',orient(Ln(i)),13.5,19.5,th=2,gap=40,pier='round',c=[0.7,0.7,0.68],ends=[0,0])
 add('beam',orient(Ln(596516315)),18,8.6,th=1.1,gap=15,pier='round',c=CON,ends=[0,0])
