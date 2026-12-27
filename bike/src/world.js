@@ -230,7 +230,7 @@ export class Path {
       for (const i of arr) { const d = Math.hypot(this.x[i] - x, this.z[i] - z), w = Math.exp(-(d - near.dist) / 30); sw += w; sy += w * this.y[i]; }
     }
     if (sw > 0) return sy / sw;
-    for (const i of this.coarse) { const d = Math.hypot(this.x[i] - x, this.z[i] - z), w = Math.exp(-(d - near.dist) / 150); sw += w; sy += w * this.y[i]; } // 먼 곳도 매끈하게
+    const C = this.coarse; for (let q = 0, sk = C.length > 500 ? 4 : 1; q < C.length; q += sk) { const i = C[q], dx = this.x[i] - x, dz = this.z[i] - z, w = Math.exp(-(Math.sqrt(dx * dx + dz * dz) - near.dist) / 150); sw += w; sy += w * this.y[i]; } // 먼 곳도 매끈하게
     return sy / sw;
   }
   inside(x, z) {
@@ -377,7 +377,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     return nearY + n * th.amp + Math.max(0, near.dist - 60) * th.rise + ridge * smoothstep(80, 600, near.dist) + peaks * smoothstep(150, 700, near.dist);
   };
   const STREET_RH = course.roadHalf || 4;
-  let capL = null; const capR = () => capL || (capL = course.groundCap.flatMap((C) => fwdR(C.ranges).map(([a, b]) => ({ ...C, a, b }))));
+  const hooks = []; let capL = null; const capR = () => capL || (capL = course.groundCap.flatMap((C) => fwdR(C.ranges).map(([a, b]) => ({ ...C, a, b }))));
   /* 옆 지형 단면(course.banks, bankwall.js) */
   const BK = terr && course.banks ? makeBanks(course.banks, course.dir) : null, BKrev = course.dir === 'rev', BKd = (i) => BKrev ? (path.n - i) * path.step : i * path.step;
   const heightAt = (x, z, blend0 = blend0W, blend1 = blend1W, near = path.nearest(x, z)) => {
@@ -688,7 +688,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const onWalk = (x, z) => { if (!street) return false; if (course.roadPoly && (onAsph2(x, z) || inBusLot(x, z))) return true; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   const FR = terr && course.parks ? fieldRings(course.parks, path) : null, underB0 = course.bridges ? bridgeCells(course.bridges, path) : null, clearR = (course.clear || []).map(([a, b, r]) => [...path.ll(a, b), r]), underBridge = underB0 || FR ? (x, z) => (underB0 && underB0(x, z)) || (FR && inFields(FR, x, z)) || clearR.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) : null; if (course.bridges && terr) group.add(buildBridges(course.bridges, path, groundAt, lakeAt, STREET.roadHalf));
-  if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, tint[SEASON] || 0x3f7a35); group.add(iv); } }
+  if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, 0xffffff), tn = (se) => iv.material.color.setHex(tint[se] || 0x3f7a35); tn(SEASON); SEASON_HOOKS.add(tn); hooks.push(tn); group.add(iv); } }
   for (const T of (terr && course.tunnels) || []) group.add(buildTunnel(T, path, STREET.roadHalf, fwdR, BKrev));
   if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, [path.x[BKrev ? 0 : path.n], path.z[BKrev ? 0 : path.n]]));
   for (const [at, L] of terr && course.lead ? [[BKrev ? path.n : 0, course.lead.start], [BKrev ? 0 : path.n, course.lead.end]] : []) if (L) { const P = L.map(([a, b]) => path.ll(a, b)); P[0] = [path.x[at], path.z[at]]; const lg = buildLead(P, path.y[at], STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y; }, { road: roadMats[at === 0 ? Math.min(1, roadMats.length - 1) : roadMats.length - 1] }); group.add(lg); }
@@ -1503,7 +1503,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   };
   const setWeather = (kind) => { wxNow = kind; applyLight(); skyNight(); };
   const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; NIGHT.value = 1 - Math.min(1, Math.max(0, (d.f - 0.1) / 0.45)); applyLight(); skyNight(); };
-  return { seenY, ribAt, lakeAt, lakes, path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) { if (m.map && m.map !== TEX.road && !m.map.userData?.keep) m.map.dispose(); m.dispose?.(); } /* 재질이 여러 개(보행 차로가 있는 길 = 재질 2개)면 배열이라 .map 이 배열 함수로 읽혀 여기서 죽었음 → 코스를 다시 불러올 때마다 세계가 통째로 비었음(S23 Ultra, 2026-12-05) */ o.customDepthMaterial?.dispose(); }); } };
+  return { seenY, ribAt, lakeAt, lakes, path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); for (const h of hooks) SEASON_HOOKS.delete(h); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) { if (m.map && m.map !== TEX.road && !m.map.userData?.keep) m.map.dispose(); m.dispose?.(); } /* 재질이 여러 개(보행 차로가 있는 길 = 재질 2개)면 배열이라 .map 이 배열 함수로 읽혀 여기서 죽었음 → 코스를 다시 불러올 때마다 세계가 통째로 비었음(S23 Ultra, 2026-12-05) */ o.customDepthMaterial?.dispose(); }); } };
 }
 
 function roadTexture() {

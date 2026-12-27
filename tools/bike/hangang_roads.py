@@ -23,7 +23,7 @@ for w in d['elements']:
         w['geometry']=G; builtins.print('찻길 비킴',w['id'],round(mv,1))
     if w['id'] in(394095879,912896444): # 지하통로 위를 지나는 찻길: 통로 지붕 너비만큼 잘라 냄(지붕이 길바닥을 이음)
         M=L.difference(K.buffer(1.9+1.5+5.3)); M=max(getattr(M,'geoms',[M]),key=lambda z:z.length); PC=[M]
-        PC=list(getattr(L.difference(K.buffer(8.7)),'geoms',[L.difference(K.buffer(8.7))])); builtins.print('통로 위 길',w['id'],[round(z.length) for z in PC],round(K.project(L.intersection(K).centroid)) if L.intersects(K) else None)
+        PC=list(getattr(L.difference(K.buffer(12.6)),'geoms',[L.difference(K.buffer(12.6))])); builtins.print('통로 위 길',w['id'],[round(z.length) for z in PC],round(K.project(L.intersection(K).centroid)) if L.intersects(K) else None)
         for k,z in enumerate(PC):
             if z.length<4: continue
             w2=dict(w); w2['id']=w['id']*10+k; w2['geometry']=[dict(zip(('lon','lat'),g(*c))) for c in z.coords]; keep.append(w2)
