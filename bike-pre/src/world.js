@@ -343,11 +343,16 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     for (let k = nz - 1; k >= 0; k--) for (let q = nx - 1; q >= 0; q--) { const i = k * nx + q; if (q < nx - 1) rel(i, i + 1, 3); if (k < nz - 1) { rel(i, i + nx, 3); if (q < nx - 1) rel(i, i + nx + 1, 4); if (q > 0) rel(i, i + nx - 1, 4); } }
     for (let i = 0; i < D.length; i++) D[i] *= C / 3;
     Object.assign(L, { C, nx, nz, m, D });
+    /* 매끈한 물가(course.smoothShore — 2026-12-27 한강): 칸 단위(3 m) 물 판정으로 땅을 뚝 떨어뜨리면 물가가 톱니처럼 보임 → 물가 선까지의 정확한 거리(물 안은 −)를 칸마다 적어 사이값으로 읽음 */
+    if (course.smoothShore) { const F = new Float32Array(nx * nz).fill(1e6), RR = 9; for (const r of [...L.rings, ...L.holes]) for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [ax, az] = r[j], [bx, bz] = r[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1; for (let k = Math.max(0, Math.floor((Math.min(az, bz) - RR - L.bx.z0) / C)); k <= Math.min(nz - 1, Math.ceil((Math.max(az, bz) + RR - L.bx.z0) / C)); k++) for (let q = Math.max(0, Math.floor((Math.min(ax, bx) - RR - L.bx.x0) / C)); q <= Math.min(nx - 1, Math.ceil((Math.max(ax, bx) + RR - L.bx.x0) / C)); q++) { const x = L.bx.x0 + (q + 0.5) * C, z = L.bx.z0 + (k + 0.5) * C, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), d = Math.hypot(x - ax - dx * t, z - az - dz * t), o = k * nx + q; if (d < F[o]) F[o] = d; } }
+      for (let i = 0; i < F.length; i++) F[i] = m[i] ? -Math.min(F[i], 9) : F[i] > 9 ? Math.max(9, D[i]) : F[i]; L.F = F; }
   }
   /** 가장 가까운 물까지 거리(m, 물 안이면 0)와 그 물 — 칸 지도 밖이면 Infinity */
   const waterDist = (x, z) => { let best = Infinity, BL = null; for (const L of lakes) { const fq = (x - L.bx.x0) / L.C - 0.5, fk = (z - L.bx.z0) / L.C - 0.5, q = Math.floor(fq), k = Math.floor(fk);
       if (q < 0 || k < 0 || q >= L.nx - 1 || k >= L.nz - 1) continue; const tx = fq - q, tz = fk - k, i = k * L.nx + q, D = L.D;
       const v = (D[i] * (1 - tx) + D[i + 1] * tx) * (1 - tz) + (D[i + L.nx] * (1 - tx) + D[i + L.nx + 1] * tx) * tz; if (v < best) { best = v; BL = L; } } return [best, BL]; };
+  /** 물가 선까지 거리(m, 물 안은 −) */
+  const shoreS = (x, z) => { let best = Infinity, BL = null; for (const L of lakes) { if (!L.F) continue; const fq = (x - L.bx.x0) / L.C - 0.5, fk = (z - L.bx.z0) / L.C - 0.5, q = Math.floor(fq), k = Math.floor(fk); if (q < 0 || k < 0 || q >= L.nx - 1 || k >= L.nz - 1) continue; const tx = fq - q, tz = fk - k, i = k * L.nx + q, F = L.F, v = (F[i] * (1 - tx) + F[i + 1] * tx) * (1 - tz) + (F[i + L.nx] * (1 - tx) + F[i + L.nx + 1] * tx) * tz; if (v < best) { best = v; BL = L; } } return [best, BL]; };
   const lakeAt = (x, z) => { for (const L of lakes) { const q = Math.floor((x - L.bx.x0) / L.C), k = Math.floor((z - L.bx.z0) / L.C); if (q >= 0 && k >= 0 && q < L.nx && k < L.nz && L.m[k * L.nx + q]) return L; } return null; };
   const natural = (x, z, near) => {
     if (terr) { const [lo, la] = path.lonlat(x, z), h = demAt(terr, lo, la) + demOff[near.i] * Math.exp(-near.dist / 1500), L = lakes.length ? lakeAt(x, z) : null; if (L) return Math.min(h, L.level - 1.2);
@@ -384,6 +389,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
        길 높이에서 slope 로만 오르고 top 까지만 — to m 밖은 서서히 풀어 줌 */
     if (terr && course.groundCap) for (const C of capR()) { const d = near.i * path.step; if (d < C.a || d > C.b || near.dist > C.to + 60) continue; if (C.side) { const a0 = Math.max(0, near.i - 1), a1 = Math.min(path.n, near.i + 1), sd = ((x - path.x[near.i]) * (path.z[a1] - path.z[a0]) - (z - path.z[near.i]) * (path.x[a1] - path.x[a0])) * (course.dir === 'rev' ? -1 : 1); if ((sd > 0 ? 'L' : 'R') !== C.side) continue; } const cp = path.y[near.i] + 0.1 + Math.min(C.top, Math.max(0, near.dist - C.from) * C.slope) + Math.max(0, near.dist - C.to) * 0.5; if (hT > cp) hT = cp + Math.min(0.6, (hT - cp) * 0.05); }
     // 호숫가 길: 길가 높이 맞춤 구간도 물 안에서는 수면 아래로 (길 옆 6 m 까지만 둑처럼 남김) — 의암호 서쪽 길이 물에서 80 m 떨어져 보였음 (2026-11-27)
+    if (course.smoothShore && near.dist > STREET_RH + 1.6) { const [sd, SL] = shoreS(x, z); if (SL && sd < 15) { const wl = SL.level + 0.25; if (sd <= 0) return Math.min(hT, wl + Math.max(-1.5, sd * 0.35)); return Math.max(Math.min(hT, wl + sd * 0.3 + Math.max(0, 9 - near.dist) * 0.3 * Math.min(1, sd)), Math.min(course.landMin ?? 1e9, wl + sd * 0.12)); } return course.landMin && terr ? Math.max(hT, course.landMin) : hT; }
     if (course.shorePull && near.dist > STREET_RH + 1.6) { const L = lakeAt(x, z); if (L && !L.sea) return Math.min(hT, L.level - 0.3 - Math.min(0.9, (near.dist - STREET_RH - 1.6) * 0.12)); } /* 물이 길 바로 옆인 코스: 물속 땅은 언제나 수면 아래(길가 높이 맞춤이 물 위로 솟았음 — 2026-12-24) */
     if (lakes.length && near.dist > 6) { const L = lakeAt(x, z); if (L) return Math.min(hT, L.level - 1.2 + Math.max(0, 12 - near.dist) * 0.35);
       /* 물가 경사는 길가 높이 맞춤 뒤에도 (2026-12-14 강릉): 길 둘레 58 m 는 땅을 길 높이로 맞춰서, 물 밖 꼭짓점이 수면보다 1~2 m 높아 지형 칸 단위 톱니 물가가 보였음 */
@@ -508,7 +514,8 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     g.y = y; g.rib = r.k; return g; } : groundRaw;
   const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
-    if (!terr) return 0; if (course.shorePull && lakeAt(x, z)) return 0; { const q = lotPlane(x, z); if (q && q[1] > 0.5) return 0; }
+    if (!terr) return 0; if (course.shorePull && lakeAt(x, z)) return 0; if (course.smoothShore) { const sd = shoreS(x, z)[0]; if (sd < 7) return sd <= 0.2 ? 0 : detailRaw(x, z, g, dist) * Math.min(1, (sd - 0.2) / 6.8); } return detailRaw(x, z, g, dist); };
+  const detailRaw = (x, z, g, dist) => { { const q = lotPlane(x, z); if (q && q[1] > 0.5) return 0; }
     if (lots.length) { const nr = path.nearest(x, z), lf = lotFlat(nr, x, z); if (lf && nr.dist < lf - 1) return 0; } /* 주차장·정류장 바닥 밑은 잔굴곡 없음 */
     const dOff = bankOn ? Math.max(0, blend0N + 1.2 - 5.2) : 0; /* 갓길이 넓은 코스는 잔굴곡·도랑도 그만큼 바깥에서 시작(인도·낙엽 띠 밑이 도랑으로 꺼져 떠 보였음 — 전수 점검) */
     const steep = 1 - smoothstep(0.62, 0.9, g.ny), mask = smoothstep(5.2 + dOff, 16 + dOff, dist);
