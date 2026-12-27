@@ -143,7 +143,7 @@ signature: [ /* 눈에 띄는 건물(2026-12-24): 바닥 자리·층수는 공�
       /* (뺌) 경포생태습지원 남쪽 칸 — 2026-03 「달빛품은 호수정원」으로 잔디·데크·벚나무 정원이 됨(현장 자료), 갈대밭 아님 */
       [[128.90861, 37.79844], [128.90988, 37.79853], [128.91002, 37.79772], [128.90978, 37.7976], [128.90915, 37.79745], [128.90833, 37.79742], [128.90804, 37.79748], [128.90791, 37.79776], [128.90791, 37.79807], [128.90803, 37.79836]]] }, /* shoreBy: [[끝 m, 물가 거리 m]] 그 밖은 shore — 2026-12-14 무무 님 「제안대로」(현장 사진: 경포로 구간은 갈대밭 10~30 m 뒤에 물 → 8 m, 호수 동남쪽 석축 길 2,350~2,500 m 는 물에 바로 붙음 → 2 m, 현장 사진 없는 남쪽 둘레길은 확인 전 8 m) */ note: '실측 지도·고도' }, /* shore: 물가에서 나무를 비우는 거리(m) — 2026-12-14 무무 님: 현장 사진 보고 구간마다 정함, 조사 전 임시 2 */
   /* 한강(2026-12-27): 코스 선을 한강남자전거길(OSM)에 맞춤 · 물·다리·고가를 실제로 만듦. 높이는 해발(강 수면 5 m, 둔치 7~9 m) — 지형 자료에 고가 높이가 섞여 7~24 m 로 오르내렸음 */
-  { ...R('hangang'), pts: HG_PTS, len: 6523, elev: elevTab(HG_ELEV, 6523), trueDem: true, noSideWalk: true, litter: 0.2, noLitter: [[2180, 4260]], footCol: 0x93706a, lakes: HG_LAKES, lakeAbs: 5, landMin: 6.2, lakeLeft: true, bridges: HG_BRIDGES,
+  { ...R('hangang'), pts: HG_PTS, len: 6523, elev: elevTab(HG_ELEV, 6523), trueDem: true, noSideWalk: true, litter: 0.2, noLitter: [[1300, 4260]], footCol: 0x93706a, lakes: HG_LAKES, lakeAbs: 5, landMin: 6.2, lakeLeft: true, bridges: HG_BRIDGES,
     roadHalf: 1.9, lane: 0.95, bank: true, shelf: 2.5, edgeRise: 0.3, ribbon: true, street: { L: [[1e9, 0]], R: [[1e9, 0]] }, road: { center: '#d9a62e', dash: 16, edge: '#58a9cf' },
     roadSkin: [[1000, {}], [2160, { edge: '#e9e9e4' }], [6150, {}], [1e9, { edge: '#e9e9e4' }]], /* 가장자리 줄: 하늘색 / 흰색 — 현장 사진 */
     shorePull: { to: 9, taper: 40, max: 66, ranges: [[2300, 3420]] }, /* 고가 밑: 난간 바로 밖이 물(현장 사진 3.0·3.2 km) — 지도는 고가 밑을 땅으로 그렸음 */
@@ -153,7 +153,7 @@ signature: [ /* 눈에 띄는 건물(2026-12-24): 바닥 자리·층수는 공�
     stripLamp: { side: 'R', gap: 38, off: 1.3, ranges: [[20, 1030], [1090, 2120], [4300, 4680], [4960, 6400]] },
     cherryRow: [{ gap: 15, off: 3, ranges: [[30, 1000], [4960, 6420]] }], woods: [{ ranges: [[0, 960]], from: 12, to: 70, sp: 17, pine: 0.2, side: 'land' }, { ranges: [[0, 940]], from: 14, to: 110, sp: 21, pine: 0.25, side: 'lake' }, { ranges: [[4980, 6400]], from: 9, to: 60, sp: 15, pine: 0.15, side: 'land' }, { ranges: [[4980, 6400]], from: 14, to: 60, sp: 20, pine: 0.1, side: 'lake' }],
     reeds: { near: 160, max: 60000, band: [0.3, 7], none: [[1480, 4200], [6100, 6719]], bandIf: () => true, bandFar: 80 }, cityFar: { gy: 3 },
-    bldgClear: [[3430, 3490, 30]], /* 한강 둔치 길 옆에 없는 상가 */
+    bldgClear: [[1300, 3225, 30], [3430, 3490, 30]], /* 한강 둔치 길 옆에 없는 상가 */
     signature: [{ kind: 'goldtower', at: [126.940251, 37.519849], dir: [79, -62], h: 249, clear: [[126.940251, 37.519849, 40]] },
       { kind: 'floatglass', at: [126.994889, 37.511696], dir: [60, 80], a: 50, b: 30, h: 22, abs: 5.4, clear: [[126.994889, 37.511696, 50]] }, { kind: 'floatglass', at: [126.995938, 37.512470], dir: [85, 53], a: 42, b: 25, h: 18, abs: 5.4, clear: [[126.995938, 37.51247, 42]] }, { kind: 'floatglass', at: [126.994796, 37.512538], dir: [91, 41], a: 27, b: 17, h: 12, abs: 5.4, clear: [[126.994796, 37.512538, 28]] }],
     id: 'hangang', country: 'KR', area: '수도권', name: '한강 여의도~반포', region: '국내', flag: '🇰🇷', sub: '한강 남쪽 자전거길, 여의도에서 세빛섬까지', kind: 'outback', theme: 'seoulFlat', summit: '반포 세빛섬', note: '실측 지도·고도' },

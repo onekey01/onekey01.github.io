@@ -85,7 +85,7 @@ export function osmFeatures(d) {
 
 /** 앱에 넣어 둔 OSM 건물 파일 읽기 (없으면 null) */
 export async function loadOsmBuildings(id) {
-  try { const r = await fetch('osmb/' + id + '.json'); return r.ok ? await r.json() : null; } catch { return null; }
+  try { const r = await fetch('osmb/' + id + '.json', { cache: 'no-cache' } /* 길·건물 자료가 바뀌면 바로 새것으로(브라우저가 10분 전 것을 썼음) */); return r.ok ? await r.json() : null; } catch { return null; }
 }
 
 /** 실제 건물이 차지한 자리 (가짜 상자가 겹쳐 서지 않게): taken(x, z, 반지름) */
