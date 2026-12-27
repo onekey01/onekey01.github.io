@@ -380,7 +380,10 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const hooks = []; let capL = null; const capR = () => capL || (capL = course.groundCap.flatMap((C) => fwdR(C.ranges).map(([a, b]) => ({ ...C, a, b }))));
   /* 옆 지형 단면(course.banks, bankwall.js) */
   const BK = terr && course.banks ? makeBanks(course.banks, course.dir) : null, BKrev = course.dir === 'rev', BKd = (i) => BKrev ? (path.n - i) * path.step : i * path.step;
-  const heightAt = (x, z, blend0 = blend0W, blend1 = blend1W, near = path.nearest(x, z)) => {
+  const FR = terr && course.parks ? fieldRings(course.parks, path) : null, FL = FR ? FR.filter((F) => F.kind !== 'pier') : null;
+  /* 운동장·놀이터 자리는 땅을 한 높이로(가운데 높이). 바닥 밑 잔굴곡도 없앰 */
+  const heightAt = (x, z, b0, b1, nr) => { if (FL) for (const F of FL) { if (x < F.b[0] - 6 || x > F.b[1] + 6 || z < F.b[2] - 6 || z > F.b[3] + 6) continue; if (F.lv === undefined) { let t = 0; for (const [a, b] of F.R) t += heightAt0(a, b) / F.R.length; F.lv = t; } const h = heightAt0(x, z, b0, b1, nr); return inFields([F], x, z, 2.6) ? F.lv : inFields([F], x, z, 5) ? (F.lv + h) / 2 : h; } return heightAt0(x, z, b0, b1, nr); };
+  const heightAt0 = (x, z, blend0 = blend0W, blend1 = blend1W, near = path.nearest(x, z)) => {
     const lf = lotFlat(near, x, z); if (lf > blend0) { blend0 = lf; blend1 = Math.max(blend1, lf + 30); }
     near.sy = near.dist < blend0 ? path.y[near.i] : path.smoothY(x, z, near);
     const roadY = path.y[near.i] - 0.45, farY = near.sy - 0.45;
@@ -518,7 +521,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
     if (r.e <= 0 && srY) { const q = srY(x, z), nq = path.nearest(x, z); if (q && nq.dist > (course.roadHalf || 4)) y = Math.min(y, q[0] - 0.25 * q[1]); } /* 보도가 잘린 옆길 입구: 옆길이 내려가면 땅도 같이 */
     if (lotDig && r.e > 0.3 && !lk) { const q = lotPlane(x, z); if (q && q[1] > 0.99) y -= lotDig; }
     g.y = y; g.rib = r.k; return g; } : groundRaw;
-  const detailAt = (x, z, g = groundAt(x, z)) => { const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
+  const detailAt = (x, z, g = groundAt(x, z)) => { if (FL && inFields(FL, x, z, 5)) return 0; const d = detailAt0(x, z, g), q = srY && srY(x, z); return (q ? d * (1 - q[1]) : d) * (1 - (g.rib || 0)); }; /* 옆 찻길 자리는 잔굴곡도 없앰 */
   const detailAt0 = (x, z, g = groundAt(x, z), dist = path.nearest(x, z).dist) => {
     if (!terr) return 0; if (course.shorePull && lakeAt(x, z)) return 0; if (course.smoothShore) { const sd = shoreS(x, z)[0]; if (sd < 7) return sd <= 0.2 ? 0 : detailRaw(x, z, g, dist) * Math.min(1, (sd - 0.2) / 6.8); } return detailRaw(x, z, g, dist); };
   const detailRaw = (x, z, g, dist) => { { const q = lotPlane(x, z); if (q && q[1] > 0.5) return 0; }
@@ -687,7 +690,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const onAsph2 = (x, z) => { const v = srLow(x, z); return v === 0.15 || v === 0.05; };
   const onWalk = (x, z) => { if (!street) return false; if (course.roadPoly && (onAsph2(x, z) || inBusLot(x, z))) return true; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
-  const FR = terr && course.parks ? fieldRings(course.parks, path) : null, underB0 = course.bridges ? bridgeCells(course.bridges, path) : null, clearR = (course.clear || []).map(([a, b, r]) => [...path.ll(a, b), r]), underBridge = underB0 || FR ? (x, z) => (underB0 && underB0(x, z)) || (FR && inFields(FR, x, z)) || clearR.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) : null; if (course.bridges && terr) group.add(buildBridges(course.bridges, path, groundAt, lakeAt, STREET.roadHalf));
+  const underB0 = course.bridges ? bridgeCells(course.bridges, path) : null, clearR = (course.clear || []).map(([a, b, r]) => [...path.ll(a, b), r]), underBridge = underB0 || FR ? (x, z) => (underB0 && underB0(x, z)) || (FR && inFields(FR, x, z)) || clearR.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) : null; if (course.bridges && terr) group.add(buildBridges(course.bridges, path, groundAt, lakeAt, STREET.roadHalf));
   if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, 0xffffff), tn = (se) => iv.material.color.setHex(tint[se] || 0x3f7a35); tn(SEASON); SEASON_HOOKS.add(tn); hooks.push(tn); group.add(iv); } }
   for (const T of (terr && course.tunnels) || []) group.add(buildTunnel(T, path, STREET.roadHalf, fwdR, BKrev));
   if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, [path.x[BKrev ? 0 : path.n], path.z[BKrev ? 0 : path.n]]));
