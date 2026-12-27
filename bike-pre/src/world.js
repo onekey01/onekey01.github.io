@@ -407,7 +407,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const geo = new THREE.PlaneGeometry(W, D, segX, segZ); geo.rotateX(-Math.PI / 2);
   geo.translate((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), spl = new Float32Array(pos.count * 4), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z); if (!bankOn) { pos.setY(i, h); continue; } const near = path.nearest(x, z), k = bankK(near.i), b0 = Math.max(blend0N, cell * 1.05); pos.setY(i, k > 0 ? Math.min(h, h + (heightAt(x, z, b0, b0 + 18, near) - h) * k) : h); } /* 먼 거친 지형: 길에서 한 칸(약 13 m) 바깥부터만 낮춤 — 길에 붙은 꼭짓점이 내려가면 멀리서 울타리 밑이 뜸 */
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), h = heightAt(x, z); if (!bankOn) { pos.setY(i, h); continue; } const near = path.nearest(x, z), k = bankK(near.i), b0 = Math.max(blend0N, cell * 1.05); pos.setY(i, k > 0 ? Math.min(h, h + (heightAt(x, z, b0, b0 + 18, near) - h) * k) : h); if (BK && near.dist < cell * 1.6) pos.setY(i, Math.min(pos.getY(i), path.y[near.i] - 0.4)); } /* 먼 거친 지형: 길에서 한 칸(약 13 m) 바깥부터만 낮춤 — 길에 붙은 꼭짓점이 내려가면 멀리서 울타리 밑이 뜸 */
   geo.computeVertexNormals();
   const nor = geo.attributes.normal, white = new THREE.Color(1, 1, 1), grassTint = new THREE.Color(th.grass).offsetHSL(0, 0.12, 0.04);
   const steepRock = !th.flat && !th.city && thName !== 'coast' && thName !== 'jeju';
@@ -690,7 +690,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const FR = terr && course.parks ? fieldRings(course.parks, path) : null, underB0 = course.bridges ? bridgeCells(course.bridges, path) : null, clearR = (course.clear || []).map(([a, b, r]) => [...path.ll(a, b), r]), underBridge = underB0 || FR ? (x, z) => (underB0 && underB0(x, z)) || (FR && inFields(FR, x, z)) || clearR.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) : null; if (course.bridges && terr) group.add(buildBridges(course.bridges, path, groundAt, lakeAt, STREET.roadHalf));
   if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, tint[SEASON] || 0x3f7a35); group.add(iv); } }
   for (const T of (terr && course.tunnels) || []) group.add(buildTunnel(T, path, STREET.roadHalf, fwdR, BKrev));
-  if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }));
+  if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, [path.x[BKrev ? 0 : path.n], path.z[BKrev ? 0 : path.n]]));
   for (const [at, L] of terr && course.lead ? [[BKrev ? path.n : 0, course.lead.start], [BKrev ? 0 : path.n, course.lead.end]] : []) if (L) { const P = L.map(([a, b]) => path.ll(a, b)); P[0] = [path.x[at], path.z[at]]; const lg = buildLead(P, path.y[at], STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y; }, { road: roadMats[at === 0 ? Math.min(1, roadMats.length - 1) : roadMats.length - 1] }); group.add(lg); }
   // 나무
   const count = th.trees;
@@ -1417,7 +1417,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
       while (j.i < NV) {
         const i = j.i++, lx = base[i * 3], lz = base[i * 3 + 2], x = j.cx + lx, z = j.cz + lz, g = groundAt(x, z);
         const edge = 1 - smoothstep(HALF - 45, HALF - 3, Math.max(Math.abs(lx), Math.abs(lz)));
-        nY[i] = g.y + detailAt(x, z, g) * edge - 0.35 * (g.rib || 0); /* 길가 띠 밑으로 숨음 */
+        nY[i] = g.y + detailAt(x, z, g) * edge - 0.35 * (g.rib || 0); if (BK && g.rib) { const nr = path.nearest(x, z), e = nr.dist - STREET.roadHalf - (path.extra ? path.extra[nr.i] : 0); if (e < 11) nY[i] = Math.min(nY[i], path.y[nr.i] - 0.45); } /* 옹벽·가파른 비탈: 2.4 m 칸이 벽 앞으로 뾰족하게 삐져나옴 → 띠가 덮는 안쪽은 길보다 낮게 */ /* 길가 띠 밑으로 숨음 */
         if (painter) { nUV[i * 2] = (lx + HALF) / (2 * HALF); nUV[i * 2 + 1] = 1 - (lz + HALF) / (2 * HALF); } // 조각 그림 좌표
         else { const [lo, la] = path.lonlat(x, z); nUV[i * 2] = (lo - B.w) / (B.e - B.w); nUV[i * 2 + 1] = (la - B.s) / (B.n - B.s); } nS[i * 4] = g.grass; nS[i * 4 + 1] = 1 - g.grass;
         if ((i & 255) === 0 && performance.now() - t0 > budget) return;
