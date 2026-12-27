@@ -152,7 +152,7 @@ signature: [ /* 눈에 띄는 건물(2026-12-24): 바닥 자리·층수는 공�
     rail: [{ kind: 'wire', off: 0.45, ranges: [[1400, 2130], [2260, 4190]] }, { kind: 'wire', off: 0.4, both: true, ranges: [[1040, 1070], [4694, 4780]] }],
     stripLamp: { side: 'R', gap: 38, off: 1.3, ranges: [[20, 1030], [1090, 2120], [4300, 4680], [4960, 6400]] },
     cherryRow: [{ gap: 15, off: 3, ranges: [[30, 1000], [4960, 6420]] }], woods: [{ ranges: [[0, 960]], from: 12, to: 70, sp: 17, pine: 0.2, side: 'land' }, { ranges: [[0, 940]], from: 14, to: 110, sp: 21, pine: 0.25, side: 'lake' }, { ranges: [[4980, 6400]], from: 9, to: 60, sp: 15, pine: 0.15, side: 'land' }, { ranges: [[4980, 6400]], from: 14, to: 60, sp: 20, pine: 0.1, side: 'lake' }],
-    reeds: { max: 60000, band: [0.3, 7], none: [[1480, 4200], [6100, 6719]], bandIf: () => true, bandFar: 80 }, cityFar: { gy: 3 },
+    reeds: { near: 160, max: 60000, band: [0.3, 7], none: [[1480, 4200], [6100, 6719]], bandIf: () => true, bandFar: 80 }, cityFar: { gy: 3 },
     id: 'hangang', country: 'KR', area: '수도권', name: '한강 여의도~반포', region: '국내', flag: '🇰🇷', sub: '한강 남쪽 자전거길, 여의도에서 세빛섬까지', kind: 'outback', theme: 'seoulFlat', summit: '반포 세빛섬', note: '실측 지도·고도' },
   { ...R('jeju2'), id: 'jeju2', country: 'KR', name: '제주 동쪽 해안 순환', region: '국내', flag: '🇰🇷', sub: '함덕·김녕·월정리·세화 바다와 중산간', kind: 'loop', theme: 'jeju', sea: { dir: [0, -1], level: 0 }, note: '실측 지도·고도' },
 ];

@@ -6,7 +6,7 @@
 # 넣는 길: 코스에서 KEEP m 안을 지나는 길만, 코스에서 FAR m 넘게 벗어난 점은 자름(화면에 안 보임). 코스와 거의 겹치는 길(70 % 넘게 6 m 안)은 코스 자체이므로 뺌.
 # 너비(Claude 판단): 큰 찻길 = 차로 수 × 3.2 m(모르면 4차로), 작은 찻길 5 m(track 3.5), 걷는 길 2.2 m(width 태그 있으면 그 값), 자전거길 2.5 m, 계단 2 m
 import json, math, re, sys
-KEEP, FAR = int(__import__('os').environ.get('KEEP_CAR', 45)), 220  # KEEP_CAR: 찻길을 남길 거리. 45 m 면 교차로 건너편 길이 통째로 빠져 끊겨 보임(2026-12-24 강릉 → 160)
+KEEP, FAR = int(__import__('os').environ.get('KEEP_CAR', 45)), int(__import__('os').environ.get('FAR', 220))  # KEEP_CAR: 찻길을 남길 거리. 45 m 면 교차로 건너편 길이 통째로 빠져 끊겨 보임(2026-12-24 강릉 → 160)
 KEEP_WALK = int(__import__('os').environ.get('KEEP_WALK', 45))  # 걷는 길만 따로(강릉 150)
 # OSM 이 실제와 다른 길(현장 사진로 확인한 것만): {OSM 길 번호: (종류, 너비 m)}. 종류 1 이고 너비 5.5 m 이상이면 가운데 노란 선을 그음(sideroads.js)
 FIX = {
