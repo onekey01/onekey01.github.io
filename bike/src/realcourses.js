@@ -153,7 +153,7 @@ signature: [ /* 눈에 띄는 건물(2026-12-24): 바닥 자리·층수는 공�
     stripLamp: { side: 'R', gap: 38, off: 1.3, ranges: [[20, 1030], [1090, 2120], [4300, 4680], [4960, 6400]] },
     cherryRow: [{ gap: 15, off: 3, ranges: [[30, 1000], [4960, 6420]] }], woods: [{ ranges: [[0, 960]], from: 12, to: 70, sp: 17, pine: 0.2, side: 'land' }, { ranges: [[0, 940]], from: 14, to: 110, sp: 21, pine: 0.25, side: 'lake' }, { ranges: [[4980, 6400]], from: 9, to: 60, sp: 15, pine: 0.15, side: 'land' }, { ranges: [[4980, 6400]], from: 14, to: 60, sp: 20, pine: 0.1, side: 'lake' }],
     reeds: { near: 160, max: 60000, band: [0.3, 7], none: [[1480, 4200], [6100, 6719]], bandIf: () => true, bandFar: 80 }, cityFar: { gy: 3 },
-    bldgClear: [[1300, 3225, 30], [3430, 3490, 30]], /* 한강 둔치 길 옆에 없는 상가 */
+    bldgClear: [[1300, 3225, 30], [3375, 3490, 34]], /* 한강 둔치 길 옆에 없는 상가 */
     signature: [{ kind: 'goldtower', at: [126.940251, 37.519849], dir: [79, -62], h: 249, clear: [[126.940251, 37.519849, 40]] },
       { kind: 'floatglass', at: [126.994889, 37.511696], dir: [60, 80], a: 50, b: 30, h: 22, abs: 5.4, clear: [[126.994889, 37.511696, 50]] }, { kind: 'floatglass', at: [126.995938, 37.512470], dir: [85, 53], a: 42, b: 25, h: 18, abs: 5.4, clear: [[126.995938, 37.51247, 42]] }, { kind: 'floatglass', at: [126.994796, 37.512538], dir: [91, 41], a: 27, b: 17, h: 12, abs: 5.4, clear: [[126.994796, 37.512538, 28]] }],
     id: 'hangang', country: 'KR', area: '수도권', name: '한강 여의도~반포', region: '국내', flag: '🇰🇷', sub: '한강 남쪽 자전거길, 여의도에서 세빛섬까지', kind: 'outback', theme: 'seoulFlat', summit: '반포 세빛섬', note: '실측 지도·고도' },
