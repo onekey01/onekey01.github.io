@@ -400,6 +400,7 @@ function placeRider() {
   // ※ 2026-11-27 무무 님 지적: 예전엔 바닥 경사(직선도 약 12°)를 그대로 따라 직선에서도 넘어질 듯 기울었음.
   //   지금은 「얼마나 꺾이는가(곡률)」로 코너 정도(0~1)를 구해 경사에 곱함 → 직선 0°, 코너 = 바닥 경사. tools/bike/velodrome.test.mjs 가 확인
   rider.root.rotation.set(0, Math.atan2(dir.x, dir.z), world.bankAt ? world.inside * veloLean(path, ride.d, world) : 0, 'YXZ');
+  if (path.back) { const k = (laneAt(ride.d + 1.5) - laneAt(ride.d - 1.5)) / 3 * laneSign(roadRules(course)); if (Math.abs(k) > 1e-4) rider.root.rotation.y = Math.atan2(dir.x + side.x * flat * k, dir.z + side.z * flat * k); } /* 갈라진 길로 옮겨 갈 때 앞머리가 길 방향을 따름 */
   rider.body.rotation.x = -Math.atan2(dir.y, flat);
   return side;
 }
