@@ -33,6 +33,14 @@ const WHITE = [0.93, 0.93, 0.91], GLASS = [0.36, 0.47, 0.52], GREEN = [0.36, 0.5
 
 const ngon = (r, n, cx = 0, cz = 0, a0 = 0) => Array.from({ length: n }, (_, k) => [cx + r * Math.cos(a0 + k / n * 6.28318), cz + r * Math.sin(a0 + k / n * 6.28318)]);
 const KINDS = {
+  /** 금빛 유리 고층: 아래가 넓게 벌어지고 위로 곧게 선 판 모양. 빛깔·비례만 닮게 단순화, 로고 없음(2026-12-27 한강) */
+  goldtower(K, T, h) { const G = [0.66, 0.47, 0.2], R = (u, v) => T(box(-u, u, -v, v)), S = [[33, 21.5, 0], [30, 18.5, 14], [27.5, 16, 34], [26, 14.5, 62], [25.2, 13.8, 110], [25, 13.5, h]];
+    for (let k = 0; k + 1 < S.length; k++) K.prism(R(S[k][0], S[k][1]), S[k][2], S[k + 1][2], G, { top: R(S[k + 1][0], S[k + 1][1]), win: 0, fl: 4, bay: 2.6, seed: 0.42 }); K.prism(R(33.5, 22), -4, 0.4, [0.55, 0.53, 0.5]);
+    for (const u of [-1, 1]) for (const v of [-1, 1]) for (let k = 0; k + 1 < S.length; k++) K.prism(T(box(u * S[k][0] - 0.5, u * S[k][0] + 0.5, v * S[k][1] - 0.5, v * S[k][1] + 0.5)), S[k][2], S[k + 1][2], [0.5, 0.36, 0.17], { top: T(box(u * S[k + 1][0] - 0.5, u * S[k + 1][0] + 0.5, v * S[k + 1][1] - 0.5, v * S[k + 1][1] + 0.5)) }); },
+  /** 물에 뜬 유리 건물: 떠 있는 바닥판 + 꽃봉오리처럼 부푼 둥근 유리벽 + 흰 살대. h: 높이, a·b: 바닥 반지름 */
+  floatglass(K, T, h, L) { const a = L.a, b = L.b, E = (r, q = 28) => T(Array.from({ length: q }, (_, k) => [a * r * Math.cos(k / q * 6.28318), b * r * Math.sin(k / q * 6.28318)])), F = [[0.62, 0], [0.74, 0.22], [0.8, 0.45], [0.76, 0.68], [0.6, 0.88], [0.36, 1]];
+    K.prism(E(1), -1.6, 1.2, [0.42, 0.42, 0.42], { under: true }); K.prism(E(0.985), 1.2, 1.4, [0.62, 0.56, 0.47]); for (let k = 0; k + 1 < F.length; k++) K.prism(E(F[k][0]), 1.4 + F[k][1] * h, 1.4 + F[k + 1][1] * h, [0.42, 0.55, 0.62], { top: E(F[k + 1][0]), win: 0, fl: 3.6, bay: 2.2 });
+    const N = 30, P = (r, t, w) => T([[a * r * Math.cos(t) - w, b * r * Math.sin(t) - w], [a * r * Math.cos(t) + w, b * r * Math.sin(t) - w], [a * r * Math.cos(t) + w, b * r * Math.sin(t) + w], [a * r * Math.cos(t) - w, b * r * Math.sin(t) + w]]); for (let q = 0; q < N; q++) for (let k = 0; k + 1 < F.length; k++) { const sw = (s) => (q + s * 1.6) / N * 6.28318; for (const m of [1, -1]) K.prism(P(F[k][0] * 1.01, sw(m * F[k][1]), 0.2), 1.4 + F[k][1] * h, 1.4 + F[k + 1][1] * h, WHITE, { top: P(F[k + 1][0] * 1.01, sw(m * F[k + 1][1]), 0.2) }); } },
   /** 산꼭대기 전망탑: 둥근 단 + 낮은 건물 + 흰 기둥 + 여러 층 전망대 + 붉고 흰 격자 철탑(전체 약 236 m). 빛깔·비례만 닮게 단순화(2026-12-25 남산) */
   ntower(K, T) {
     const N = 24, C = (r, n = N) => T(ngon(r, n)), ST = [0.62, 0.6, 0.57], RED = [0.74, 0.2, 0.17], SH = [0.9, 0.9, 0.88], band = (r0, r1, y0, y1, c, o = {}) => K.prism(C(r0), y0, y1, c, { top: C(r1), under: true, ...o });
@@ -136,8 +144,8 @@ export function buildSignatures(list, path, groundAt, marks) {
   const g = new THREE.Group(); g.name = 'signatures';
   for (const L of list || []) {
     const [cx, cz] = path.ll(L.at[0], L.at[1]), dl = Math.hypot(L.dir[0], L.dir[1]), ux = L.dir[0] / dl, uz = L.dir[1] / dl, sv = L.flip ? -1 : 1, T = (r) => r.map(([u, v]) => [cx + u * ux - v * sv * uz, cz + u * uz + v * sv * ux]);
-    const K = kit(); KINDS[L.kind](K, T, L.h); const m = K.mesh(); let gy = 0, n = 0; for (const [u, v] of [[0, 0], [12, 0], [-12, 0], [0, 10], [0, -10]]) { const [q] = T([[u, v]]); gy += groundAt(q[0], q[1]).y; n++; }
-    m.position.y = gy / n + (L.up || 0); g.add(m);
+    const K = kit(); KINDS[L.kind](K, T, L.h, L); const m = K.mesh(); let gy = 0, n = 0; for (const [u, v] of [[0, 0], [12, 0], [-12, 0], [0, 10], [0, -10]]) { const [q] = T([[u, v]]); gy += groundAt(q[0], q[1]).y; n++; }
+    m.position.y = L.abs ?? gy / n + (L.up || 0); g.add(m);
     if (L.kind === 'ntower') { /* 밤 조명: 기둥과 전망대에 은은한 푸른빛. 우리가 만든 빛깔 단계 */ const sh = (r0, r1, y0, y1, k) => { const q = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, y1 - y0, 32, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: NIGHT, uK: { value: k } }, vertexShader: 'varying vec3 vN, vV; varying float vY; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -p.xyz; vY = uv.y; gl_Position = projectionMatrix * p; }', fragmentShader: 'uniform float uNight, uK; varying vec3 vN, vV; varying float vY; void main(){ float f = 0.45 + 0.55 * abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(mix(vec3(0.1, 0.42, 0.85), vec3(0.2, 0.75, 0.8), vY) * f * uK * uNight, 1.0); }' })); q.position.set(cx, m.position.y + (y0 + y1) / 2, cz); q.name = 'towerGlow'; q.renderOrder = 2; g.add(q); }; sh(6.6, 5.0, 11.5, 106, 0.34); sh(5.2, 9.8, 106, 111.5, 0.5); }
     for (const [lo, la, r] of L.clear || []) { const [x, z] = path.ll(lo, la); marks.push({ x, z, r }); }
   }

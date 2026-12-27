@@ -32,6 +32,11 @@ for i in range(1,len(T)-1):
 p('가장 큰 꺾임',sorted(turn)[-12:],'길이',round(C.length),round(c2.length))
 c3=c2.simplify(0.15); PTS=[g(*q) for q in c3.coords]; p('점',len(PTS))
 K=c3
+rv0=unary_union(W_)
+wet=[d for d in range(6300,int(K.length)) if rv0.contains(K.interpolate(d))]; p('끝에서 물 위',wet[:1],wet[-1:],len(wet))
+if wet:
+    e=wet[0]
+    K=substring(K,0,e-6); PTS=[g(*q) for q in K.coords]; p('코스 끝을 물가 앞에서',round(K.length))
 # 2) 강
 bb=box(-4480,-2640,4630,3410)
 rv=unary_union(W_).intersection(box(-4300,-2000,4200,2850)).buffer(0)
@@ -51,10 +56,29 @@ clip=box(-4300,-2300,4400,3000)
 CON=[0.62,0.61,0.58]
 # 원효대교: 2차로 둘 — 아래가 둥근 콘크리트 보
 for i in(452567350,204683967): add('beam',orient(Ln(i)).intersection(clip),9.6,16.5,th=2.0,haunch=4.2,gap=100,pier='wall',c=CON,ends=[1,1])
+CUT={}
+def extend(L,me): # 고가 끝이 코스 바로 옆(28 m 안)이면 이어지는 찻길을 따라 더 내어, 코스를 다 건넌 뒤 땅에 닿게
+    for q in(-1,0):
+        cs=list(L.coords); cs=cs if q==-1 else cs[::-1]; e=cs[-1]; 
+        TH=28 if q==-1 else 12
+        if K.distance(Point(e))>TH: continue
+        for w in R:
+            if not w.get('geometry') or w['id']==me or w['tags'].get('highway')!='trunk' or w['tags'].get('bridge'): continue
+            G=geo(w); 
+            if math.dist(G[-1],e)<0.5: G=G[::-1]
+            if math.dist(G[0],e)>=0.5: continue
+            NL=LineString(G); x=4; far=0
+            while x<min(NL.length-5,330):
+                far=far+1 if K.distance(NL.interpolate(x))>TH else 0
+                if far>5: break
+                x+=4
+            A_=substring(NL,0,x);B_=substring(NL,x-1,NL.length); cs=cs+list(A_.coords)[1:]; CUT[w['id']]=[g(*c) for c in B_.coords]; p('고가 늘림',me,q,round(x)); break
+        L=LineString(cs if q==-1 else cs[::-1])
+    return L
 # 노량대교: 코스 왼쪽 위로 나란한 고가 세 줄
 for i,w in((228476242,18.6),(228476234,9.6),(1384129336,9.6)):
     L=Ln(i); L=L if K.project(Point(L.coords[0]))<K.project(Point(L.coords[-1])) else LineString(list(L.coords)[::-1])
-    add('beam',L,w,15.2,th=2.2,gap=30,pier='oct',c=[0.56,0.55,0.52],ends=[1,1],taper=70)
+    L=extend(L,i); add('beam',L,w,15.2,th=2.2,gap=30,pier='oct',c=[0.56,0.55,0.52],ends=[1,1],taper=36)
 # 노들로 고가(땅 쪽)
 for i,w in((469332627,10),(623373675,10)): add('beam',Ln(i),w,17,th=1.8,gap=35,pier='round',c=CON,ends=[1,1])
 # 한강철교 네 줄: 다리 바닥 도형의 긴 축
@@ -86,7 +110,7 @@ w0=mid.project(qs[0]);add('arch',mid,11.2,19,th=2.4,gap=80,pier='round',c=[0.45,
 for i in(1091571409,1091571410): add('beam',orient(Ln(i)),13.5,19.5,th=2,gap=40,pier='round',c=[0.7,0.7,0.68],ends=[0,0])
 add('beam',orient(Ln(596516315)),18,8.6,th=1.1,gap=15,pier='round',c=CON,ends=[0,0])
 open('/home/claude/repo/bike/src/hangang.js','w',encoding='utf8').write('// 한강 코스 자료 (2026-12-27, tools/bike/hangang_gen.py 가 만듦 — 손으로 고치지 말 것)\n// 길·강·다리 자리: © OpenStreetMap contributors (ODbL). 다리 높이·굵기·빛깔은 현장 자료를 보고 정한 어림(Claude 판단)\nexport const HG_PTS = '+json.dumps(PTS)+';\nexport const HG_LAKES = '+json.dumps([RIV],ensure_ascii=False)+';\n/* line: [경도, 위도, …], top: 길바닥 높이(m, 해발), w: 폭, th: 두께, gap: 다리발 간격 */\nexport const HG_BRIDGES = '+json.dumps(BR)+';\n')
-import pickle;pickle.dump((list(K.coords),rv,BR),open('k.pkl','wb'))
+json.dump(CUT,open('cut.json','w'));import pickle;pickle.dump((list(K.coords),rv,BR),open('k.pkl','wb'))
 # 거리표
 for nm,L in(('원효',Ln(452567350)),('노량5',Ln(228476242)),('동작',Ln(585352847)),('4호',Ln(65370644))):
     if L.intersects(K): p(nm,round(K.project(L.intersection(K).centroid)))

@@ -583,7 +583,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   // 인도·가로등 — 실제 지형 코스의 시가지 구간만 (street.js)
   if (course.ribbon) { path.sideW = 12; path.wetAt = (x, z) => { const L = lakeAt(x, z); return !!L && !L.sea; }; path.noLines = (course.noLines || []).map(([lo, la, q]) => [...path.ll(lo, la), q]); }
   else if (course.roadPoly) { path.sideW = 6; path.noLines = []; path.flatPlaza = !!course.flatPlaza; if (course.noShop) path.noShop = (x, z) => { const d = path.nearest(x, z).i * path.step; return course.noShop.some(([a, b]) => d >= a && d <= b); }; } /* 산길 코스: 찻길을 한 도형으로만(물가 띠·평지 고르기는 없음). 남산 2026-12-24 밤 */
-  const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, course.extraAreas ? [...(osmB.a || []), ...course.extraAreas] : osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
+  path.footCol = course.footCol; const sideRoads = terr && course.real && osmB?.r ? buildSideRoads(group, osmB.r, path, groundAt, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, (i, key) => { const pl = course.street?.[key]; if (!Array.isArray(pl)) return 0; const d = i * path.step; for (const [end, st] of pl) if (d <= end) return [0, 2.9, 3.9, course.streetExtras?.flushWalk ? 0.5 : 2.6, 5.8][st] || 0; return 0; } /* 인도 모양별 폭(+턱) */, course.extraAreas ? [...(osmB.a || []), ...course.extraAreas] : osmB.a, course.roadLift ? roadLiftAt : null) : null; /* 갈림길 (sideroads.js) — 인도보다 먼저: 만나는 자리의 울타리·인도 턱을 끊어야 함 */
   if (sideRoads && bankOn) { srY = sideRoads.yAt; if (sideRoads.low) srLow = sideRoads.low; } /* 여기부터 땅 높이가 옆 찻길에 맞춰짐(세밀 지형 조각·나무·건물 놓을 자리) */
   const solids = []; const street = terr ? buildStreet(group, path, groundAt, course.street, { ...(course.streetExtras || {}), gaps: sideRoads?.gaps, union: course.roadPoly ? sideRoads?.union || [] : null, solids }) : null;
   /* 길 옆 비탈면(한 도형 방식): 옆길·모퉁이 자리를 정확히 빼고, 양 끝까지 옆면으로 닫음. 전에는 코스 처음부터 끝까지 이어진 띠라 옆길 입구마다 아스팔트 위로 얇게 올라와
@@ -1302,11 +1302,11 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   if (kr) {
     const cv = document.createElement('canvas'); cv.width = cv.height = 256; const lg = cv.getContext('2d'), lr = rng(777);
     const LC = ['#c8401a', '#d98a1c', '#e0b422', '#8a5a24', '#b3301a', '#d6a02a'];
-    for (let k = 0; k < 420; k++) { const u = lr(), x = lr() * 256, y = lr() * 256; if (u > 1 - Math.abs(x / 256 - 0.5) * 1.7) continue; // 띠 가운데(도로 끝선)에 몰림
+    for (let k = 0; k < 420 * (course.litter ?? 1); k++) { const u = lr(), x = lr() * 256, y = lr() * 256; if (u > 1 - Math.abs(x / 256 - 0.5) * 1.7) continue; // 띠 가운데(도로 끝선)에 몰림
       lg.fillStyle = LC[Math.floor(lr() * LC.length)]; lg.beginPath(); lg.ellipse(x, y, 3 + lr() * 3, 1.6 + lr() * 1.6, lr() * 3.14, 0, 6.283); lg.fill(); }
     const lt = new THREE.CanvasTexture(cv); lt.wrapS = lt.wrapT = THREE.RepeatWrapping; lt.colorSpace = THREE.SRGBColorSpace; lt.anisotropy = 4;
     const LP = [], LUV = [], LI = [];
-    for (const sg of [1, -1]) for (let i = 0; i < n; i++) {
+    const bare = fwdR(course.noLitter || []); for (const sg of [1, -1]) for (let i = 0; i < n; i++) { if (bare.some(([a, b]) => i * path.step >= a && i * path.step <= b)) continue; /* 나무가 없는 구간(고가 밑) */
       const base = LP.length / 3;
       for (const j of [i, i + 1]) { const j0 = Math.max(0, j - 1), j1 = Math.min(n, j + 1); let sx = path.z[j1] - path.z[j0], sz = -(path.x[j1] - path.x[j0]); const l = Math.hypot(sx, sz) || 1; sx /= l; sz /= l;
         const onW = street && street.mask[sg > 0 ? 'L' : 'R'][j], y = path.y[j] + 0.135;
