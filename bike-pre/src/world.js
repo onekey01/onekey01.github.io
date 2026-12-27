@@ -694,7 +694,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, 0xffffff), tn = (se) => iv.material.color.setHex(tint[se] || 0x3f7a35); tn(SEASON); SEASON_HOOKS.add(tn); hooks.push(tn); group.add(iv); } }
   for (const T of (terr && course.tunnels) || []) group.add(buildTunnel(T, path, STREET.roadHalf, fwdR, BKrev));
   if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, [path.x[BKrev ? 0 : path.n], path.z[BKrev ? 0 : path.n]]));
-  for (const [at, L] of terr && course.lead ? [[BKrev ? path.n : 0, course.lead.start], [BKrev ? 0 : path.n, course.lead.end]] : []) if (L) { const P = L.map(([a, b]) => path.ll(a, b)); P[0] = [path.x[at], path.z[at]]; const lg = buildLead(P, path.y[at], STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y; }, { road: roadMats[at === 0 ? Math.min(1, roadMats.length - 1) : roadMats.length - 1] }); group.add(lg); }
+  for (const [at, L] of terr && course.lead ? [[BKrev ? path.n : 0, course.lead.start], [BKrev ? 0 : path.n, course.lead.end]] : []) if (L) { const P = L.map(([a, b]) => path.ll(a, b)); P[0] = [path.x[at], path.z[at]]; const lg = buildLead(P, path.y[at] + 0.119, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y; }, { road: roadMats[at === 0 ? Math.min(1, roadMats.length - 1) : roadMats.length - 1] }); group.add(lg); }
   // 나무
   const count = th.trees;
   const leafy = BROADLEAF[thName] ?? 0; // 산악 코스는 침엽수만
