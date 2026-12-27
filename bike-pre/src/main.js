@@ -441,7 +441,7 @@ function updateCamera(dt, menu) {
     camera.position.copy(avCamCur.p); camera.lookAt(avCamCur.l);
     return; // 키와 상관없이 고정 — 키 막대를 움직이면 크기 차이가 그대로 보이게 (2026-11-28)
   }
-  avCamCur = null;
+  avCamCur = null; if (world?.startGate) world.startGate.visible = !(menu && page === 'course'); /* 고르기 화면은 출발점을 9 m 로 돌아 기둥이 화면을 가렸음(2026-12-27) */
   if (menu && page === 'course') { // 코스 고르기: 고른 코스의 출발점 둘레를 천천히 돎
     const t = performance.now() / 1000 * 0.15, r = 9;
     P.cam.set(rider.root.position.x + Math.sin(t) * r, rider.root.position.y + 3.2, rider.root.position.z + Math.cos(t) * r);

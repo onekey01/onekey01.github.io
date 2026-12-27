@@ -385,7 +385,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const heightAt = (x, z, b0, b1, nr) => { if (FL) for (const F of FL) { if (x < F.b[0] - 6 || x > F.b[1] + 6 || z < F.b[2] - 6 || z > F.b[3] + 6) continue; if (F.lv === undefined) { let t = 0; for (const [a, b] of F.R) t += heightAt0(a, b) / F.R.length; F.lv = t; } const h = heightAt0(x, z, b0, b1, nr); return inFields([F], x, z, 2.6) ? F.lv : inFields([F], x, z, 5) ? (F.lv + h) / 2 : h; } return heightAt0(x, z, b0, b1, nr); };
   const heightAt0 = (x, z, blend0 = blend0W, blend1 = blend1W, near = path.nearest(x, z)) => {
     const lf = lotFlat(near, x, z); if (lf > blend0) { blend0 = lf; blend1 = Math.max(blend1, lf + 30); }
-    near.sy = near.dist < blend0 ? path.y[near.i] : path.smoothY(x, z, near);
+    near.sy = near.dist < blend0 || (terr && near.dist >= blend1) ? path.y[near.i] : path.smoothY(x, z, near); /* 실제 지형은 섞는 띠 밖에서 이 값을 안 씀(여는 시간 줄임) */
     const roadY = path.y[near.i] - 0.45, farY = near.sy - 0.45;
     const t = smoothstep(blend0, blend1, near.dist);
     const h = roadY + (natural(x, z, near) - roadY) * t + (farY - roadY) * Math.min(1, t * 2) * (1 - t);
@@ -1341,7 +1341,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   }
 
   // 출발·정상 표지, 랜드마크
-  group.add(gate(path, 0.5, course.kind === 'outback' ? '출발 · 도착' : '출발 · 도착', 0xff7a1a));
+  const startGate = gate(path, 0.5, course.kind === 'outback' ? '출발 · 도착' : '출발 · 도착', 0xff7a1a); group.add(startGate);
   if (course.summitAt !== undefined) {
     const d = course.real ? path.fwd - 6 : course.summitAt * path.length;
     group.add(gate(path, d, '⛰ ' + course.summit, 0xd62d50));
@@ -1506,7 +1506,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   };
   const setWeather = (kind) => { wxNow = kind; applyLight(); skyNight(); };
   const setDaylight = (d) => { day.f = d.f; day.warm = d.warm; NIGHT.value = 1 - Math.min(1, Math.max(0, (d.f - 0.1) / 0.45)); applyLight(); skyNight(); };
-  return { seenY, ribAt, lakeAt, lakes, path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); for (const h of hooks) SEASON_HOOKS.delete(h); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) { if (m.map && m.map !== TEX.road && !m.map.userData?.keep) m.map.dispose(); m.dispose?.(); } /* 재질이 여러 개(보행 차로가 있는 길 = 재질 2개)면 배열이라 .map 이 배열 함수로 읽혀 여기서 죽었음 → 코스를 다시 불러올 때마다 세계가 통째로 비었음(S23 Ultra, 2026-12-05) */ o.customDepthMaterial?.dispose(); }); } };
+  return { startGate, seenY, ribAt, lakeAt, lakes, path, group, street, sideRoads, satCol, realB, parked, heightAt, groundAt, surfAt: (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, sun, followSun, grass, setWeather, setDaylight, patch, dispose() { gone = true; scene.remove(skyFx); if (litterHook) SEASON_HOOKS.delete(litterHook); for (const h of hooks) SEASON_HOOKS.delete(h); scene.remove(group); envTex?.dispose(); group.traverse((o) => { if (o.userData.shared) return; o.geometry?.dispose(); for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) { if (m.map && m.map !== TEX.road && !m.map.userData?.keep) m.map.dispose(); m.dispose?.(); } /* 재질이 여러 개(보행 차로가 있는 길 = 재질 2개)면 배열이라 .map 이 배열 함수로 읽혀 여기서 죽었음 → 코스를 다시 불러올 때마다 세계가 통째로 비었음(S23 Ultra, 2026-12-05) */ o.customDepthMaterial?.dispose(); }); } };
 }
 
 function roadTexture() {
