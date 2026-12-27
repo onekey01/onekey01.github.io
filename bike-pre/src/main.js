@@ -1,4 +1,5 @@
 // 무무 라이딩 — 앱 본체
+import './fasthypot.js';
 import * as THREE from 'three';
 import { COURSES, courseStats, drawProfile, withDir, dirLabels, REGIONS, unlockLv } from './courses.js';
 import { buildWorld, skyFor, setLowDetail } from './world.js';
@@ -88,7 +89,7 @@ function toast(msg, ms = 3000) { const t = $('toast'); t.textContent = msg; t.cl
 // 레벨 계산(levelOf)과 상점 규칙은 shop.js. 예전의 「레벨이 오르면 저지·자전거 색이 자동으로 풀림」은 없앰 → 모두 상점에서 경험치로 삼 (2026-11-28 무무 님 결정)
 
 /* ---------------- 3D ---------------- */
-const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' }); renderer.debug.checkShaderErrors = !!window.__shaderCheck; /* 켜 두면 셰이더마다 다 만들어질 때까지 멈춰 기다림 */
 /* 진단: 그래픽 정보·셰이더 오류·그래픽 연결 끊김을 화면의 빨간 상자로 알림(index.html 의 __report) */
 try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); window.__glInfo = (renderer.capabilities.isWebGL2 ? 'WebGL2' : 'WebGL1') + ' · ' + (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) + ' · 최대 텍스처 ' + renderer.capabilities.maxTextureSize + ' · 정밀도 ' + renderer.capabilities.precision; } catch (e) { window.__glInfo = '그래픽 정보 못 읽음'; }
 renderer.debug.onShaderError = (gl, program, vs, fs) => { const log = (gl.getProgramInfoLog(program) || '') + ' | ' + (gl.getShaderInfoLog(vs) || '').slice(0, 200) + ' | ' + (gl.getShaderInfoLog(fs) || '').slice(0, 300); window.__report?.('셰이더', log); };

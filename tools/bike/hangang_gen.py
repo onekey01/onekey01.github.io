@@ -61,7 +61,9 @@ def join(ids):
 clip=box(-4300,-2300,4400,3000)
 CON=[0.62,0.61,0.58]
 # 원효대교: 2차로 둘 — 아래가 둥근 콘크리트 보
-for i in(452567350,204683967): add('beam',orient(Ln(i)).intersection(clip),9.6,16.5,th=2.0,haunch=4.2,gap=100,pier='wall',c=CON,ends=[1,1])
+for i in(452567350,204683967): # 둔치 위 앞부분은 파란 철보(현장 자료), 물 위는 콘크리트 보
+    L=orient(Ln(i)).intersection(clip); q=230
+    add('beam',substring(L,0,q),9.6,16.5,th=1.9,gap=46,pier='wall',c=[0.22,0.42,0.63],ends=[1,0]); add('beam',substring(L,q,L.length),9.6,16.5,th=2.0,haunch=4.2,gap=100,pier='wall',c=CON,ends=[0,1])
 CUT={}
 def extend(L,me): # 고가 끝이 코스 바로 옆(28 m 안)이면 이어지는 찻길을 따라 더 내어, 코스를 다 건넌 뒤 땅에 닿게
     for q in(-1,0):
@@ -84,17 +86,24 @@ def extend(L,me): # 고가 끝이 코스 바로 옆(28 m 안)이면 이어지는
 # 노량대교: 코스 왼쪽 위로 나란한 고가 세 줄
 for i,w in((228476242,18.6),(228476234,9.6),(1384129336,9.6)):
     L=Ln(i); L=L if K.project(Point(L.coords[0]))<K.project(Point(L.coords[-1])) else LineString(list(L.coords)[::-1])
-    L=extend(L,i); add('beam',L,w,15.2,th=2.2,gap=30,pier='oct',c=[0.56,0.55,0.52],ends=[1,1],taper=36,**(dict(taper0=95) if i==228476242 else {}))
+    L=extend(L,i); add('beam',L,w,14.2,th=2.2,gap=30,pier='oct',c=[0.56,0.55,0.52],ends=[1,1],taper=36,**(dict(taper0=95) if i==228476242 else {}))
 # 노들로 고가(땅 쪽)
 for i,w in((469332627,10),(623373675,10)): add('beam',Ln(i),w,17,th=1.8,gap=35,pier='round',c=CON,ends=[1,1])
+# 자전거길을 덮는 고가(땅 쪽 바닥판): 다리발이 길 양옆에 섬 — 현장 자료 2.89~4.2 km
+for a,b in((2890,3365),(3785,3885),(4050,4200)):
+    n=int((b-a)/6); Q=[]
+    for k in range(n+1):
+        d=a+(b-a)*k/n; p0=K.interpolate(d-3);p1=K.interpolate(d+3);l=p0.distance(p1);q=K.interpolate(d);Q.append((q.x+(p1.y-p0.y)/l*3.2,q.y-(p1.x-p0.x)/l*3.2))
+    add('beam',LineString(Q),12,14.2,th=1.9,gap=30,pier='round',po=[-5.2],c=[0.56,0.55,0.52],ends=[0,0])
 # 한강철교 네 줄: 다리 바닥 도형의 긴 축
-GR=[0.3,0.57,0.46]
+GR=[[0.16,0.33,0.27],[0.62,0.65,0.64],[0.47,0.66,0.56],[0.47,0.66,0.56]];RB=[]
 for i in(880050987,880050988,880050989,880050990):
     P=Polygon(geo(WY[i])); rr=list(P.minimum_rotated_rectangle.exterior.coords); e=sorted(((math.dist(rr[k],rr[k+1]),k) for k in range(4)))
     k=e[0][1]; a=((rr[k][0]+rr[k+1][0])/2,(rr[k][1]+rr[k+1][1])/2); b=((rr[(k+2)%4][0]+rr[(k+3)%4][0])/2,(rr[(k+2)%4][1]+rr[(k+3)%4][1])/2); w=e[0][0]
     L=orient(LineString([a,b])); s,t=L.coords; ux,uy=(s[0]-t[0])/L.length,(s[1]-t[1])/L.length
     L=LineString([(s[0]+ux*45,s[1]+uy*45),t]); p('철교',WY[i]['tags'].get('name'),round(w,1),round(L.length),'코스 교차',round(K.project(L.intersection(K))) if L.intersects(K) else None)
-    add('truss',L,round(min(w,10),1),14.6,th=0.9,gap=62,pier='round',c=GR,h=9.5,panel=7.75,ends=[0,0])
+    RB.append((K.project(L.intersection(K)) if L.intersects(K) else 9e9,L,round(min(w,10),1)))
+for k,(x,L,w) in enumerate(sorted(RB,key=lambda q:q[0])): add('truss',L,w,14.6,th=0.9,gap=62,pier='round',c=GR[k],h=8 if k==0 else 9.5,panel=7.75,ends=[0,0],**(dict(hump=3.2) if k==0 else dict(slant=1) if k>1 else {}))
 # 한강대교: 남쪽 아치 + 노들섬 북쪽 보
 SIL=[0.74,0.76,0.76]
 for ids in((65370729,),(65370689,)):

@@ -18,7 +18,12 @@ export const poly = (P) => { const p = toI(P); if (C.Clipper.Area(p) < 0) p.reve
 const wide = (L) => { let a = 1e15, b = -1e15, c = 1e15, d = -1e15, n = 0; for (const A of L) for (const p of A || []) for (let k = 0; k < p.length; k += 4) { const q = p[k]; n++; if (q.X < a) a = q.X; if (q.X > b) b = q.X; if (q.Y < c) c = q.Y; if (q.Y > d) d = q.Y; } return n > 60 && b - a > d - c; };
 const flip = (A) => A.map((p) => { const o = new Array(p.length); for (let k = 0; k < p.length; k++) { const q = p[p.length - 1 - k]; o[k] = { X: q.Y, Y: q.X }; } return o; }); /* 뒤집으며 순서도 거꾸로 → 도는 방향이 그대로 */
 const order = (A) => { if (A.length < 8) return A; const K = A.map((p) => { let m = -1e15; for (const q of p) if (q.Y > m) m = q.Y; return [m, p]; }); K.sort((x, y) => x[0] - y[0]); return K.map((q) => q[1]); };
-export const op = (type, A, B) => { const w = wide([A, B]); if (w) { A = flip(A); if (B) B = flip(B); } const c = new C.Clipper(); c.AddPaths(order(A), PT.ptSubject, true); if (B && B.length) c.AddPaths(order(B), PT.ptClip, true); const o = new C.Paths(); c.Execute(type, o, NZ, NZ); return w ? flip(o) : o; };
+/* 많은 도형 합치기는 이웃끼리 먼저(64개씩) 합친 뒤 묶음끼리 합침 — 한꺼번에 넣으면 도형 수의 제곱으로 느려짐 */
+const pts = (A) => { let n = 0; for (const p of A) n += p.length; return n; };
+export const op = (type, A, B) => {
+  if (type === CT.ctUnion) { if (B && B.length) { A = A.concat(B); B = null; } if (A.length > 90) { const K = A.map((p) => [p[0].X, p[0].Y, p]), G = 100000, H = new Map(); for (const q of K) { const k = Math.floor(q[0] / G) * 100003 + Math.floor(q[1] / G); let L = H.get(k); if (!L) H.set(k, L = []); L.push(q[2]); } if (H.size > 1 && H.size < A.length * 0.6) { const M = []; for (const L of H.values()) { if (L.length > 1) for (const p of op1(type, L)) M.push(p); else M.push(L[0]); } A = M; } } }
+  const o = op1(type, A, B); return pts(o) > 4000 ? o.map((p) => (p.length > 60 ? tidy(p, 1.5) : p)).filter((p) => p.length > 2) : o; };
+const op1 = (type, A, B) => { const w = wide([A, B]); if (w) { A = flip(A); if (B) B = flip(B); } const c = new C.Clipper(); c.AddPaths(order(A), PT.ptSubject, true); if (B && B.length) c.AddPaths(order(B), PT.ptClip, true); const o = new C.Paths(); c.Execute(type, o, NZ, NZ); return w ? flip(o) : o; };
 export const union = (A, B) => op(CT.ctUnion, A, B), diff = (A, B) => B.length ? op(CT.ctDifference, A, B) : A, inter = (A, B) => op(CT.ctIntersection, A, B);
 export const grow = (A, r) => { const w = wide([A]); if (w) A = flip(A); A = order(A); const o = new C.ClipperOffset(2, 0.03 * S), out = new C.Paths(); o.AddPaths(A, C.JoinType.jtRound, C.EndType.etClosedPolygon); o.Execute(out, r * S); return w ? flip(out) : out; };
 export const line = (P, hw) => { const o = new C.ClipperOffset(2, 0.03 * S), out = new C.Paths(); o.AddPath(toI(P), C.JoinType.jtRound, C.EndType.etOpenButt); o.Execute(out, hw * S); return out; };
@@ -30,8 +35,8 @@ export const fillHoles = (A, a) => A.filter((p) => { const q = C.Clipper.Area(p)
 
 /** 점 줄이기: 원래 선에서 4 mm 넘게 벗어나는 점은 절대 빼지 않음. 전에는 Clipper 의 CleanPolygons(2 cm)를 썼는데, 이웃만 보고 하나씩 빼서 완만한 굽은 길에서는
     오차가 쌓여 가장자리가 12 cm 까지 옆으로 밀렸음 → 도로와 경계석 사이로 땅이 보이던 틈의 뿌리(남산 474~490 m 등, 2026-12-25) */
-const tidy = (p) => { const n = p.length, o = []; if (n < 4) return p; for (let k = 0; k < n; k++) { const q = p[k], a = o[o.length - 1]; if (a && Math.hypot(q.X - a.X, q.Y - a.Y) < 6) continue; o.push(q); }
-  const r = [o[0]]; let i = 0; while (i < o.length - 1) { let j = i + 1; while (j + 1 < o.length && j - i < 24) { const A = o[i], B = o[j + 1], dx = B.X - A.X, dz = B.Y - A.Y, l = Math.hypot(dx, dz) || 1; let ok = l < 12000; for (let q = i + 1; q <= j && ok; q++) { const t = (o[q].X - A.X) * dx + (o[q].Y - A.Y) * dz; if (t < 0 || t > l * l || Math.abs((o[q].X - A.X) * dz - (o[q].Y - A.Y) * dx) / l > 4) ok = false; } if (!ok) break; j++; } r.push(o[j]); i = j; }
+const tidy = (p, tol = 4) => { const n = p.length, o = []; if (n < 4) return p; for (let k = 0; k < n; k++) { const q = p[k], a = o[o.length - 1]; if (a && Math.hypot(q.X - a.X, q.Y - a.Y) < 6) continue; o.push(q); }
+  const r = [o[0]]; let i = 0; while (i < o.length - 1) { let j = i + 1; while (j + 1 < o.length && j - i < 24) { const A = o[i], B = o[j + 1], dx = B.X - A.X, dz = B.Y - A.Y, l = Math.hypot(dx, dz) || 1; let ok = l < 12000; for (let q = i + 1; q <= j && ok; q++) { const t = (o[q].X - A.X) * dx + (o[q].Y - A.Y) * dz; if (t < 0 || t > l * l || Math.abs((o[q].X - A.X) * dz - (o[q].Y - A.Y) * dx) / l > tol) ok = false; } if (!ok) break; j++; } r.push(o[j]); i = j; }
   return r; };
 
 /** 도형 → 삼각형 그물. yf(x,z) 높이, 삼각형 변은 L m 아래로 나눔. wall > 0 이면 둘레 전체에 그만큼 내려가는 옆면 */

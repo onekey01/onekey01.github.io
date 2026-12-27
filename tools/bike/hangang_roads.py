@@ -7,7 +7,7 @@ CUT=json.load(open('cut.json'))
 for w in d['elements']:
     if str(w['id']) in CUT: w['geometry']=[{'lon':a,'lat':b} for a,b in CUT[str(w['id'])]]
     t=w.get('tags',{})
-    if not w.get('geometry') or w['id'] in(320797964,320797973,320797974):continue
+    if not w.get('geometry') or w['id'] in(320797964,320797973,320797974,1386914392,925101314):continue # 앞 이음길·지하통로는 따로 만듦
     L=LineString(geo(w)) if len(w['geometry'])>1 else None
     if L is None: continue
     if t.get('bridge') not in (None,'no') and (L.length>65 or t.get('layer','0') not in('0','1')): continue
@@ -21,5 +21,12 @@ for w in d['elements']:
             if D<need and 5<K.project(q)<K.length-5: q=Point(c.x+(q.x-c.x)*need/D,c.y+(q.y-c.y)*need/D); mv=max(mv,need-D)
             a,b=g(q.x,q.y); G.append({'lon':a,'lat':b})
         w['geometry']=G; builtins.print('찻길 비킴',w['id'],round(mv,1))
+    if w['id'] in(394095879,912896444): # 지하통로 위를 지나는 찻길: 통로 지붕 너비만큼 잘라 냄(지붕이 길바닥을 이음)
+        M=L.difference(K.buffer(1.9+1.5+5.3)); M=max(getattr(M,'geoms',[M]),key=lambda z:z.length); PC=[M]
+        PC=list(getattr(L.difference(K.buffer(8.7)),'geoms',[L.difference(K.buffer(8.7))])); builtins.print('통로 위 길',w['id'],[round(z.length) for z in PC],round(K.project(L.intersection(K).centroid)) if L.intersects(K) else None)
+        for k,z in enumerate(PC):
+            if z.length<4: continue
+            w2=dict(w); w2['id']=w['id']*10+k; w2['geometry']=[dict(zip(('lon','lat'),g(*c))) for c in z.coords]; keep.append(w2)
+        continue
     keep.append(w)
 d['elements']=keep;json.dump(d,open('roads2.json','w'));builtins.print(len(keep))
