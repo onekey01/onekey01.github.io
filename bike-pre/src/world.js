@@ -9,8 +9,9 @@ import { makeGrass } from './grass.js';
 import { makeReeds, placeReeds } from './reeds.js';
 import { buildSignatures } from './signature.js';
 import { buildBridges, bridgeCells } from './bridges.js';
+import { buildWillows } from './willow.js';
 import { makeBanks, buildWalls, ivyMesh, buildTunnel, buildLead, buildRocks, buildStrips, buildPosts, buildStairs, buildTwin } from './bankwall.js';
-import { fieldRings, inFields, buildFields, canopy, umbrella } from './parkfield.js';
+import { fieldRings, inFields, buildFields, canopy, umbrella, buildGangway } from './parkfield.js';
 import { demAt, satAt, landKind } from './terrain.js';
 import { hiresPainter } from './hires.js';
 import { buildStreet, STREET, STYLES } from './street.js';
@@ -695,7 +696,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   if (terr && course.strips) group.add(buildStrips(course.strips, path, STREET.roadHalf, fwdR, BKrev));
   if (terr && course.posts) { const g = buildPosts(course.posts, path, STREET.roadHalf, fwdR, BKrev); if (g) group.add(g); }
   if (terr && course.stairs) group.add(buildStairs(course.stairs, path, STREET.roadHalf, fwdR, BKrev));
-  for (const T of (terr && course.twins) || []) group.add(buildTwin(T.pts.map(([a, b]) => path.ll(a, b)), path, T.half, mkRoadMat(roadTextureFor({ ...roadRules(course), ...T.skin }))));
+  if (terr && course.gangway) group.add(buildGangway(course.gangway, path, path.y[BKrev ? 0 : path.n] + 0.115));
+  if (terr && course.willows) { const L = [], put = (x, z, s) => { const sd = lakes.length ? shoreS(x, z)[0] : 99; if (sd < 1.2 || path.nearest(x, z).dist < STREET.roadHalf + 3.2 || (sideRoads?.yAt?.(x, z)?.[1] > 0.4) || clearR.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + 1.5) || L.some((t) => Math.hypot(t[0] - x, t[2] - z) < 5.5)) return; L.push([x, groundObj(x, z) - 0.05, z, s]); };
+    for (const [lo, la, s] of course.willows.at || []) put(...path.ll(lo, la), s); for (const W2 of course.willows.rows || []) for (const [a, b] of fwdR([W2.r])) for (let d = a, k = 0; d < b; d += W2.gap, k++) { const h2 = Math.abs(Math.sin(d * 12.9898 + 7.7) * 43758.5453) % 1, h3 = Math.abs(Math.sin(d * 78.233 + 3.1) * 43758.5453) % 1, i = Math.min(n, Math.round((d + (h2 - 0.5) * W2.gap * 0.6) / path.step)), [sx, sz] = ribN(i), sg = ((W2.side === 'L') !== BKrev) ? 1 : -1, o = (course.roadHalf || 4) + W2.from + h3 * (W2.to - W2.from); put(path.x[i] + sx * sg * o, path.z[i] + sz * sg * o, 0.85 + h2 * 0.35); }
+    group.add(buildWillows(L, hooks)); }
+  for (const T of (terr && course.twins) || []) { /* 올 때는 이 길로(main.js laneAt 이 path.back 을 읽음): 코스 표본마다 갈라진 길까지 옆 거리 */
+    const Q = T.pts.map(([a, b]) => path.ll(a, b)), O = new Float32Array(path.n + 1), K0 = new Float32Array(path.n + 1), i0 = path.nearest(...Q[0]).i, i1 = path.nearest(...Q[Q.length - 1]).i, lo = Math.min(i0, i1), hi = Math.max(i0, i1), at2 = (i) => { let b2 = 1e9; for (let k = 1; k < Q.length; k++) { const [ax, az] = Q[k - 1], [bx, bz] = Q[k], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((path.x[i] - ax) * dx + (path.z[i] - az) * dz) / (dx * dx + dz * dz || 1))); b2 = Math.min(b2, Math.hypot(path.x[i] - ax - dx * t, path.z[i] - az - dz * t)); } return b2; }; const m = Math.round(16 / path.step); for (let i = Math.max(0, lo - m); i <= Math.min(path.n, hi + m); i++) { O[i] = at2(Math.max(lo, Math.min(hi, i))); K0[i] = Math.min(1, Math.max(0, Math.min(i - lo + m, hi + m - i) / (m * 1.5))); } for (let r = 0; r < 6; r++) for (let i = lo - m + 1; i < Math.min(path.n, hi + m); i++) O[i] = (O[i - 1] + 2 * O[i] + O[i + 1]) / 4; path.back = { o: O, k: K0 };
+    group.add(buildTwin(Q, path, T.half, mkRoadMat(roadTextureFor({ ...roadRules(course), ...T.skin })))); }
   for (const T of (terr && course.tunnels) || []) group.add(buildTunnel(T, path, STREET.roadHalf, fwdR, BKrev));
   if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, [path.x[BKrev ? 0 : path.n], path.z[BKrev ? 0 : path.n]]));
   for (const [at, L] of terr && course.lead ? [[BKrev ? path.n : 0, course.lead.start], [BKrev ? 0 : path.n, course.lead.end]] : []) if (L) { const P = L.map(([a, b]) => path.ll(a, b)); P[0] = [path.x[at], path.z[at]]; const lg = buildLead(P, path.y[at] + 0.119, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y; }, { road: roadMats[at === 0 ? Math.min(1, roadMats.length - 1) : roadMats.length - 1] }); group.add(lg); }

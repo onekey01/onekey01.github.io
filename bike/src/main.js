@@ -345,7 +345,7 @@ function step(dt) {
 /* ---------------- 카메라 ---------------- */
 const LANE_OFFSET = 1.6;
 /* 구간별 길 폭(course.widths, 2026-12-21 강릉): 넓은 구간에서는 그만큼 오른쪽 차선으로(반폭 4 m 면 1.6 m) */
-const laneAt = (d) => { const b = course.lane ?? LANE_OFFSET, P = world?.path; if (!P?.extra) return b; const i = Math.max(0, Math.min(P.n, Math.round((((d % (P.n * P.step)) + P.n * P.step) % (P.n * P.step)) / P.step))); return b + P.extra[i] * 0.34; }; // 길 가운데에서 오른쪽으로 1.6 m (길 폭 8 m의 오른쪽 차선 가운데쯤)
+const laneAt = (d) => { const b = course.lane ?? LANE_OFFSET, P = world?.path; if (!P?.extra) return b; const F = P.n * P.step; let u = P.outback ? ((d % (2 * F)) + 2 * F) % (2 * F) : ((d % F) + F) % F; const back = P.outback && u > F; if (back) u = 2 * F - u; /* 왕복 코스의 올 때: 거울처럼 되짚은 자리(2026-12-28 — 전엔 엉뚱한 자리 폭을 읽었음) */ const i = Math.max(0, Math.min(P.n, Math.round(u / P.step))), w = b + P.extra[i] * 0.34, B = P.back; if (!B || !B.k[i]) return w; const t = B.k[i] * B.k[i] * (3 - 2 * B.k[i]); return w + ((back ? B.o[i] : 0.2) - w) * t; /* 상·하행이 갈라진 길: 갈 때는 본길 가운데, 올 때는 강 쪽 길 */ }; // 길 가운데에서 오른쪽으로 1.6 m (길 폭 8 m의 오른쪽 차선 가운데쯤)
 // 반환점 유턴 모양: 반지름 r(m) 반원을 그리며 돌고, 앞뒤 pre(m) 동안 차선 가장자리 쪽으로 벌렸다가 돌아옴
 const TURN = { r: 2.6, pre: 14, vt: 2.8, brake: 1.3 }; TURN.ta = Math.PI * TURN.r / 2;
 const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
