@@ -48,7 +48,7 @@ export function seasonOf(date = new Date(), lat = 37) {
 /** 계절이 바뀔 때 부를 것들 (낙엽 띠 등) */
 export const SEASON_HOOKS = new Set();
 /** 바닥 항공사진 계절 칠(world.js satMaterial 이 씀): 사진에서 초록인 곳(숲·풀밭)만, 덩어리마다 수종을 달리해 칠함. 소나무 덩어리는 녹색 유지 */
-export const GROUND_U = { a: { value: V(G) }, b: { value: V(G) }, c: { value: V(G) }, amt: { value: 0 }, pine: { value: V([0.1, 0.22, 0.1]) }, pineAmt: { value: 0 }, snow: { value: 0 }, bare: { value: 0 }, test: { value: 0 }, floor: { value: V([0.4, 0.28, 0.14]) } };
+export const GROUND_U = { a: { value: V(G) }, b: { value: V(G) }, c: { value: V(G) }, amt: { value: 0 }, pine: { value: V([0.1, 0.22, 0.1]) }, pineAmt: { value: 0 }, snow: { value: 0 }, bare: { value: 0 }, bank: { value: 0 }, test: { value: 0 }, floor: { value: V([0.4, 0.28, 0.14]) } };
 /* 숲 바닥 색(잎 진 계절에 찍힌 항공사진의 회갈색 바닥에 입힘): 여름 짙은 풀색 · 봄 연두 · 가을 주황 낙엽 · 겨울 갈색 낙엽 — 회색으로 보이지 않게 채도를 높게 잡음(Claude 판단) */
 const FLOOR_BY = { summer: [0.17, 0.3, 0.1], spring: [0.36, 0.42, 0.17], autumn: [0.58, 0.31, 0.09], winter: [0.105, 0.064, 0.034] }; /* 겨울 숲 바닥: 현장 사진(이른 봄, 잎 없는 숲)는 어두운 갈색 낙엽 — 전 값(0.4,0.25,0.115)은 밝은 모래색이라 사막처럼 보였음(같은 자리 비교 2026-12-04) */
 const GROUND_BY = { // a·b·c = 활엽수 덩어리 세 가지 색 (참나무·은행/벚·단풍)
