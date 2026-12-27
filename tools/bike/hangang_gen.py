@@ -1,0 +1,92 @@
+# 한강 코스 자료 만들기 (2026-12-27): OSM(ODbL) 길·강·다리 → bike/src/hangang.js
+import json,math,sys
+exec(open('hangang_load.py').read().split("import collections")[0].replace("print","(lambda *a,**k:0)"))
+import builtins;p=builtins.print
+from shapely.ops import substring,nearest_points
+WY={w['id']:w for w in R+A if w.get('geometry')}
+Ln=lambda i:LineString(geo(WY[i]))
+# 1) 코스 선: 한강남자전거길에 맞춤
+cl=[v for v in cyc.values() if v.distance(C)<16]
+cyU=unary_union(cl); S=[]
+d=0
+while d<C.length:
+    q=C.interpolate(d); 
+    if d<6440:
+        n=nearest_points(cyU,q)[0]; e=n.distance(q); k=min(1,(6440-d)/120)
+        if 0.3<e<14: q=Point(q.x+(n.x-q.x)*k,q.y+(n.y-q.y)*k)
+    S.append((q.x,q.y)); d+=4
+S.append(C.coords[-1])
+# 되돌아가는 점 빼기 + 고르기
+T=[S[0]]
+for a in S[1:]:
+    if math.hypot(a[0]-T[-1][0],a[1]-T[-1][1])<1.5: continue
+    s_=C.project(Point(a)); a0=C.interpolate(max(0,s_-3)); a1=C.interpolate(s_+3)
+    if (a[0]-T[-1][0])*(a1.x-a0.x)+(a[1]-T[-1][1])*(a1.y-a0.y)<=0: continue
+    T.append(a)
+for _ in range(6): T=[T[0]]+[((T[i-1][0]+2*T[i][0]+T[i+1][0])/4,(T[i-1][1]+2*T[i][1]+T[i+1][1])/4) for i in range(1,len(T)-1)]+[T[-1]]
+c2=LineString(T); 
+turn=[]
+for i in range(1,len(T)-1):
+    a1=math.atan2(T[i][1]-T[i-1][1],T[i][0]-T[i-1][0]);a2=math.atan2(T[i+1][1]-T[i][1],T[i+1][0]-T[i][0]);t=abs((a2-a1+math.pi)%(2*math.pi)-math.pi)
+    turn.append((round(math.degrees(t)),round(c2.project(Point(T[i])))))
+p('가장 큰 꺾임',sorted(turn)[-12:],'길이',round(C.length),round(c2.length))
+c3=c2.simplify(0.15); PTS=[g(*q) for q in c3.coords]; p('점',len(PTS))
+K=c3
+# 2) 강
+bb=box(-4480,-2640,4630,3410)
+rv=unary_union(W_).intersection(box(-4300,-2000,4200,2850)).buffer(0)
+if rv.geom_type!='Polygon': rv=max(rv.geoms,key=lambda z:z.area)
+rv=rv.simplify(0.5); p('강',round(rv.area),len(rv.exterior.coords),len(rv.interiors))
+ring=lambda r:[list(g(*q)) for q in list(r.coords)[:-1]]
+RIV=dict(level=5,C=3,name='한강',rings=[ring(rv.exterior)],holes=[ring(i) for i in rv.interiors if Polygon(i).area>1000])
+# 3) 다리
+BR=[]
+pl=lambda L:[v for q in L.simplify(0.3).coords for v in g(*q)]
+def add(kind,L,w,top,**o): BR.append(dict(kind=kind,w=w,top=top,line=pl(L),**o))
+def orient(L,near=K):  # 코스(남쪽) 쪽이 시작
+    a,b=Point(L.coords[0]),Point(L.coords[-1]); return L if a.distance(near)<=b.distance(near) else LineString(list(L.coords)[::-1])
+def join(ids): 
+    m=linemerge([Ln(i) for i in ids]); return m if m.geom_type=='LineString' else max(m.geoms,key=lambda z:z.length)
+clip=box(-4300,-2300,4400,3000)
+CON=[0.62,0.61,0.58]
+# 원효대교: 2차로 둘 — 아래가 둥근 콘크리트 보
+for i in(452567350,204683967): add('beam',orient(Ln(i)).intersection(clip),9.6,16.5,th=2.0,haunch=4.2,gap=100,pier='wall',c=CON,ends=[1,1])
+# 노량대교: 코스 왼쪽 위로 나란한 고가 세 줄
+for i,w in((228476242,18.6),(228476234,9.6),(1384129336,9.6)):
+    L=Ln(i); L=L if K.project(Point(L.coords[0]))<K.project(Point(L.coords[-1])) else LineString(list(L.coords)[::-1])
+    add('beam',L,w,15.2,th=2.2,gap=30,pier='oct',c=[0.56,0.55,0.52],ends=[1,1],taper=70)
+# 노들로 고가(땅 쪽)
+for i,w in((469332627,10),(623373675,10)): add('beam',Ln(i),w,17,th=1.8,gap=35,pier='round',c=CON,ends=[1,1])
+# 한강철교 네 줄: 다리 바닥 도형의 긴 축
+GR=[0.3,0.57,0.46]
+for i in(880050987,880050988,880050989,880050990):
+    P=Polygon(geo(WY[i])); rr=list(P.minimum_rotated_rectangle.exterior.coords); e=sorted(((math.dist(rr[k],rr[k+1]),k) for k in range(4)))
+    k=e[0][1]; a=((rr[k][0]+rr[k+1][0])/2,(rr[k][1]+rr[k+1][1])/2); b=((rr[(k+2)%4][0]+rr[(k+3)%4][0])/2,(rr[(k+2)%4][1]+rr[(k+3)%4][1])/2); w=e[0][0]
+    L=orient(LineString([a,b])); s,t=L.coords; ux,uy=(s[0]-t[0])/L.length,(s[1]-t[1])/L.length
+    L=LineString([(s[0]+ux*45,s[1]+uy*45),t]); p('철교',WY[i]['tags'].get('name'),round(w,1),round(L.length),'코스 교차',round(K.project(L.intersection(K))) if L.intersects(K) else None)
+    add('truss',L,round(min(w,10),1),14.6,th=0.9,gap=62,pier='round',c=GR,h=9.5,panel=7.75,ends=[0,0])
+# 한강대교: 남쪽 아치 + 노들섬 북쪽 보
+SIL=[0.74,0.76,0.76]
+for ids in((65370729,),(65370689,)):
+    L=orient(Ln(ids[0])); p('한강대교',round(L.length),round(K.project(L.intersection(K))) if L.intersects(K) else None,round(L.distance(K)),'물',[round(L.project(Point(q))) for q in getattr(L.intersection(rv.boundary),'geoms',[])])
+    add('arch',L,12.4,17.2,th=1.3,gap=round(L.length/6,2),pier='wall',c=SIL,rise=10.5,s0=0,n=6,ends=[1,0])
+for i in(65370732,418241996): add('beam',orient(Ln(i)),13,17.2,th=2.2,gap=40,pier='wall',c=SIL,ends=[0,0])
+# 동작대교: 양옆 찻길(파란 보) + 가운데 전철(파란 아치)
+BL=[0.27,0.47,0.66]
+for ids in((931397910,65390946,1571979560),(585352847,1571979561)):
+    try:
+        L=orient(join(ids)); add('beam',L.intersection(clip),14.5,17.5,th=2.6,gap=40,pier='round',c=BL,ends=[1,0]); p('동작',round(L.length),K.project(L.intersection(K)) if L.intersects(K) else round(L.distance(K)))
+    except Exception as e: p(e)
+M=Ln(65370644);N=Ln(640794437)
+M=M if M.coords[0][1]<M.coords[-1][1] else LineString(list(M.coords)[::-1]);N=N if N.coords[0][1]<N.coords[-1][1] else LineString(list(N.coords)[::-1])
+mid=LineString([((a.x+b.x)/2,(a.y+b.y)/2) for a,b in((M.interpolate(k/60,True),N.interpolate(k/60,True)) for k in range(61))])
+qs=getattr(mid.intersection(rv.boundary),'geoms',[mid.intersection(rv.boundary)]);p('전철',round(mid.length),'물가',[round(mid.project(q)) for q in qs],'코스',round(mid.project(mid.intersection(K))))
+w0=mid.project(qs[0]);add('arch',mid,11.2,19,th=2.4,gap=80,pier='round',c=[0.45,0.66,0.8],rise=11,s0=round(min(mid.project(q) for q in qs))+60,n=5,ends=[0,0])
+# 반포대교(위)·잠수교(아래)
+for i in(1091571409,1091571410): add('beam',orient(Ln(i)),13.5,19.5,th=2,gap=40,pier='round',c=[0.7,0.7,0.68],ends=[0,0])
+add('beam',orient(Ln(596516315)),18,8.6,th=1.1,gap=15,pier='round',c=CON,ends=[0,0])
+open('/home/claude/repo/bike/src/hangang.js','w',encoding='utf8').write('// 한강 코스 자료 (2026-12-27, tools/bike/hangang_gen.py 가 만듦 — 손으로 고치지 말 것)\n// 길·강·다리 자리: © OpenStreetMap contributors (ODbL). 다리 높이·굵기·빛깔은 현장 자료를 보고 정한 어림(Claude 판단)\nexport const HG_PTS = '+json.dumps(PTS)+';\nexport const HG_LAKES = '+json.dumps([RIV],ensure_ascii=False)+';\n/* line: [경도, 위도, …], top: 길바닥 높이(m, 해발), w: 폭, th: 두께, gap: 다리발 간격 */\nexport const HG_BRIDGES = '+json.dumps(BR)+';\n')
+import pickle;pickle.dump((list(K.coords),rv,BR),open('k.pkl','wb'))
+# 거리표
+for nm,L in(('원효',Ln(452567350)),('노량5',Ln(228476242)),('동작',Ln(585352847)),('4호',Ln(65370644))):
+    if L.intersects(K): p(nm,round(K.project(L.intersection(K).centroid)))

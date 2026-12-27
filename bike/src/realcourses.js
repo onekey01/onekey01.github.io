@@ -3,6 +3,10 @@
 // 길 모양·거리·높이는 realpts.js 의 실측 자료(OSRM 경로 + Open-Meteo 고도)에서 가져옴
 import { REALDATA } from './realpts.js';
 import { LAKES } from './lakes.js';
+import { HG_PTS, HG_LAKES, HG_BRIDGES } from './hangang.js';
+/** 위치(0~1) → 높이: [[m, 높이]…] 를 매끈하게 이음 */
+const elevTab = (E, len) => (t) => { const d = Math.min(1, Math.max(0, t)) * len; let k = 0; while (k < E.length - 2 && E[k + 1][0] <= d) k++; const [a, h0] = E[k], [b, h1] = E[k + 1], u = Math.min(1, Math.max(0, (d - a) / (b - a))); return h0 + (h1 - h0) * u * u * (3 - 2 * u); };
+const HG_ELEV = [[0, 8.2], [900, 8.2], [1040, 8.8], [1080, 8.7], [1300, 7.8], [1480, 7.2], [2050, 7.2], [2250, 7.4], [3400, 7.2], [4150, 7.2], [4350, 7.8], [4690, 8.5], [4785, 8.5], [5000, 8], [6200, 8], [6719, 7.8]];
 
 /** 실측 고도 표(같은 간격)를 0~1 위치로 읽는 함수 */
 // 재발 방지(2026-11-26 남산 「오르막·내리막 같은 지점에서 순간 저항」 제보): 50 m 간격 표를 직선으로 이으면
@@ -138,6 +142,17 @@ signature: [ /* 눈에 띄는 건물(2026-12-24): 바닥 자리·층수는 공�
     reeds: { max: 90000, landNone: (lo) => lo < 128.9035, /* 서쪽 경포로 건너편은 갈대가 아니라 잔디·울타리·주차장(현장 자료 2026-12-24) */ none: [[294, 420]], wetFar: 22, wideDense: 3, band: [0.3, 6], bandIf: (lo, la) => (la < 37.7935 || lo > 128.906) && !(la > 37.8000 && lo > 128.9030 && lo < 128.9140), bandFar: 40, wide: (lo, la) => lo < 128.9025 && la > 37.7925 && la < 37.8015, /* 남쪽 둘레(위도 37.7925 아래)는 넓은 갈대밭이 아니라 잔디·벚나무 — 현장 자료(2026-12-24) */ /* 16:56 무무 님 현장 자료 비교: 서쪽(경포대 앞) 물가는 자전거길부터 물까지 갈대밭 — 12-20 「서쪽은 석축」 Claude 판단이 틀렸음 */ polys: [
       /* (뺌) 경포생태습지원 남쪽 칸 — 2026-03 「달빛품은 호수정원」으로 잔디·데크·벚나무 정원이 됨(현장 자료), 갈대밭 아님 */
       [[128.90861, 37.79844], [128.90988, 37.79853], [128.91002, 37.79772], [128.90978, 37.7976], [128.90915, 37.79745], [128.90833, 37.79742], [128.90804, 37.79748], [128.90791, 37.79776], [128.90791, 37.79807], [128.90803, 37.79836]]] }, /* shoreBy: [[끝 m, 물가 거리 m]] 그 밖은 shore — 2026-12-14 무무 님 「제안대로」(현장 사진: 경포로 구간은 갈대밭 10~30 m 뒤에 물 → 8 m, 호수 동남쪽 석축 길 2,350~2,500 m 는 물에 바로 붙음 → 2 m, 현장 사진 없는 남쪽 둘레길은 확인 전 8 m) */ note: '실측 지도·고도' }, /* shore: 물가에서 나무를 비우는 거리(m) — 2026-12-14 무무 님: 현장 사진 보고 구간마다 정함, 조사 전 임시 2 */
-  { ...R('hangang'), id: 'hangang', country: 'KR', area: '수도권', name: '한강 여의도~반포', region: '국내', flag: '🇰🇷', sub: '한강 남쪽 자전거길, 여의도에서 세빛섬까지', kind: 'outback', theme: 'seoulFlat', summit: '반포 세빛섬', note: '실측 지도·고도' },
+  /* 한강(2026-12-27): 코스 선을 한강남자전거길(OSM)에 맞춤 · 물·다리·고가를 실제로 만듦. 높이는 해발(강 수면 5 m, 둔치 7~9 m) — 지형 자료에 고가 높이가 섞여 7~24 m 로 오르내렸음 */
+  { ...R('hangang'), pts: HG_PTS, len: 6719, elev: elevTab(HG_ELEV, 6719), trueDem: true, lakes: HG_LAKES, lakeAbs: 5, landMin: 6.2, lakeLeft: true, bridges: HG_BRIDGES,
+    roadHalf: 1.9, lane: 0.95, bank: true, shelf: 2.5, edgeRise: 0.3, ribbon: true, street: { L: [[1e9, 0]], R: [[1e9, 0]] }, road: { center: '#d9a62e', dash: 16, edge: '#58a9cf' },
+    roadSkin: [[1000, {}], [2160, { edge: '#e9e9e4' }], [6150, {}], [1e9, { edge: '#e9e9e4' }]], /* 가장자리 줄: 하늘색 / 흰색 — 현장 사진 */
+    shorePull: { to: 9, taper: 40, max: 66, ranges: [[2300, 3420]] }, /* 고가 밑: 난간 바로 밖이 물(현장 사진 3.0·3.2 km) — 지도는 고가 밑을 땅으로 그렸음 */
+    groundCap: [{ side: 'L', ranges: [[0, 6719]], from: 6, slope: 0.03, top: 1.5, to: 260 }, { side: 'R', ranges: [[0, 1000]], from: 14, slope: 0.04, top: 3, to: 100 }, { side: 'R', ranges: [[1000, 1300]], from: 6, slope: 0.12, top: 4, to: 60 }, { side: 'R', ranges: [[1300, 2140]], from: 7, slope: 0.3, top: 7, to: 60 }, { side: 'R', ranges: [[2140, 4250]], from: 7, slope: 0.34, top: 8, to: 60 }, { side: 'R', ranges: [[4250, 4690]], from: 8, slope: 0.25, top: 8, to: 80 }, { side: 'R', ranges: [[4690, 6719]], from: 22, slope: 0.16, top: 7, to: 110 }],
+    walk: [{ w: 1.8, flat: true, side: 'land', color: 0x9c6a58, ranges: [[60, 880]] }, { w: 2.2, flat: true, side: 'lake', color: 0xb5a498, ranges: [[1080, 2130]] }],
+    rail: [{ kind: 'wire', off: 0.45, ranges: [[1400, 2130], [2260, 4190]] }, { kind: 'wire', off: 0.4, both: true, ranges: [[1040, 1070], [4694, 4780]] }],
+    stripLamp: { side: 'R', gap: 38, off: 1.3, ranges: [[20, 1030], [1090, 2120], [4300, 4680], [4960, 6400]] },
+    cherryRow: [{ gap: 15, off: 3, ranges: [[30, 1000], [4960, 6420]] }], woods: [{ ranges: [[0, 960]], from: 12, to: 70, sp: 17, pine: 0.2, side: 'land' }, { ranges: [[0, 940]], from: 14, to: 110, sp: 21, pine: 0.25, side: 'lake' }, { ranges: [[4980, 6400]], from: 9, to: 60, sp: 15, pine: 0.15, side: 'land' }, { ranges: [[4980, 6400]], from: 14, to: 60, sp: 20, pine: 0.1, side: 'lake' }],
+    reeds: { max: 60000, band: [0.3, 7], none: [[1480, 4200], [6100, 6719]], bandIf: () => true, bandFar: 80 }, cityFar: { gy: 3 },
+    id: 'hangang', country: 'KR', area: '수도권', name: '한강 여의도~반포', region: '국내', flag: '🇰🇷', sub: '한강 남쪽 자전거길, 여의도에서 세빛섬까지', kind: 'outback', theme: 'seoulFlat', summit: '반포 세빛섬', note: '실측 지도·고도' },
   { ...R('jeju2'), id: 'jeju2', country: 'KR', name: '제주 동쪽 해안 순환', region: '국내', flag: '🇰🇷', sub: '함덕·김녕·월정리·세화 바다와 중산간', kind: 'loop', theme: 'jeju', sea: { dir: [0, -1], level: 0 }, note: '실측 지도·고도' },
 ];
