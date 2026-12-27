@@ -98,7 +98,7 @@ for i in(880050987,880050988,880050989,880050990):
 SIL=[0.74,0.76,0.76]
 for ids in((65370729,),(65370689,)):
     L=orient(Ln(ids[0])); p('한강대교',round(L.length),round(K.project(L.intersection(K))) if L.intersects(K) else None,round(L.distance(K)),'물',[round(L.project(Point(q))) for q in getattr(L.intersection(rv.boundary),'geoms',[])])
-    add('arch',L,12.4,17.2,th=1.3,gap=round(L.length/6,2),pier='wall',c=SIL,rise=10.5,s0=0,n=6,ends=[1,0])
+    add('arch',L,12.4,17.2,th=1.3,gap=round(L.length/6,2),pier='wall',c=SIL,rise=10.5,s0=0,n=6,ends=[0,0])
 for i in(65370732,418241996): add('beam',orient(Ln(i)),13,17.2,th=2.2,gap=40,pier='wall',c=SIL,ends=[0,0])
 # 동작대교: 양옆 찻길(파란 보) + 가운데 전철(파란 아치)
 BL=[0.27,0.47,0.66]
