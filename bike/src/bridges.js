@@ -31,7 +31,7 @@ export function buildBridges(list, path, groundAt, waterAt, roadHalf) {
     const dir = (s) => { const a = at(s - 4), b = at(s + 4), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
     const gy = [0, T].map((s) => { const p = at(s); return waterAt(p[0], p[1]) ? B.top : groundAt(p[0], p[1]).y + 0.12; }), tp = B.taper || 60;
     const Y = (s) => { let y = B.top; if (B.ends?.[0]) y = gy[0] + (y - gy[0]) * sm(0, B.taper0 || tp, s); if (B.ends?.[1]) y = gy[1] + (y - gy[1]) * sm(0, tp, T - s); return y; };
-    const gap = B.gap || 40, np = Math.max(1, Math.round(T / gap)), g1 = T / np, col = lin(B.c), dark = col.map((c) => c * 0.62), hw = B.w / 2, K = pen();
+    const gap = B.gap || 40, np = Math.max(1, Math.round(T / gap)), g1 = T / np, col = lin(B.c), dark = B.cu ? lin(B.cu) : col.map((c) => c * 0.62), hw = B.w / 2, K = pen();
     const depth = (s) => { let t = B.th; if (B.haunch) { const q = Math.abs(((s / g1) % 1) - 0.5) * 2; t += B.haunch * (1 - q) * (1 - q) * (1 - q); } return t; };
     const ds = B.haunch ? g1 / 14 : R.length > 2 ? 6 : 20, ns = Math.max(1, Math.ceil(T / ds)), sec = (s) => { const [x, z] = at(s), [dx, dz] = dir(s), y = Y(s), d = depth(s), p = (o, h) => [x + dz * o, y + h, z - dx * o]; return { p, d, n: [dz, 0, -dx] }; };
     let A = sec(0); for (let k = 1; k <= ns; k++) { const E = sec(T * k / ns), rl = B.kind === 'truss' ? 0 : 0.95;

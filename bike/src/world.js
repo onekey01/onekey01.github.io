@@ -9,8 +9,8 @@ import { makeGrass } from './grass.js';
 import { makeReeds, placeReeds } from './reeds.js';
 import { buildSignatures } from './signature.js';
 import { buildBridges, bridgeCells } from './bridges.js';
-import { makeBanks, buildWalls, ivyMesh, buildTunnel, buildLead } from './bankwall.js';
-import { fieldRings, inFields, buildFields, canopy } from './parkfield.js';
+import { makeBanks, buildWalls, ivyMesh, buildTunnel, buildLead, buildRocks, buildStrips, buildPosts, buildStairs, buildTwin } from './bankwall.js';
+import { fieldRings, inFields, buildFields, canopy, umbrella } from './parkfield.js';
 import { demAt, satAt, landKind } from './terrain.js';
 import { hiresPainter } from './hires.js';
 import { buildStreet, STREET, STYLES } from './street.js';
@@ -266,7 +266,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   /* 구간별 길 폭(course.widths: [[정방향 끝 m, 반폭 m]…], 2026-12-21 강릉 — 자전거길 3 m, 해변·북쪽은 찻길 8 m — 현장 자료): 기본 반폭(roadHalf)보다 넓은 만큼을 path.extra 에.
      path.nearest 는 거리에서 extra 를 빼서 돌려주므로 「길에서 몇 m」 판단(나무·갈대·갓길·지형)이 그 구간 폭을 저절로 따름. 길 면·치마는 extra 만큼 넓게 그림 */
   if (course.widths) { const base = course.roadHalf || 4, L = path.n * path.step, rev = course.dir === 'rev'; path.extra = new Float32Array(path.n + 1);
-    for (let i = 0; i <= path.n; i++) { const d0 = i * path.step, d = rev ? L - d0 : d0, w = (course.widths.find(([e]) => d < e) || course.widths[course.widths.length - 1])[1]; path.extra[i] = Math.max(0, w - base); }
+    for (let i = 0; i <= path.n; i++) { const d0 = i * path.step, d = rev ? L - d0 : d0, w = (course.widths.find(([e]) => d < e) || course.widths[course.widths.length - 1])[1]; path.extra[i] = Math.max(course.narrow ? -0.6 : 0, w - base); }
     for (let k = 0; k < 3; k++) { const e = path.extra.slice(); const W = Math.round(12 / path.step); for (let i = 0; i <= path.n; i++) { let a = 0, c = 0; for (let j = Math.max(0, i - W); j <= Math.min(path.n, i + W); j++) { a += e[j]; c++; } path.extra[i] = a / c; } } /* 폭이 바뀌는 자리는 약 25 m 에 걸쳐 서서히 */
   }
   const group = new THREE.Group();
@@ -691,7 +691,11 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   const onWalk = (x, z) => { if (!street) return false; if (course.roadPoly && (onAsph2(x, z) || inBusLot(x, z))) return true; const nr = path.nearest(x, z); return nr.dist < STREET.roadHalf + 0.2 + 3.6 + 0.6 && (street.mask.L[nr.i] || street.mask.R[nr.i]); }; // 인도 위인가
 
   const underB0 = course.bridges ? bridgeCells(course.bridges, path) : null, clearR = (course.clear || []).map(([a, b, r]) => [...path.ll(a, b), r]), underBridge = underB0 || FR ? (x, z) => (underB0 && underB0(x, z)) || (FR && inFields(FR, x, z)) || clearR.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) : null; if (course.bridges && terr) group.add(buildBridges(course.bridges, path, groundAt, lakeAt, STREET.roadHalf));
-  if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, 0xffffff), tn = (se) => iv.material.color.setHex(tint[se] || 0x3f7a35); tn(SEASON); SEASON_HOOKS.add(tn); hooks.push(tn); group.add(iv); } }
+  if (terr && course.walls) { const w = buildWalls(course.walls, path, STREET.roadHalf, fwdR, BKrev); group.add(w.group); if (course.rocks) { const k = buildRocks(course.rocks, path, STREET.roadHalf, fwdR, BKrev); group.add(k.group); w.ivy.push(...k.ivy); } if (w.ivy.length) { const tint = { spring: 0x6f9a48, summer: 0x3f7a35, autumn: 0x9a5a34, winter: 0x6e5a45 }, iv = ivyMesh(w.ivy, 0xffffff), tn = (se) => iv.material.color.setHex(tint[se] || 0x3f7a35); tn(SEASON); SEASON_HOOKS.add(tn); hooks.push(tn); group.add(iv); } }
+  if (terr && course.strips) group.add(buildStrips(course.strips, path, STREET.roadHalf, fwdR, BKrev));
+  if (terr && course.posts) { const g = buildPosts(course.posts, path, STREET.roadHalf, fwdR, BKrev); if (g) group.add(g); }
+  if (terr && course.stairs) group.add(buildStairs(course.stairs, path, STREET.roadHalf, fwdR, BKrev));
+  for (const T of (terr && course.twins) || []) group.add(buildTwin(T.pts.map(([a, b]) => path.ll(a, b)), path, T.half, mkRoadMat(roadTextureFor({ ...roadRules(course), ...T.skin }))));
   for (const T of (terr && course.tunnels) || []) group.add(buildTunnel(T, path, STREET.roadHalf, fwdR, BKrev));
   if (FR) group.add(buildFields(FR, (x, z) => { const g = groundAt(x, z); return g.y + detailAt(x, z, g); }, [path.x[BKrev ? 0 : path.n], path.z[BKrev ? 0 : path.n]]));
   for (const [at, L] of terr && course.lead ? [[BKrev ? path.n : 0, course.lead.start], [BKrev ? 0 : path.n, course.lead.end]] : []) if (L) { const P = L.map(([a, b]) => path.ll(a, b)); P[0] = [path.x[at], path.z[at]]; const lg = buildLead(P, path.y[at] + 0.119, STREET.roadHalf, (x, z) => { const g = groundAt(x, z); return g.y; }, { road: roadMats[at === 0 ? Math.min(1, roadMats.length - 1) : roadMats.length - 1] }); group.add(lg); }
@@ -964,12 +968,13 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
         const oo = off + lakeWalkW(i) + (path.extra ? path.extra[i] : 0), x = path.x[i] + sx * sg * oo, z = path.z[i] + sz * sg * oo, y = Math.max(groundObj(x, z), path.y[i] - 0.3);
         posts.push([x, y, z]); if (prev) bars.push([prev, [x, y, z]]); prev = [x, y, z]; } }
     if (posts.length) {
-      const wire = R2.kind === 'wire', wood = new THREE.MeshStandardMaterial(wire ? { color: 0x9aa09f, roughness: 0.6, metalness: 0.2 } : { color: 0x8a4b3c, roughness: 0.85 }), pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.75, 0.12).translate(0, 0.175, 0) /* 아래로 0.7 m 더 박음 — 땅이 낮은 둑길 바깥에서 떠 보였음(float.audit 0.47 m) */, wood, posts.length), m4 = new THREE.Matrix4();
+      const wire = R2.kind === 'wire', wood = new THREE.MeshStandardMaterial(wire ? { color: R2.color ?? 0x9aa09f, roughness: 0.6, metalness: 0.2 } : { color: 0x8a4b3c, roughness: 0.85 }), pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.75, 0.12).translate(0, 0.175, 0) /* 아래로 0.7 m 더 박음 — 땅이 낮은 둑길 바깥에서 떠 보였음(float.audit 0.47 m) */, wood, posts.length), m4 = new THREE.Matrix4();
       posts.forEach(([x, y, z], k) => { m4.makeTranslation(x, y, z); pm.setMatrixAt(k, m4); }); pm.castShadow = true; pm.name = 'rail'; group.add(pm);
       const bm = new THREE.InstancedMesh(wire ? new THREE.BoxGeometry(0.028, 0.028, 1) : new THREE.BoxGeometry(0.07, 0.08, 1), wood, bars.length * 3), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); let k = 0;
       for (const [[ax, ay, az], [bx, by, bz]] of bars) { const L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(bx - ax, bz - az); q4.setFromAxisAngle(up, ry);
         for (const h of wire ? [0.35, 0.65, 0.95] : [0.55, 1.0]) { m4.compose(new THREE.Vector3((ax + bx) / 2, (ay + by) / 2 + h, (az + bz) / 2), q4, new THREE.Vector3(1, 1, L)); bm.setMatrixAt(k++, m4); } }
       bm.count = k; bm.name = 'rail'; group.add(bm);
+      if (R2.top) { const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.06, 1), new THREE.MeshStandardMaterial({ color: R2.top, roughness: 0.8 }), bars.length); bars.forEach(([[ax, ay, az], [bx, by, bz]], q) => { const L = Math.hypot(bx - ax, bz - az); q4.setFromAxisAngle(up, Math.atan2(bx - ax, bz - az)); tm.setMatrixAt(q, m4.compose(new THREE.Vector3((ax + bx) / 2, (ay + by) / 2 + 1.07, (az + bz) / 2), q4, new THREE.Vector3(1, 1, L))); }); tm.castShadow = true; tm.name = 'rail'; group.add(tm); }
     }
   }
   // 찻길 구간 보도(course.walk — 2026-12-21 현장 자료: 해안로·창해로 양옆 회색 보도블록): 길 가장자리 + 연석 0.12 m, 폭 w. 옆길 입구는 끊음
@@ -1370,7 +1375,7 @@ export function buildWorld(scene, course, renderer, sky, terr, hires, osmB) {
   /* 편의시설(course.facilities — 2026-12-21 무무 님 「화장실, 샤워장 등」): 공중화장실·샤워장을 작은 단층 건물로. 문 쪽이 가장 가까운 길을 봄 */
   for (const F of (path.proj && course.facilities) || []) {
     const [fx, fz] = path.ll(F.ll[0], F.ll[1]), nr = path.nearest(fx, fz); if (nr.dist < STREET.roadHalf + 4) continue;
-    const g = F.kind === 'canopy' ? canopy() : facility(F.kind); g.position.set(fx, groundObj(fx, fz) + 0.05, fz); g.rotation.y = Math.atan2(path.x[nr.i] - fx, path.z[nr.i] - fz); group.add(g);
+    const g = F.kind === 'canopy' ? canopy() : F.kind === 'umbrella' ? umbrella() : facility(F.kind); g.position.set(fx, groundObj(fx, fz) + 0.05, fz); g.rotation.y = Math.atan2(path.x[nr.i] - fx, path.z[nr.i] - fz); group.add(g);
   }
 
   const hemi = new THREE.HemisphereLight(0xdfeaff, 0x55603f, 0.5); group.add(hemi);

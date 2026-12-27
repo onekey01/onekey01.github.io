@@ -89,8 +89,8 @@ for i,w in((228476242,18.6),(228476234,9.6),(1384129336,9.6)):
     L=extend(L,i); add('beam',L,w,14.2,th=2.2,gap=30,pier='oct',c=[0.56,0.55,0.52],ends=[1,1],taper=36,**(dict(taper0=95) if i==228476242 else {}))
 # 노들로 고가(땅 쪽)
 for i,w in((469332627,10),(623373675,10)): add('beam',Ln(i),w,17,th=1.8,gap=35,pier='round',c=CON,ends=[1,1])
-# 자전거길을 덮는 고가(땅 쪽 바닥판): 다리발이 길 양옆에 섬 — 현장 자료 2.89~4.2 km
-for a,b in((2890,3365),(3785,3885),(4050,4200)):
+# 자전거길을 덮는 고가(땅 쪽 바닥판): 다리발이 길 양옆에 섬 — 현장 자료(2026-11 모습) 3.25~3.35, 4.06~4.2 km
+for a,b in((3252,3348),(4056,4206)):
     n=int((b-a)/6); Q=[]
     for k in range(n+1):
         d=a+(b-a)*k/n; p0=K.interpolate(d-3);p1=K.interpolate(d+3);l=p0.distance(p1);q=K.interpolate(d);Q.append((q.x+(p1.y-p0.y)/l*3.2,q.y-(p1.x-p0.x)/l*3.2))
@@ -108,7 +108,7 @@ for k,(x,L,w) in enumerate(sorted(RB,key=lambda q:q[0])): add('truss',L,w,14.6,t
 SIL=[0.74,0.76,0.76]
 for ids in((65370729,),(65370689,)):
     L=orient(Ln(ids[0])); p('한강대교',round(L.length),round(K.project(L.intersection(K))) if L.intersects(K) else None,round(L.distance(K)),'물',[round(L.project(Point(q))) for q in getattr(L.intersection(rv.boundary),'geoms',[])])
-    add('arch',L,12.4,17.2,th=1.3,gap=round(L.length/6,2),pier='wall',c=SIL,rise=10.5,s0=0,n=6,ends=[0,0])
+    add('arch',L,12.4,17.2,cu=[0.5,0.2,0.14],th=1.3,gap=round(L.length/6,2),pier='wall',c=SIL,rise=10.5,s0=0,n=6,ends=[0,0])
 for i in(65370732,418241996): add('beam',orient(Ln(i)),13,17.2,th=2.2,gap=40,pier='wall',c=SIL,ends=[0,0])
 # 동작대교: 양옆 찻길(파란 보) + 가운데 전철(파란 아치)
 BL=[0.27,0.47,0.66]
